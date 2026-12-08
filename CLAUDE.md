@@ -1,0 +1,39 @@
+# Project: KaiRos
+
+## Overview
+macOS 27 上で Colima (ROS 2) と連携し、仮想IoTセンサー・モーターの Pub/Sub 通信を可視化する学習用デスクトップアプリ。
+Repository: `git@github.com:Toshiaki0315/kairos.git`
+
+## Tech Stack
+- OS: macOS 27 (arm64)
+- Container Runtime: Colima (`colima` + `docker` + `docker-compose`) ※Docker Desktop は使用しない
+- Backend: ROS 2 Jazzy, `rosbridge_server`, Python 3
+- Frontend / Desktop: Electron, React, TypeScript, Vite, React Flow (`@xyflow/react`), `roslibjs`
+- Signing: macOS Ad-hoc signing (`identity: null` in electron-builder / `codesign --sign -`)
+- VCS / CI: GitHub (`Toshiaki0315/kairos`) + GitHub Actions
+
+## Development Process (Strict TDD)
+すべての機能実装は以下の TDD サイクルを厳守すること。
+1. **Red**: 実装コードを書く前に、必ず失敗するユニットテストを作成する。
+2. **Green**: テストを通過する最小限の実装を行う。
+3. **Refactor**: テストが通った状態を維持しつつリファクタリングする。
+
+テストが1つでも失敗している状態で次のタスクに進んではならない。
+
+## Container Runtime (Colima)
+- Electron の Main プロセスに `ContainerManager` クラスを実装し、ライフサイクルを管理する（詳細は `docs/CONTAINER_MANAGER_SPEC.md` を参照）。
+- **重要**: GUIアプリ実行時は `/opt/homebrew/bin` が `PATH` に含まれないため、コマンド実行時の `env.PATH` に必ず追加すること。
+- `DOCKER_HOST` は `unix://${HOME}/.colima/default/docker.sock` を明示指定すること。
+- `child_process` の実行部分は `CommandRunner` インターフェースで抽象化し、Vitest でモックを使った TDD を行うこと。
+
+## Commands
+- Frontend Unit Test: `cd app && npm test` (Vitest)
+- Frontend Build (Ad-hoc): `cd app && npm run build:mac`
+- ROS 2 Test: `docker compose -f docker/docker-compose.yml run --rm --build ros2 pytest /ros2_ws/src`
+- Start ROS 2 Backend: `docker compose -f docker/docker-compose.yml up -d --build`
+
+## Coding & Security Rules
+- `roslibjs` との通信層はインターフェースで抽象化し、ユニットテスト時はモックを注入できるようにする。
+- macOS のビルド設定では Apple Developer ID を要求せず、アドホック署名で `KaiRos.app` を生成すること。
+- 外部ライブラリや他者のソースコードをリポジトリ内に直接コピー・配置せず、必ず `package.json` または `docker/Dockerfile` 経由で依存関係として管理すること。
+- APIキー、パスワード、秘密鍵、個人のホームディレクトリ絶対パス（`/Users/...`）をソースコードやテストコードにハードコードしないこと。

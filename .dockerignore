@@ -1,0 +1,6 @@
+# The ROS 2 image only needs the Docker files and the ROS 2 sources.
+*
+!docker/
+!ros2_ws/src/
+**/__pycache__
+**/.pytest_cache

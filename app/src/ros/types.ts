@@ -1,0 +1,19 @@
+export type RosConnectionState = 'disconnected' | 'connecting' | 'connected';
+
+/** ROS 2 parameter values the GUI works with. Numbers are sent as doubles. */
+export type ParameterValue = number | boolean;
+
+/**
+ * Communication layer used by the GUI. Wraps roslibjs so components can be
+ * tested with a fake implementation.
+ */
+export interface RosClient {
+  connect(url: string): void;
+  close(): void;
+  getConnectionState(): RosConnectionState;
+  onConnectionChange(listener: (state: RosConnectionState) => void): () => void;
+  /** Returns a function that cancels the subscription. */
+  subscribe<T>(topic: string, messageType: string, callback: (message: T) => void): () => void;
+  setParameter(node: string, name: string, value: ParameterValue): Promise<void>;
+  getParameter(node: string, name: string): Promise<ParameterValue | undefined>;
+}

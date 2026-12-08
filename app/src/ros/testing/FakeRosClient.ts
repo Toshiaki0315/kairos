@@ -1,0 +1,57 @@
+import { vi } from 'vitest';
+import type { ParameterValue, RosClient, RosConnectionState } from '../types';
+
+/** In-memory RosClient for unit tests. */
+export class FakeRosClient implements RosClient {
+  state: RosConnectionState = 'disconnected';
+  readonly params = new Map<string, ParameterValue>();
+  readonly subscriptions = new Map<string, Set<(message: unknown) => void>>();
+  private readonly listeners = new Set<(state: RosConnectionState) => void>();
+  /** When set, setParameter rejects with this message. */
+  failSetParameterWith: string | null = null;
+
+  connect = vi.fn((_url: string) => this.setState('connecting'));
+  close = vi.fn(() => this.setState('disconnected'));
+
+  setParameter = vi.fn(async (node: string, name: string, value: ParameterValue) => {
+    if (this.failSetParameterWith) throw new Error(this.failSetParameterWith);
+    this.params.set(`${node}:${name}`, value);
+  });
+
+  getParameter = vi.fn(async (node: string, name: string) => this.params.get(`${node}:${name}`));
+
+  getConnectionState(): RosConnectionState {
+    return this.state;
+  }
+
+  onConnectionChange(listener: (state: RosConnectionState) => void): () => void {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  }
+
+  subscribe<T>(topic: string, _messageType: string, callback: (message: T) => void): () => void {
+    const set = this.subscriptions.get(topic) ?? new Set();
+    const handler = callback as (message: unknown) => void;
+    set.add(handler);
+    this.subscriptions.set(topic, set);
+    return () => {
+      set.delete(handler);
+    };
+  }
+
+  /** Test helper: deliver a message to subscribers of a topic. */
+  emit(topic: string, message: unknown): void {
+    for (const cb of this.subscriptions.get(topic) ?? []) cb(message);
+  }
+
+  subscriberCount(topic: string): number {
+    return this.subscriptions.get(topic)?.size ?? 0;
+  }
+
+  setState(next: RosConnectionState): void {
+    this.state = next;
+    for (const listener of this.listeners) listener(next);
+  }
+}

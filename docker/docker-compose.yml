@@ -1,0 +1,11 @@
+name: kairos
+
+services:
+  ros2:
+    build:
+      # リポジトリルート（パッケージ版では Resources/）をコンテキストにして ros2_ws/src を取り込む
+      context: ..
+      dockerfile: docker/Dockerfile
+    image: kairos-ros2:latest
+    ports:
+      - "9090:9090"

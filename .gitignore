@@ -1,0 +1,39 @@
+# macOS
+.DS_Store
+
+# Environment variables & Secrets
+.env
+.env.*
+!.env.example
+*.local
+
+# Certificates & Private Keys
+*.pem
+*.key
+*.p12
+*.pfx
+*.cer
+*.crt
+*.mobileprovision
+*.provisionprofile
+
+# Credentials & Tokens
+*secret*
+*credentials*
+*.token
+
+# Node / Electron
+app/node_modules/
+app/dist/
+app/dist-electron/
+app/release/
+*.log
+npm-debug.log*
+
+# Python / ROS 2
+__pycache__/
+*.py[cod]
+.pytest_cache/
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/

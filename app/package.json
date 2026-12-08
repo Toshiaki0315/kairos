@@ -1,0 +1,84 @@
+{
+  "name": "kairos",
+  "version": "0.1.0",
+  "description": "KaiRos - ROS 2 Pub/Sub Learning Visualizer & Virtual Hardware Emulator",
+  "repository": {
+    "type": "git",
+    "url": "git@github.com:Toshiaki0315/kairos.git"
+  },
+  "main": "dist-electron/main.js",
+  "scripts": {
+    "dev": "vite",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build": "tsc && vite build",
+    "build:mac": "npm run build && electron-builder --mac --arm64 && npm run sign:adhoc",
+    "sign:adhoc": "codesign --force --deep --sign - release/mac-arm64/KaiRos.app"
+  },
+  "dependencies": {
+    "@xyflow/react": "^12.4.0",
+    "react": "^19.0.0",
+    "react-dom": "^19.0.0",
+    "roslib": "^2.1.0"
+  },
+  "devDependencies": {
+    "@testing-library/dom": "^10.4.2",
+    "@testing-library/jest-dom": "^6.9.1",
+    "@testing-library/react": "^16.3.3",
+    "@types/node": "^22.20.7",
+    "@types/react": "^19.0.0",
+    "@types/react-dom": "^19.0.0",
+    "@vitejs/plugin-react": "^4.3.0",
+    "electron": "^35.0.0",
+    "electron-builder": "^25.1.8",
+    "jsdom": "^26.1.0",
+    "typescript": "^5.7.0",
+    "vite": "^6.0.0",
+    "vite-plugin-electron": "^0.29.1",
+    "vitest": "^3.0.0"
+  },
+  "build": {
+    "appId": "com.local.kairos",
+    "productName": "KaiRos",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "dist-electron/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "../docker",
+        "to": "docker"
+      },
+      {
+        "from": "../ros2_ws/src",
+        "to": "ros2_ws/src",
+        "filter": [
+          "**/*",
+          "!**/__pycache__/**",
+          "!**/.pytest_cache/**"
+        ]
+      },
+      {
+        "from": "../.dockerignore",
+        "to": ".dockerignore"
+      }
+    ],
+    "mac": {
+      "category": "public.app-category.education",
+      "target": [
+        {
+          "target": "dir",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false
+    }
+  }
+}

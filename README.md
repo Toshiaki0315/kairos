@@ -29,8 +29,8 @@ flowchart TB
     subgraph C["ROS 2 Jazzy コンテナ（Docker Engine 上で動作）"]
       RB["rosbridge<br/>:9090"]
       DM["/device_manager<br/>/graph_inspector"]
-      S1["/sensors/front"]
       S2["/sensors/rear"]
+      S1["/sensors/front"]
       SC["/safety_controller"]
       M1["/motors/left"]
       M2["/motors/right"]
@@ -39,8 +39,8 @@ flowchart TB
   UI -- "WebSocket (roslibjs)" --> RB
   RB -. "追加・削除 / グラフ取得" .-> DM
   Main -- "colima start<br/>docker compose up / down" --> Docker
-  S1 -- "/sensors/front/distance" --> SC
   S2 -- "/sensors/rear/distance" --> SC
+  S1 -- "/sensors/front/distance" --> SC
   SC -- "/motors/left/cmd_vel" --> M1
   SC -- "/motors/right/cmd_vel" --> M2
 ```

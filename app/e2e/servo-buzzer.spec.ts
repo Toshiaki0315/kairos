@@ -29,3 +29,27 @@ test('a buzzer wired to a switch sounds while the switch is pressed', async ({ k
   await kairos.button('スイッチ door を押す').click();
   await expect(state).toHaveText('静か');
 });
+
+test('a converter in "at or below" mode makes a parking sensor out of the distance sensor and a buzzer', async ({
+  kairos,
+}) => {
+  await kairos.addDevice('converter', 'near');
+  await kairos.addDevice('buzzer', 'beep');
+  const converter = kairos.converter('near');
+  const state = kairos.buzzer('beep').getByTestId('buzzer-state');
+
+  await converter.getByLabel('変換ノード near の条件', { exact: true }).selectOption('below');
+  await converter.getByLabel('変換ノード near のしきい値', { exact: true }).fill('20');
+  await converter.getByRole('button', { name: 'しきい値を設定', exact: true }).click();
+  await expect(converter.getByTestId('converter-rule')).toContainText('入力 <= 20 → true');
+
+  await kairos.remap(converter, '変換ノード near の入力トピックを変更', '変換ノード near の入力トピック', '/sensors/front/distance');
+  await kairos.remap(converter, '変換ノード near の出力トピックを変更', '変換ノード near の出力トピック', '/buzzers/beep/on');
+  await expect(state).toHaveText('静か');
+
+  await kairos.setRange('距離センサー front', 15);
+  await expect(state).toHaveText('鳴っている（ピー）');
+
+  await kairos.setRange('距離センサー front', 50);
+  await expect(state).toHaveText('静か');
+});

@@ -232,6 +232,42 @@ describe('EmulatorPane', () => {
     await waitFor(() => expect(card.getByTestId('converter-rule')).toHaveTextContent('入力 >= 40.5 → true'));
   });
 
+  it('switches a converter between "at or above" and "at or below"', async () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], converters: ['hot'] } });
+    const card = within(converterCard('hot'));
+    const mode = card.getByRole('combobox', { name: '変換ノード hot の条件' });
+    expect(mode).toHaveValue('above');
+
+    fireEvent.change(mode, { target: { value: 'below' } });
+
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('/converters/hot', 'mode', 'below'));
+    await waitFor(() => expect(card.getByTestId('converter-rule')).toHaveTextContent('入力 <= 30 → true'));
+    expect(mode).toHaveValue('below');
+  });
+
+  it('starts from the mode the converter already has', async () => {
+    const client = new FakeRosClient();
+    client.params.set('/converters/hot:mode', 'below');
+    client.params.set('/converters/hot:threshold', 20);
+    setup({ client, devices: { sensors: [], motors: [], converters: ['hot'] } });
+    const card = within(converterCard('hot'));
+
+    await waitFor(() => expect(card.getByTestId('converter-rule')).toHaveTextContent('入力 <= 20 → true'));
+    expect(card.getByRole('combobox', { name: '変換ノード hot の条件' })).toHaveValue('below');
+  });
+
+  it('keeps the mode when the converter rejects it', async () => {
+    const client = new FakeRosClient();
+    client.failSetParameterWith = 'mode must be one of: above, below';
+    setup({ client, devices: { sensors: [], motors: [], converters: ['hot'] } });
+    const card = within(converterCard('hot'));
+
+    fireEvent.change(card.getByRole('combobox', { name: '変換ノード hot の条件' }), { target: { value: 'below' } });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('mode must be one of');
+    expect(card.getByTestId('converter-rule')).toHaveTextContent('入力 >= 30 → true');
+  });
+
   it('remaps the input and the output of a converter separately', async () => {
     const { client } = setup({ devices: { sensors: [], motors: [], converters: ['hot'] } });
     const card = within(converterCard('hot'));

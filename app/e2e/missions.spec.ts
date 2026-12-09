@@ -50,3 +50,20 @@ test('driving the motor by hand after killing the controller completes that miss
   await expect(kairos.mission).toContainText('達成！');
   await kairos.button('停止').click();
 });
+
+test('entering mission mode refits the graph to its smaller area', async ({ kairos }) => {
+  await kairos.openMissions();
+
+  // fitView centres the graph: without a refit it stays where it was in the taller area.
+  await expect(async () => {
+    const area = (await kairos.graph.boundingBox())!;
+    const boxes = await Promise.all(
+      (await kairos.graph.locator('.react-flow__node').all()).map(async (node) => (await node.boundingBox())!),
+    );
+    const top = Math.min(...boxes.map((b) => b.y));
+    const bottom = Math.max(...boxes.map((b) => b.y + b.height));
+    expect(Math.abs((top + bottom) / 2 - (area.y + area.height / 2))).toBeLessThan(30);
+    expect(top).toBeGreaterThanOrEqual(area.y);
+    expect(bottom).toBeLessThanOrEqual(area.y + area.height);
+  }).toPass({ timeout: 5_000 });
+});

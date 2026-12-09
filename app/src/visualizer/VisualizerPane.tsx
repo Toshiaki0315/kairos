@@ -1,5 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { Background, ReactFlow, useNodesState, type EdgeTypes, type NodeTypes } from '@xyflow/react';
+import {
+  Background,
+  ReactFlow,
+  useNodesState,
+  useReactFlow,
+  useStore,
+  type EdgeTypes,
+  type NodeTypes,
+} from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import type { RosGraph } from '../ros/rosGraph';
 import type { RosClient } from '../ros/types';
@@ -8,6 +16,7 @@ import { PACKET_TRAVEL_MS, PacketEdge } from './PacketEdge';
 import { buildGraph, edgeIdsForTopic, type FlowEdge, type FlowNode } from './graphModel';
 import { addPacket, prunePackets, type Packet } from './packets';
 import { TopicMonitor } from './TopicMonitor';
+import { useRefitOnResize } from './useRefitOnResize';
 import { Workbench } from '../workbench/Workbench';
 
 const nodeTypes: NodeTypes = { rosNode: RosNodeCard, topic: TopicNodeCard };
@@ -15,6 +24,16 @@ const edgeTypes: EdgeTypes = { packet: PacketEdge };
 const MAX_PACKETS_PER_EDGE = 10;
 const REFRESH_MS = 250;
 const EMPTY_MODEL: { nodes: FlowNode[]; edges: FlowEdge[] } = { nodes: [], edges: [] };
+const FIT_VIEW_OPTIONS = { maxZoom: 1 };
+
+/** Keeps the whole graph in view when its pane is resized (window size, mission panel). */
+function RefitOnResize() {
+  const { fitView } = useReactFlow();
+  const width = useStore((state) => state.width);
+  const height = useStore((state) => state.height);
+  useRefitOnResize(width, height, () => void fitView(FIT_VIEW_OPTIONS));
+  return null;
+}
 
 export interface VisualizerPaneProps {
   client: RosClient;
@@ -141,7 +160,7 @@ export function VisualizerPane({ client, graph, connected = graph !== null }: Vi
             edgeTypes={edgeTypes}
             colorMode="dark"
             fitView
-            fitViewOptions={{ maxZoom: 1 }}
+            fitViewOptions={FIT_VIEW_OPTIONS}
             nodesDraggable={false}
             nodesConnectable={false}
             elementsSelectable={false}
@@ -152,6 +171,7 @@ export function VisualizerPane({ client, graph, connected = graph !== null }: Vi
             onPaneClick={() => setSelectedTopic(null)}
           >
             <Background color="#2d3748" gap={20} />
+            <RefitOnResize />
           </ReactFlow>
         ) : (
           <p className="graph-empty">ROS 2 に接続すると、ノードとトピックのグラフを表示します。</p>

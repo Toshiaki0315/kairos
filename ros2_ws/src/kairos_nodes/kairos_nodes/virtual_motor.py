@@ -1,10 +1,15 @@
 """Virtual motor: follows the speed commands sent to it, and stops when they stop coming."""
-import rclpy
 from geometry_msgs.msg import Twist
 from rcl_interfaces.msg import ParameterDescriptor, SetParametersResult
+import rclpy
 from rclpy.node import Node
 
-from kairos_nodes.topics import TOPIC_PARAMETER, full_topic_name, on_topic_changed, reject_invalid_topic
+from kairos_nodes.topics import (
+    full_topic_name,
+    on_topic_changed,
+    reject_invalid_topic,
+    TOPIC_PARAMETER,
+)
 
 MOTOR_NAMESPACE = '/motors'
 DEFAULT_MOTOR_NAME = 'main'
@@ -27,15 +32,21 @@ class VirtualMotorNode(Node):
         super().__init__(name, namespace=MOTOR_NAMESPACE, **kwargs)
         self.linear_x = 0.0
         # "~/cmd_vel" expands to /motors/<name>/cmd_vel.
-        self.declare_parameter(TOPIC_PARAMETER, DEFAULT_TOPIC, ParameterDescriptor(description='Input topic'))
+        self.declare_parameter(
+            TOPIC_PARAMETER, DEFAULT_TOPIC, ParameterDescriptor(description='Input topic')
+        )
         self.declare_parameter(
             CMD_TIMEOUT_PARAMETER,
             DEFAULT_CMD_TIMEOUT,
-            ParameterDescriptor(description='Seconds without a command before the motor stops (0 = never)'),
+            ParameterDescriptor(
+                description='Seconds without a command before the motor stops (0 = never)'
+            ),
         )
         self.add_on_set_parameters_callback(lambda params: reject_invalid_topic(self, params))
         self.add_on_set_parameters_callback(self._reject_negative_timeout)
-        self.add_post_set_parameters_callback(lambda params: on_topic_changed(params, self._rewire))
+        self.add_post_set_parameters_callback(
+            lambda params: on_topic_changed(params, self._rewire)
+        )
         self._subscription = None
         self._last_command = None
         self._rewire(self.get_parameter(TOPIC_PARAMETER).value)
@@ -45,13 +56,17 @@ class VirtualMotorNode(Node):
     def _reject_negative_timeout(params) -> SetParametersResult:
         for param in params:
             if param.name == CMD_TIMEOUT_PARAMETER and param.value < 0:
-                return SetParametersResult(successful=False, reason='cmd_timeout must be 0 or more')
+                return SetParametersResult(
+                    successful=False, reason='cmd_timeout must be 0 or more'
+                )
         return SetParametersResult(successful=True)
 
     def _rewire(self, topic: str):
         if self._subscription is not None:
             self.destroy_subscription(self._subscription)
-        self._subscription = self.create_subscription(Twist, full_topic_name(self, topic), self._on_cmd_vel, 10)
+        self._subscription = self.create_subscription(
+            Twist, full_topic_name(self, topic), self._on_cmd_vel, 10
+        )
 
     def _on_cmd_vel(self, msg: Twist):
         self._last_command = self.get_clock().now()
@@ -65,7 +80,10 @@ class VirtualMotorNode(Node):
             return
         silent = (self.get_clock().now() - self._last_command).nanoseconds / 1e9
         if silent >= timeout:
-            self.get_logger().warning(f'no command for {silent:.1f} s: stopping (linear.x {self.linear_x:.2f} -> 0.00)')
+            self.get_logger().warning(
+                f'no command for {silent:.1f} s: '
+                f'stopping (linear.x {self.linear_x:.2f} -> 0.00)'
+            )
             self.linear_x = 0.0
 
 

@@ -2,9 +2,10 @@ FROM ros:jazzy-ros-base
 
 ENV DEBIAN_FRONTEND=noninteractive
 
-# rosbridge_server とテスト用 pytest、ビルドツールを導入
+# rosbridge_server とテスト用 pytest・flake8（ament_flake8）、ビルドツールを導入
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ros-jazzy-rosbridge-server \
+    ros-jazzy-ament-flake8 \
     python3-pytest \
     python3-colcon-common-extensions \
     && rm -rf /var/lib/apt/lists/*

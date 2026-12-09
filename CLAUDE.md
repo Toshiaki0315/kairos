@@ -35,7 +35,7 @@ Repository: `git@github.com:Toshiaki0315/kairos.git`
 - Disk Image: `make dmg` (builds the app, then packages the signed `KaiRos.app` into `app/release/KaiRos-<version>-arm64.dmg`)
 - Release: push a tag `v<version>` matching `app/package.json` → `.github/workflows/release.yml` runs the tests, `make dmg`, `app/scripts/verify-dmg.sh`, and attaches the DMG to a GitHub Release
 - E2E Test: `make e2e` (builds the app, then runs Playwright against the real app; needs the ROS 2 stack running; set `KAIROS_STACK_TIMEOUT_MS` to wait for a stack that is still starting). CI runs it on Ubuntu with `xvfb-run`.
-- ROS 2 Test: `docker compose -f docker/docker-compose.yml run --rm --build ros2 pytest /ros2_ws/src`
+- ROS 2 Test: `docker compose -f docker/docker-compose.yml run --rm --build ros2 pytest /ros2_ws/src` (includes flake8 via `ament_flake8`, configured in `ros2_ws/src/kairos_nodes/flake8.ini`: max 99 chars per line, Google import order)
 - Start ROS 2 Backend: `docker compose -f docker/docker-compose.yml up -d --build`
 
 ## Coding & Security Rules

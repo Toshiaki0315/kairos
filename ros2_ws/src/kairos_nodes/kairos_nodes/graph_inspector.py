@@ -1,4 +1,4 @@
-"""/graph_inspector: returns the whole ROS graph (nodes, topics, services) to the GUI in one call."""
+"""/graph_inspector: returns the ROS graph (nodes, topics, services) to the GUI in one call."""
 import rclpy
 from rclpy.node import Node, NodeNameNonExistentError
 

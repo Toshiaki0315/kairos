@@ -65,7 +65,9 @@ class Harness:
 
     def hosted_names(self):
         return sorted(
-            n.get_fully_qualified_name() for n in self.executor.get_nodes() if n not in (self.manager, self.client)
+            n.get_fully_qualified_name()
+            for n in self.executor.get_nodes()
+            if n not in (self.manager, self.client)
         )
 
     def shutdown(self):
@@ -90,7 +92,9 @@ def test_added_sensor_runs_and_publishes(harness):
     assert response.success, response.message
     assert harness.devices() == (['front', 'rear'], ['left', 'right'])
     readings = []
-    harness.client.create_subscription(Float32, '/sensors/rear/distance', lambda m: readings.append(m.data), 10)
+    harness.client.create_subscription(
+        Float32, '/sensors/rear/distance', lambda m: readings.append(m.data), 10
+    )
     assert harness.spin_until(lambda: len(readings) >= 2)
 
 

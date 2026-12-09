@@ -1,17 +1,17 @@
 """/safety_controller: stops every motor when the nearest obstacle is too close."""
-import rclpy
 from geometry_msgs.msg import Twist
 from rcl_interfaces.msg import ParameterDescriptor, SetParametersResult
+import rclpy
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.validate_full_topic_name import validate_full_topic_name
 from std_msgs.msg import Bool, Float32
 
 from kairos_nodes.safety_logic import (
+    compute_linear_x,
     DEFAULT_CRUISE_SPEED,
     DEFAULT_SENSOR_TIMEOUT,
     DEFAULT_THRESHOLD,
-    compute_linear_x,
     fresh_readings,
     motor_name_from_topic,
     sensor_name_from_topic,
@@ -44,10 +44,16 @@ class SafetyControllerNode(Node):
 
     def __init__(self, **kwargs):
         super().__init__('safety_controller', **kwargs)
-        self.declare_parameter('enabled', True, ParameterDescriptor(description='Enable the safety stop'))
-        self.declare_parameter('threshold', DEFAULT_THRESHOLD, ParameterDescriptor(description='Stop distance in cm'))
         self.declare_parameter(
-            'cruise_speed', DEFAULT_CRUISE_SPEED, ParameterDescriptor(description='linear.x when clear')
+            'enabled', True, ParameterDescriptor(description='Enable the safety stop')
+        )
+        self.declare_parameter(
+            'threshold', DEFAULT_THRESHOLD, ParameterDescriptor(description='Stop distance in cm')
+        )
+        self.declare_parameter(
+            'cruise_speed',
+            DEFAULT_CRUISE_SPEED,
+            ParameterDescriptor(description='linear.x when clear'),
         )
         self.declare_parameter(
             'sensor_timeout',
@@ -56,7 +62,9 @@ class SafetyControllerNode(Node):
         )
         for name in _TOPIC_LISTS:
             self.declare_parameter(
-                name, Parameter.Type.STRING_ARRAY, ParameterDescriptor(description='Additional topics to wire in')
+                name,
+                Parameter.Type.STRING_ARRAY,
+                ParameterDescriptor(description='Additional topics to wire in'),
             )
         self.add_on_set_parameters_callback(self._validate_parameters)
 
@@ -79,9 +87,13 @@ class SafetyControllerNode(Node):
                     try:
                         validate_full_topic_name(topic)
                     except Exception:
-                        return SetParametersResult(successful=False, reason=f'invalid topic name: {topic!r}')
+                        return SetParametersResult(
+                            successful=False, reason=f'invalid topic name: {topic!r}'
+                        )
             if param.name == 'sensor_timeout' and param.value <= 0:
-                return SetParametersResult(successful=False, reason='sensor_timeout must be positive')
+                return SetParametersResult(
+                    successful=False, reason='sensor_timeout must be positive'
+                )
         return SetParametersResult(successful=True)
 
     def _discover(self):
@@ -134,8 +146,9 @@ class SafetyControllerNode(Node):
 
     def _publish(self):
         cmd = Twist()
+        sensor_timeout = self.get_parameter('sensor_timeout').value
         cmd.linear.x = compute_linear_x(
-            fresh_readings(self._readings, self._now(), self.get_parameter('sensor_timeout').value),
+            fresh_readings(self._readings, self._now(), sensor_timeout),
             enabled=self.get_parameter('enabled').value,
             threshold=self.get_parameter('threshold').value,
             cruise_speed=self.get_parameter('cruise_speed').value,

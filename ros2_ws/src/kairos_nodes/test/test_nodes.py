@@ -14,17 +14,38 @@ from kairos_nodes.virtual_motor import VirtualMotorNode
 class Probe(Node):
     """Test node that records messages and can publish into the graph."""
 
-    def __init__(self, distance_topic='/sensors/front/distance', cmd_vel_topic='/motors/main/cmd_vel'):
+    def __init__(
+        self, distance_topic='/sensors/front/distance', cmd_vel_topic='/motors/main/cmd_vel'
+    ):
         super().__init__('test_probe')
         self.distances = []
         self.cmd_vels = []
-        self.create_subscription(Float32, distance_topic, lambda m: self.distances.append(m.data), 10)
-        self.create_subscription(Twist, cmd_vel_topic, lambda m: self.cmd_vels.append(m.linear.x), 10)
+        self.create_subscription(
+            Float32, distance_topic, lambda m: self.distances.append(m.data), 10
+        )
+        self.create_subscription(
+            Twist, cmd_vel_topic, lambda m: self.cmd_vels.append(m.linear.x), 10
+        )
         self.distance_pub = self.create_publisher(Float32, distance_topic, 10)
         self.cmd_vel_pub = self.create_publisher(Twist, cmd_vel_topic, 10)
 
     def publish_distance(self, value):
         self.distance_pub.publish(Float32(data=float(value)))
+
+
+def with_distance(ros, name, distance):
+    """Add a distance sensor that starts at the given distance."""
+    overrides = [Parameter('distance', value=distance)]
+    return ros.add(DistanceSensorNode(name, parameter_overrides=overrides))
+
+
+def motor_with_timeout(seconds):
+    return VirtualMotorNode('main', parameter_overrides=[Parameter('cmd_timeout', value=seconds)])
+
+
+def drive(probe, linear_x):
+    """Publish one command to /motors/main/cmd_vel; returns None so it can lead an `or`."""
+    probe.cmd_vel_pub.publish(twist(linear_x))
 
 
 def test_sensor_is_named_under_sensors_namespace(ros):
@@ -33,7 +54,7 @@ def test_sensor_is_named_under_sensors_namespace(ros):
 
 
 def test_sensor_publishes_on_its_own_distance_topic(ros):
-    sensor = ros.add(DistanceSensorNode('rear', parameter_overrides=[Parameter('distance', value=33.0)]))
+    sensor = with_distance(ros, 'rear', 33.0)
     probe = ros.add(Probe(distance_topic='/sensors/rear/distance'))
 
     assert spin_until([sensor, probe], lambda: len(probe.distances) >= 2)
@@ -61,7 +82,7 @@ def test_motor_tracks_its_own_cmd_vel_topic(ros):
 
 
 def test_sensor_publishes_its_distance_parameter(ros):
-    sensor = ros.add(DistanceSensorNode('front', parameter_overrides=[Parameter('distance', value=25.0)]))
+    sensor = with_distance(ros, 'front', 25.0)
     probe = ros.add(Probe())
 
     assert spin_until([sensor, probe], lambda: len(probe.distances) >= 2)
@@ -100,14 +121,16 @@ class MotorProbe(Node):
         else:
             super().__init__(f'observer_{name}')
         self.values = []
-        self.create_subscription(Twist, f'/motors/{name}/cmd_vel', lambda m: self.values.append(m.linear.x), 10)
+        self.create_subscription(
+            Twist, f'/motors/{name}/cmd_vel', lambda m: self.values.append(m.linear.x), 10
+        )
 
     def last(self):
         return self.values[-1] if self.values else None
 
 
 def sensor(ros, name, distance):
-    return ros.add(DistanceSensorNode(name, parameter_overrides=[Parameter('distance', value=distance)]))
+    return with_distance(ros, name, distance)
 
 
 def test_safety_controller_cruises_when_path_is_clear(ros):
@@ -157,7 +180,9 @@ def test_safety_controller_commands_every_motor_on_its_own_topic(ros):
     left = ros.add(MotorProbe('left'))
     right = ros.add(MotorProbe('right'))
 
-    assert spin_until([controller, front, left, right], lambda: left.last() == 0.5 and right.last() == 0.5)
+    assert spin_until(
+        [controller, front, left, right], lambda: left.last() == 0.5 and right.last() == 0.5
+    )
 
 
 def test_an_observer_of_a_cmd_vel_topic_is_not_taken_for_a_motor(ros):
@@ -251,7 +276,9 @@ def test_extra_sensor_topics_are_used_too(ros):
 def test_extra_motor_topics_receive_commands(ros):
     controller = ros.add(
         SafetyControllerNode(
-            parameter_overrides=[Parameter('extra_motor_topics', Parameter.Type.STRING_ARRAY, ['/custom/cmd'])]
+            parameter_overrides=[
+                Parameter('extra_motor_topics', Parameter.Type.STRING_ARRAY, ['/custom/cmd'])
+            ]
         )
     )
     front = sensor(ros, 'front', 80.0)
@@ -293,9 +320,9 @@ def twist(x):
 
 
 def test_motor_stops_by_itself_when_commands_stop(ros):
-    motor = ros.add(VirtualMotorNode('main', parameter_overrides=[Parameter('cmd_timeout', value=0.3)]))
+    motor = ros.add(motor_with_timeout(0.3))
     probe = ros.add(Probe())
-    assert spin_until([motor, probe], lambda: probe.cmd_vel_pub.publish(twist(0.5)) or motor.linear_x == 0.5)
+    assert spin_until([motor, probe], lambda: drive(probe, 0.5) or motor.linear_x == 0.5)
     last_command = time.monotonic()
 
     assert spin_until([motor, probe], lambda: motor.linear_x == 0.0, timeout=2.0)
@@ -303,7 +330,7 @@ def test_motor_stops_by_itself_when_commands_stop(ros):
 
 
 def test_motor_keeps_running_while_commands_keep_coming(ros):
-    motor = ros.add(VirtualMotorNode('main', parameter_overrides=[Parameter('cmd_timeout', value=0.3)]))
+    motor = ros.add(motor_with_timeout(0.3))
     probe = ros.add(Probe())
     probe.create_timer(0.1, lambda: probe.cmd_vel_pub.publish(twist(0.5)))
     assert spin_until([motor, probe], lambda: motor.linear_x == 0.5)
@@ -320,7 +347,7 @@ def test_motor_watchdog_waits_half_a_second_by_default_and_can_be_turned_off(ros
 
     assert motor.set_parameters([Parameter('cmd_timeout', value=0.0)])[0].successful
     probe = ros.add(Probe())
-    assert spin_until([motor, probe], lambda: probe.cmd_vel_pub.publish(twist(0.5)) or motor.linear_x == 0.5)
+    assert spin_until([motor, probe], lambda: drive(probe, 0.5) or motor.linear_x == 0.5)
     spin_until([motor, probe], lambda: False, timeout=1.0)
 
     assert motor.linear_x == 0.5
@@ -336,13 +363,16 @@ def test_motor_rejects_a_negative_cmd_timeout(ros):
 
 
 def test_sensor_topic_can_be_remapped_at_runtime(ros):
-    sensor_node = ros.add(DistanceSensorNode('front', parameter_overrides=[Parameter('distance', value=30.0)]))
+    sensor_node = with_distance(ros, 'front', 30.0)
     probe = ros.add(Probe(distance_topic='/my_custom_distance'))
     assert sensor_node.get_parameter('topic').value == '~/distance'
 
-    assert sensor_node.set_parameters([Parameter('topic', value='/my_custom_distance')])[0].successful
+    result = sensor_node.set_parameters([Parameter('topic', value='/my_custom_distance')])[0]
+    assert result.successful
 
-    assert spin_until([sensor_node, probe], lambda: probe.distances and probe.distances[-1] == 30.0)
+    assert spin_until(
+        [sensor_node, probe], lambda: probe.distances and probe.distances[-1] == 30.0
+    )
     assert sensor_node.count_publishers('/sensors/front/distance') == 0
 
 
@@ -379,7 +409,8 @@ def test_remapped_sensor_is_dropped_until_the_controller_listens_to_it(ros):
     assert spin_until(nodes, lambda: motor.last() == 0.5)
 
     assert front.set_parameters([Parameter('topic', value='/my_custom_distance')])[0].successful
-    assert spin_until(nodes, lambda: motor.last() == 0.0), 'the wire is cut: no sensor reaches the controller'
+    cut = spin_until(nodes, lambda: motor.last() == 0.0)
+    assert cut, 'the wire is cut: no sensor reaches the controller'
 
     assert controller.set_parameters(
         [Parameter('extra_sensor_topics', Parameter.Type.STRING_ARRAY, ['/my_custom_distance'])]

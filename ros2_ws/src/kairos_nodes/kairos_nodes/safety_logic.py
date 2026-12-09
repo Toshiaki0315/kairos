@@ -1,6 +1,6 @@
 """Pure decision logic of the safety controller, kept free of rclpy for easy testing."""
-import re
 from collections.abc import Iterable, Mapping
+import re
 from typing import Optional
 
 DEFAULT_THRESHOLD = 20.0

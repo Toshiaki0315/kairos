@@ -1,6 +1,11 @@
 import pytest
 
-from kairos_nodes.safety_logic import compute_linear_x, fresh_readings, motor_name_from_topic, sensor_name_from_topic
+from kairos_nodes.safety_logic import (
+    compute_linear_x,
+    fresh_readings,
+    motor_name_from_topic,
+    sensor_name_from_topic,
+)
 
 
 @pytest.mark.parametrize('distance', [0.0, 10.0, 20.0])

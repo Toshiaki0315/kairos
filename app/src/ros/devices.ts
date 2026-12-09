@@ -1,7 +1,16 @@
 import type { RosClient } from './types';
 
 /** What /device_manager can start and stop at runtime. */
-export type DeviceKind = 'sensor' | 'motor' | 'switch' | 'led' | 'thermometer' | 'converter' | 'controller';
+export type DeviceKind =
+  | 'sensor'
+  | 'motor'
+  | 'switch'
+  | 'led'
+  | 'thermometer'
+  | 'converter'
+  | 'servo'
+  | 'buzzer'
+  | 'controller';
 export type HardwareKind = Exclude<DeviceKind, 'controller'>;
 
 export const SAFETY_CONTROLLER_DEVICE = 'safety_controller';
@@ -13,6 +22,8 @@ export interface DeviceNames {
   leds: string[];
   thermometers: string[];
   converters: string[];
+  servos: string[];
+  buzzers: string[];
 }
 
 interface DeviceResponse {
@@ -27,6 +38,8 @@ const NAMESPACES: Record<HardwareKind, string> = {
   led: '/leds',
   thermometer: '/thermometers',
   converter: '/converters',
+  servo: '/servos',
+  buzzer: '/buzzers',
 };
 
 export function deviceNode(kind: HardwareKind, name: string): string {
@@ -71,6 +84,16 @@ export function converterOutputTopic(name: string): string {
   return `/converters/${name}/output`;
 }
 
+/** The angle a servo turns to, in degrees (std_msgs/Float32). */
+export function servoTopic(name: string): string {
+  return `/servos/${name}/angle`;
+}
+
+/** What a buzzer listens to (std_msgs/Bool): it sounds while true. */
+export function buzzerTopic(name: string): string {
+  return `/buzzers/${name}/on`;
+}
+
 /** Picks the device nodes (/sensors/<name>, /motors/<name>, ...) out of the node names in the ROS graph. */
 export function devicesFromGraph(nodeNames: string[]): DeviceNames {
   const pick = (prefix: string) =>
@@ -85,6 +108,8 @@ export function devicesFromGraph(nodeNames: string[]): DeviceNames {
     leds: pick('/leds'),
     thermometers: pick('/thermometers'),
     converters: pick('/converters'),
+    servos: pick('/servos'),
+    buzzers: pick('/buzzers'),
   };
 }
 

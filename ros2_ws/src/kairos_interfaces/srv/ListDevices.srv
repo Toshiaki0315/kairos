@@ -7,3 +7,5 @@ string[] switches
 string[] leds
 string[] thermometers
 string[] converters
+string[] servos
+string[] buzzers

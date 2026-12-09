@@ -12,7 +12,9 @@
 | `/leds/<name>` | Subscriber | `/leds/<name>/on` | `std_msgs/msg/Bool` | `true` を受けている間だけ点灯する。点灯・消灯が変わるとログに出す |
 | `/thermometers/<name>` | Publisher | `/thermometers/<name>/temperature` | `std_msgs/msg/Float32` | パラメータ `temperature`（-20〜60 °C、既定 20）を 10 Hz で送る |
 | `/converters/<name>` | Sub / Pub | Sub: `/converters/<name>/input`<br>Pub: `/converters/<name>/output` | `Float32` -> `Bool` | 入力を受けるたびに、しきい値以上なら `true`、未満なら `false` を送る（変換ノード） |
-| `/device_manager` | Service | — | `kairos_interfaces/srv/*` | センサー・モーター・スイッチ・LED・温度センサー・変換ノードの起動と停止（1.2 参照） |
+| `/servos/<name>` | Subscriber | `/servos/<name>/angle` | `std_msgs/msg/Float32` | 受けた角度に腕を回す。0〜180° の外は端で止め、範囲を出るたびに 1 回警告する。起動時は 90° |
+| `/buzzers/<name>` | Subscriber | `/buzzers/<name>/on` | `std_msgs/msg/Bool` | `true` を受けている間だけ鳴る。鳴る・止まるが変わるとログに出す。GUI では音を出さず、カードの表示で示す |
+| `/device_manager` | Service | — | `kairos_interfaces/srv/*` | センサー・モーター・スイッチ・LED・温度センサー・変換ノード・サーボ・ブザーの起動と停止（1.2 参照） |
 | `/graph_inspector` | Service | — | `kairos_interfaces/srv/GetGraph` | GUI が描くグラフを 1 回の呼び出しで返す（1.3 参照） |
 
 - 安全制御はファンイン（複数センサー → 1 ノード）とファンアウト（1 ノード → モーターごとの別トピック）を担う。
@@ -35,9 +37,9 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 
 | Service | Type | Request | Response |
 | :--- | :--- | :--- | :--- |
-| `/device_manager/add_device` | `kairos_interfaces/srv/AddDevice` | `kind` (`sensor` / `motor` / `switch` / `led` / `thermometer` / `converter`), `name` | `success`, `message` |
+| `/device_manager/add_device` | `kairos_interfaces/srv/AddDevice` | `kind` (`sensor` / `motor` / `switch` / `led` / `thermometer` / `converter` / `servo` / `buzzer`), `name` | `success`, `message` |
 | `/device_manager/remove_device` | `kairos_interfaces/srv/RemoveDevice` | `kind`, `name` | `success`, `message` |
-| `/device_manager/list_devices` | `kairos_interfaces/srv/ListDevices` | — | `sensors[]`, `motors[]`, `controllers[]`, `switches[]`, `leds[]`, `thermometers[]`, `converters[]` |
+| `/device_manager/list_devices` | `kairos_interfaces/srv/ListDevices` | — | `sensors[]`, `motors[]`, `controllers[]`, `switches[]`, `leds[]`, `thermometers[]`, `converters[]`, `servos[]`, `buzzers[]` |
 
 - 名前は英小文字・数字・`_` の 1〜16 文字で、英小文字から始める。同じ種類で同じ名前は使えない。種類ごとに最大 8 台。
 - 失敗時は `success = false` と理由を `message` に返す。
@@ -103,6 +105,8 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | `/converters/<name>` | `threshold` | double | `30.0` | この値以上の入力を `true` にする |
 | `/converters/<name>` | `topic` | string | `~/input` | 入力トピック（`Float32`）。温度センサーやセンサーの出力にする |
 | `/converters/<name>` | `output_topic` | string | `~/output` | 出力トピック（`Bool`）。LED の入力や `/emergency_stop` にする |
+| `/servos/<name>` | `topic` | string | `~/angle` | 入力トピック（`Float32`）。距離センサーの出力にすると、距離に合わせて腕が動く |
+| `/buzzers/<name>` | `topic` | string | `~/on` | 入力トピック（`Bool`）。スイッチや変換ノードの出力にする |
 | `/leds/<name>` | `topic` | string | `~/on` | 入力トピック。スイッチの出力トピックにすると、スイッチで点灯する |
 | `/motors/<name>` | `cmd_timeout` | double | `0.5` | この秒数のあいだ指令が来なければ停止する（ウォッチドッグ）。`0` で無効。負の値は拒否する |
 | `/safety_controller` | `sensor_timeout` | double | `1.0` | この秒数より古いセンサー値は使わない |
@@ -117,7 +121,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 ### 4.3 今回は実装しないもの（次の段階）
 | 機能 | 理由 |
 | :--- | :--- |
-| 残りのプリセットの追加（照度・サーボ・ブザー） | 種類ごとにノードと GUI カードが必要。スイッチ・LED（`Bool` でつながる最小の組）と、温度センサー・変換ノード（途中で値を加工する組）は追加済み。照度は温度センサーと同じ形なので、サーボとブザーは出力の見せ方を決めてから、次の段階で追加する |
+| 照度センサーの追加 | 温度センサーと同じ形（`Float32` を送るだけ）なので、温度センサーで同じ実験ができる。スイッチ・LED・温度センサー・変換ノード・サーボ・ブザーは追加済み |
 | 簡易コードエディタで自作 Python ノードを起動 | 任意のコードをコンテナ内で実行する仕組み（プロセス管理・停止・エラー表示）の設計が別途必要 |
 | アクション・tf2・Launch タイムラインのタブ | 対応するノード（アクションサーバーや座標系）がまだない。ワークベンチはタブ構成にしてあるので後から足せる |
 | QoS の選択 | rosbridge 経由の送信では QoS を細かく指定できないため |

@@ -23,7 +23,7 @@ function setup(
     <EmulatorPane
       client={client}
       connectionState={client.state}
-      devices={next && { switches: [], leds: [], ...next }}
+      devices={next && { switches: [], leds: [], thermometers: [], converters: [], ...next }}
       controllerRunning={controller}
       onDevicesChanged={onDevicesChanged}
     />
@@ -39,6 +39,8 @@ const toggle = () => screen.getByRole('checkbox', { name: '安全制御' });
 const motorCard = (name: string) => screen.getByRole('region', { name: `モーター ${name}` });
 const switchCard = (name: string) => screen.getByRole('region', { name: `スイッチ ${name}` });
 const ledCard = (name: string) => screen.getByRole('region', { name: `LED ${name}` });
+const thermometerCard = (name: string) => screen.getByRole('region', { name: `温度センサー ${name}` });
+const converterCard = (name: string) => screen.getByRole('region', { name: `変換ノード ${name}` });
 
 describe('EmulatorPane', () => {
   it('disables the controls while ROS is not connected', () => {
@@ -180,9 +182,81 @@ describe('EmulatorPane', () => {
     expect(card.getByTestId('led-state')).toHaveTextContent('点灯');
   });
 
+  it('sets a thermometer through its temperature parameter and shows what it publishes', async () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], thermometers: ['room'] } });
+    const card = within(thermometerCard('room'));
+    expect(card.getByTestId('measured-temperature-room')).toHaveTextContent('—');
+
+    fireEvent.change(card.getByRole('slider', { name: '温度センサー room の温度' }), { target: { value: '35' } });
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('/thermometers/room', 'temperature', 35));
+    expect(card.getByText('35 °C')).toBeInTheDocument();
+
+    act(() => client.emit('/thermometers/room/temperature', { data: 35 }));
+    expect(card.getByTestId('measured-temperature-room')).toHaveTextContent('35.0 °C');
+  });
+
+  it('starts a thermometer slider from the temperature the node already has', async () => {
+    const client = new FakeRosClient();
+    client.params.set('/thermometers/room:temperature', -5);
+    setup({ client, devices: { sensors: [], motors: [], thermometers: ['room'] } });
+
+    await waitFor(() => expect(screen.getByRole('slider', { name: '温度センサー room の温度' })).toHaveValue('-5'));
+  });
+
+  it('shows the input and output of a converter and its rule', async () => {
+    const client = new FakeRosClient();
+    client.params.set('/converters/hot:threshold', 30);
+    setup({ client, devices: { sensors: [], motors: [], converters: ['hot'] } });
+    const card = within(converterCard('hot'));
+    await waitFor(() => expect(card.getByTestId('converter-rule')).toHaveTextContent('入力 >= 30 → true'));
+    expect(card.getByTestId('converter-input')).toHaveTextContent('入力: —');
+    expect(card.getByTestId('converter-output')).toHaveTextContent('出力: —');
+
+    act(() => client.emit('/converters/hot/input', { data: 31.5 }));
+    act(() => client.emit('/converters/hot/output', { data: true }));
+
+    expect(card.getByTestId('converter-input')).toHaveTextContent('入力: 31.5');
+    expect(card.getByTestId('converter-output')).toHaveTextContent('出力: true');
+  });
+
+  it('changes the threshold of a converter', async () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], converters: ['hot'] } });
+    const card = within(converterCard('hot'));
+
+    fireEvent.change(card.getByRole('spinbutton', { name: '変換ノード hot のしきい値' }), { target: { value: '40.5' } });
+    fireEvent.click(card.getByRole('button', { name: 'しきい値を設定' }));
+
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('/converters/hot', 'threshold', 40.5));
+    await waitFor(() => expect(card.getByTestId('converter-rule')).toHaveTextContent('入力 >= 40.5 → true'));
+  });
+
+  it('remaps the input and the output of a converter separately', async () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], converters: ['hot'] } });
+    const card = within(converterCard('hot'));
+
+    fireEvent.click(card.getByRole('button', { name: '変換ノード hot の入力トピックを変更' }));
+    fireEvent.change(card.getByRole('textbox', { name: '変換ノード hot の入力トピック' }), {
+      target: { value: '/thermometers/room/temperature' },
+    });
+    fireEvent.click(card.getByRole('button', { name: '適用' }));
+    await waitFor(() => expect(client.subscriberCount('/thermometers/room/temperature')).toBe(1));
+    expect(client.setParameter).toHaveBeenCalledWith('/converters/hot', 'topic', '/thermometers/room/temperature');
+
+    fireEvent.click(card.getByRole('button', { name: '変換ノード hot の出力トピックを変更' }));
+    fireEvent.change(card.getByRole('textbox', { name: '変換ノード hot の出力トピック' }), {
+      target: { value: '/leds/desk/on' },
+    });
+    fireEvent.click(card.getByRole('button', { name: '適用' }));
+    await waitFor(() => expect(client.subscriberCount('/leds/desk/on')).toBe(1));
+    expect(client.setParameter).toHaveBeenCalledWith('/converters/hot', 'output_topic', '/leds/desk/on');
+    expect(client.subscriberCount('/converters/hot/output')).toBe(0);
+  });
+
   it.each([
     ['switch', 'スイッチ'],
     ['led', 'LED'],
+    ['thermometer', '温度センサー'],
+    ['converter', '変換ノード'],
   ])('adds a %s and removes it through the device manager', async (kind, label) => {
     const { client, onDevicesChanged, update } = setup({ devices: { sensors: [], motors: [] } });
 
@@ -195,7 +269,8 @@ describe('EmulatorPane', () => {
       name: 'x1',
     });
 
-    update({ sensors: [], motors: [], [kind === 'switch' ? 'switches' : 'leds']: ['x1'] });
+    const group = { switch: 'switches', led: 'leds', thermometer: 'thermometers', converter: 'converters' }[kind];
+    update({ sensors: [], motors: [], [group!]: ['x1'] });
     fireEvent.click(screen.getByRole('button', { name: `${label} x1 を削除` }));
     await waitFor(() => expect(onDevicesChanged).toHaveBeenCalledTimes(2));
     expect(client.callService).toHaveBeenCalledWith(

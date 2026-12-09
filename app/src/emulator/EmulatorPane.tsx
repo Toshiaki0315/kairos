@@ -2,12 +2,14 @@ import { useCallback, useState } from 'react';
 import { SAFETY_CONTROLLER_DEVICE, addDevice, removeDevice, type DeviceKind, type DeviceNames } from '../ros/devices';
 import type { RosClient, RosConnectionState } from '../ros/types';
 import { AddDeviceForm } from './AddDeviceForm';
+import { ConverterCard } from './ConverterCard';
 import { errorMessage } from './errors';
 import { LedCard } from './LedCard';
 import { MotorCard } from './MotorCard';
 import { SafetyControllerCard } from './SafetyControllerCard';
 import { SensorCard } from './SensorCard';
 import { SwitchCard } from './SwitchCard';
+import { ThermometerCard } from './ThermometerCard';
 
 export interface EmulatorPaneProps {
   client: RosClient;
@@ -109,6 +111,28 @@ export function EmulatorPane({
           connected={connected}
           onError={onDeviceError}
           onRemove={() => onRemove('led', name)}
+        />
+      ))}
+
+      {devices?.thermometers.map((name) => (
+        <ThermometerCard
+          key={name}
+          client={client}
+          name={name}
+          connected={connected}
+          onError={onDeviceError}
+          onRemove={() => onRemove('thermometer', name)}
+        />
+      ))}
+
+      {devices?.converters.map((name) => (
+        <ConverterCard
+          key={name}
+          client={client}
+          name={name}
+          connected={connected}
+          onError={onDeviceError}
+          onRemove={() => onRemove('converter', name)}
         />
       ))}
 

@@ -1,7 +1,7 @@
 import type { RosClient } from './types';
 
 /** What /device_manager can start and stop at runtime. */
-export type DeviceKind = 'sensor' | 'motor' | 'switch' | 'led' | 'controller';
+export type DeviceKind = 'sensor' | 'motor' | 'switch' | 'led' | 'thermometer' | 'converter' | 'controller';
 export type HardwareKind = Exclude<DeviceKind, 'controller'>;
 
 export const SAFETY_CONTROLLER_DEVICE = 'safety_controller';
@@ -11,6 +11,8 @@ export interface DeviceNames {
   motors: string[];
   switches: string[];
   leds: string[];
+  thermometers: string[];
+  converters: string[];
 }
 
 interface DeviceResponse {
@@ -23,6 +25,8 @@ const NAMESPACES: Record<HardwareKind, string> = {
   motor: '/motors',
   switch: '/switches',
   led: '/leds',
+  thermometer: '/thermometers',
+  converter: '/converters',
 };
 
 export function deviceNode(kind: HardwareKind, name: string): string {
@@ -52,14 +56,36 @@ export function ledTopic(name: string): string {
   return `/leds/${name}/on`;
 }
 
-/** Picks /sensors/<name>, /motors/<name>, /switches/<name> and /leds/<name> out of the node names in the ROS graph. */
+/** Where a thermometer publishes its temperature in °C (std_msgs/Float32). */
+export function thermometerTopic(name: string): string {
+  return `/thermometers/${name}/temperature`;
+}
+
+/** What a converter reads (std_msgs/Float32) by default. */
+export function converterInputTopic(name: string): string {
+  return `/converters/${name}/input`;
+}
+
+/** Where a converter writes true or false (std_msgs/Bool) by default. */
+export function converterOutputTopic(name: string): string {
+  return `/converters/${name}/output`;
+}
+
+/** Picks the device nodes (/sensors/<name>, /motors/<name>, ...) out of the node names in the ROS graph. */
 export function devicesFromGraph(nodeNames: string[]): DeviceNames {
   const pick = (prefix: string) =>
     nodeNames
       .map((node) => new RegExp(`^${prefix}/([^/]+)$`).exec(node)?.[1])
       .filter((name): name is string => name !== undefined)
       .sort();
-  return { sensors: pick('/sensors'), motors: pick('/motors'), switches: pick('/switches'), leds: pick('/leds') };
+  return {
+    sensors: pick('/sensors'),
+    motors: pick('/motors'),
+    switches: pick('/switches'),
+    leds: pick('/leds'),
+    thermometers: pick('/thermometers'),
+    converters: pick('/converters'),
+  };
 }
 
 export function hasSafetyController(nodeNames: string[]): boolean {

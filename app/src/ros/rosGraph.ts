@@ -50,7 +50,7 @@ const HIDDEN_TOPICS = new Set(['/rosout', '/parameter_events', '/client_count', 
 export function nodeKind(name: string): NodeKind {
   if (name === GUI_NODE) return 'gui';
   if (name === '/safety_controller') return 'controller';
-  if (/^\/(sensors|motors|switches|leds)\/[^/]+$/.test(name)) return 'device';
+  if (/^\/(sensors|motors|switches|leds|thermometers|converters)\/[^/]+$/.test(name)) return 'device';
   return 'external';
 }
 

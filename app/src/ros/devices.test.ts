@@ -2,6 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { FakeRosClient } from './testing/FakeRosClient';
 import {
   addDevice,
+  converterInputTopic,
+  converterOutputTopic,
   deviceNode,
   devicesFromGraph,
   hasSafetyController,
@@ -11,6 +13,7 @@ import {
   resolveTopic,
   sensorTopic,
   switchTopic,
+  thermometerTopic,
 } from './devices';
 
 describe('device names', () => {
@@ -23,6 +26,11 @@ describe('device names', () => {
     expect(deviceNode('led', 'desk')).toBe('/leds/desk');
     expect(switchTopic('door')).toBe('/switches/door/pressed');
     expect(ledTopic('desk')).toBe('/leds/desk/on');
+    expect(deviceNode('thermometer', 'room')).toBe('/thermometers/room');
+    expect(deviceNode('converter', 'hot')).toBe('/converters/hot');
+    expect(thermometerTopic('room')).toBe('/thermometers/room/temperature');
+    expect(converterInputTopic('hot')).toBe('/converters/hot/input');
+    expect(converterOutputTopic('hot')).toBe('/converters/hot/output');
   });
 
   it('finds sensors and motors among the node names of the graph', () => {
@@ -32,12 +40,26 @@ describe('device names', () => {
       motors: ['left', 'right'],
       switches: [],
       leds: [],
+      thermometers: [],
+      converters: [],
     });
   });
 
   it('finds switches and LEDs among the node names of the graph', () => {
     const nodes = ['/switches/door', '/leds/desk', '/leds/alarm', '/switches/a/b'];
-    expect(devicesFromGraph(nodes)).toEqual({ sensors: [], motors: [], switches: ['door'], leds: ['alarm', 'desk'] });
+    expect(devicesFromGraph(nodes)).toEqual({
+      sensors: [],
+      motors: [],
+      switches: ['door'],
+      leds: ['alarm', 'desk'],
+      thermometers: [],
+      converters: [],
+    });
+  });
+
+  it('finds thermometers and converters among the node names of the graph', () => {
+    const nodes = ['/thermometers/room', '/converters/hot', '/converters/cold'];
+    expect(devicesFromGraph(nodes)).toMatchObject({ thermometers: ['room'], converters: ['cold', 'hot'] });
   });
 });
 

@@ -17,10 +17,10 @@ def full_topic_name(node: Node, topic: str) -> str:
     return full
 
 
-def reject_invalid_topic(node: Node, params) -> SetParametersResult:
-    """on_set_parameters callback: refuse a `topic` value that is not a valid name."""
+def reject_invalid_topic(node: Node, params, names=(TOPIC_PARAMETER,)) -> SetParametersResult:
+    """on_set_parameters callback: refuse a topic parameter (`names`) that is not a valid name."""
     for param in params:
-        if param.name == TOPIC_PARAMETER:
+        if param.name in names:
             try:
                 full_topic_name(node, param.value)
             except ValueError as error:
@@ -28,8 +28,8 @@ def reject_invalid_topic(node: Node, params) -> SetParametersResult:
     return SetParametersResult(successful=True)
 
 
-def on_topic_changed(params, rewire) -> None:
-    """post_set_parameters callback: call rewire(new_topic) when `topic` changed."""
+def on_topic_changed(params, rewire, name=TOPIC_PARAMETER) -> None:
+    """post_set_parameters callback: call rewire(new_topic) when parameter `name` changed."""
     for param in params:
-        if param.name == TOPIC_PARAMETER:
+        if param.name == name:
             rewire(param.value)

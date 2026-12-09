@@ -16,7 +16,8 @@
     "sign:adhoc": "codesign --force --deep --sign - release/mac-arm64/KaiRos.app",
     "dist:dmg": "electron-builder --mac dmg --arm64 --prepackaged release/mac-arm64/KaiRos.app --publish never",
     "test:e2e": "playwright test --config e2e/playwright.config.ts",
-    "lint": "eslint . --max-warnings 0"
+    "lint": "eslint . --max-warnings 0",
+    "icon": "electron scripts/render-icon.mjs"
   },
   "dependencies": {
     "@xyflow/react": "^12.4.0",
@@ -87,7 +88,8 @@
       ],
       "identity": null,
       "hardenedRuntime": false,
-      "gatekeeperAssess": false
+      "gatekeeperAssess": false,
+      "icon": "build/icon.png"
     }
   }
 }

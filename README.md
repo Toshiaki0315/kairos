@@ -235,6 +235,10 @@ make dmg
 
 `make` だけを実行すると、この一覧を表示します。
 
+### アイコン
+
+アプリのアイコンは `app/build/icon.svg` です。編集したら、`app/` で `npm run icon` を実行して `app/build/icon.png`（1024 × 1024）を作り直し、両方をコミットします。PNG への書き出しには Electron 自身を使うので、画像ツールを入れる必要はありません。electron-builder がこの PNG から `KaiRos.app` のアイコンを作ります。
+
 ### リリース
 
 `v` で始まるタグ（例: `v0.3.0`）を push すると、GitHub Actions がテストを実行し、Apple シリコンの macOS ランナーで DMG を作って、そのタグの GitHub Release に添付します。
@@ -252,7 +256,7 @@ git push origin v0.3.0
 
 - タグと `version` が違うと、DMG を作る前に止まります。
 - `-rc.1` のように `-` の付いたバージョンは、プレリリースとして公開します。
-- 公開前に、DMG の中の `KaiRos.app` がアドホック署名で正しく署名されていることと、ROS 2 の設定ファイルが入っていることを確かめます（`app/scripts/verify-dmg.sh`）。
+- 公開前に、DMG の中の `KaiRos.app` がアドホック署名で正しく署名されていることと、KaiRos のアイコンが付いていること、ROS 2 の設定ファイルが入っていることを確かめます（`app/scripts/verify-dmg.sh`）。
 - 必要なのはリポジトリ標準の `GITHUB_TOKEN` だけで、Apple Developer ID や追加のシークレットは使いません。
 
 ### 別の Mac で開くとき
@@ -268,6 +272,7 @@ xattr -cr KaiRos.app
 ```text
 kairos/
 ├── app/                      # Electron アプリ
+│   ├── build/                # アプリのアイコン（icon.svg と書き出した icon.png）
 │   ├── e2e/                  # E2E テスト（Playwright）
 │   ├── electron/             # Main プロセス（ContainerManager、IPC、preload）
 │   └── src/

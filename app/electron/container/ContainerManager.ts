@@ -1,6 +1,6 @@
 import os from 'node:os';
 import { pickShell, resolveLoginShellPath } from './shellPath';
-import type { CommandRunner, ContainerState } from './types';
+import type { CommandRunner, ContainerState, RunOptions } from './types';
 
 export interface ContainerManagerOptions {
   runner: CommandRunner;
@@ -17,6 +17,10 @@ export interface ContainerManagerOptions {
 export type StateListener = (state: ContainerState) => void;
 
 const COLIMA_START_ARGS = ['start', '--vm-type', 'vz', '--cpu', '2', '--memory', '4'];
+
+/** Long enough for a slow shutdown, short enough that quitting the app never hangs for good. */
+const COMPOSE_DOWN_TIMEOUT_MS = 60_000;
+const COLIMA_STOP_TIMEOUT_MS = 120_000;
 
 const TRANSITION_STATES: ReadonlySet<ContainerState> = new Set([
   'checking',
@@ -40,6 +44,7 @@ export class ContainerManager {
   private readonly homeDir: string;
   private readonly resolveShellPath: () => Promise<string | undefined>;
   private envPromise: Promise<NodeJS.ProcessEnv> | null = null;
+  private startedColima = false;
 
   constructor(options: ContainerManagerOptions) {
     this.runner = options.runner;
@@ -80,6 +85,7 @@ export class ContainerManager {
       if (!(await this.succeeds('colima', ['status']))) {
         this.setState('starting_colima');
         await this.exec('colima', COLIMA_START_ARGS);
+        this.startedColima = true;
       }
 
       this.setState('starting_ros2');
@@ -112,9 +118,39 @@ export class ContainerManager {
   async stop(): Promise<void> {
     await this.withErrorState(async () => {
       this.setState('stopping');
-      await this.exec('docker', ['compose', '-f', this.composePath, 'down']);
+      await this.exec('docker', ['compose', '-f', this.composePath, 'down'], { timeoutMs: COMPOSE_DOWN_TIMEOUT_MS });
       this.setState('idle');
     });
+  }
+
+  /** True when this app session started the Colima VM, so the app may offer to stop it again. */
+  didStartColima(): boolean {
+    return this.startedColima;
+  }
+
+  /** Stops the Colima VM, and with it every container running in it. */
+  async stopColima(): Promise<void> {
+    await this.withErrorState(async () => {
+      this.setState('stopping');
+      await this.exec('colima', ['stop'], { timeoutMs: COLIMA_STOP_TIMEOUT_MS });
+      this.startedColima = false;
+      this.setState('idle');
+    });
+  }
+
+  /**
+   * Names of the running containers outside the ROS 2 stack, which stopping Colima would also stop.
+   * Empty when Docker cannot be reached.
+   */
+  async otherRunningContainers(): Promise<string[]> {
+    try {
+      const all = await this.exec('docker', ['ps', '--format', '{{.Names}}']);
+      const own = await this.exec('docker', ['compose', '-f', this.composePath, 'ps', '--format', '{{.Name}}']);
+      const ownNames = new Set(toLines(own.stdout));
+      return toLines(all.stdout).filter((name) => !ownNames.has(name));
+    } catch {
+      return [];
+    }
   }
 
   private async withErrorState(task: () => Promise<void>): Promise<void> {
@@ -126,8 +162,8 @@ export class ContainerManager {
     }
   }
 
-  private async exec(command: string, args: string[]) {
-    return this.runner.run(command, args, await this.commandEnv());
+  private async exec(command: string, args: string[], options?: RunOptions) {
+    return this.runner.run(command, args, await this.commandEnv(), options);
   }
 
   /** Builds the command environment once, on first use. */
@@ -172,6 +208,13 @@ export function buildCommandEnv(
     PATH: [...new Set(entries)].join(':'),
     DOCKER_HOST: `unix://${homeDir}/.colima/default/docker.sock`,
   };
+}
+
+function toLines(text: string): string[] {
+  return text
+    .split('\n')
+    .map((line) => line.trim())
+    .filter(Boolean);
 }
 
 function accountShell(): string | undefined {

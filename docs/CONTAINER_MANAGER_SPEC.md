@@ -36,19 +36,37 @@ export interface CommandRunner {
   - `which colima` と `which docker` を実行して存在確認する。
 - `start(): Promise<void>`
   1. `colima status` を実行。
-  2. 終了コードが非0（停止中）なら `colima start --vm-type vz --cpu 2 --memory 4` を実行。
+  2. 終了コードが非0（停止中）なら `colima start --vm-type vz --cpu 2 --memory 4` を実行。成功したら「このアプリが Colima を起動した」ことを記憶する。
   3. `docker compose -f <composePath> up -d --build` を実行（ROS 2 ノードはイメージに組み込むため、ソース更新を反映する。キャッシュが効くので通常は数秒）。
   4. 状態を `'running'` に更新。
 - `stop(): Promise<void>`
-  - `docker compose -f <composePath> down` を実行（Colima本体は他の作業に影響しないようデフォルトでは停止しない）。
+  - `docker compose -f <composePath> down` を実行（Colima本体は他の作業に影響しないようデフォルトでは停止しない）。60 秒でタイムアウトする。
+- `didStartColima(): boolean`
+  - 今回のアプリ起動中に `start()` が `colima start` を実行して成功していれば `true`。CLI や前回のセッションで起動済みだった Colima は対象外。`stopColima()` が成功すると `false` に戻る。
+- `stopColima(): Promise<void>`
+  - `colima stop` を実行する（120 秒でタイムアウト）。状態は `'stopping'` → `'idle'`、失敗時は `'error'`。
+- `otherRunningContainers(): Promise<string[]>`
+  - `docker ps --format {{.Names}}` から `docker compose -f <composePath> ps --format {{.Name}}` の名前を除いた、ROS 2 スタック以外の実行中コンテナ名を返す。コマンドが失敗した場合は空配列。
 
 - `refresh(): Promise<ContainerState>`
   - `docker compose -f <composePath> ps --status running --quiet` の出力が空でなければ `'running'`、空またはコマンド失敗（Colima 停止中など）なら `'idle'` に更新する。起動・停止の処理中は状態を変えない。
   - アプリ起動時に呼び、CLI や前回のセッションで起動済みのスタックを検出する。
 
-## 6. TDD テストケース（Vitest で最初に Red を作る項目）
+## 6. アプリ終了時の処理（`electron/quitFlow.ts`）
+Cmd+Q などでアプリを終了するとき、`before-quit` で終了を保留して `shutdownBackend()` を実行し、完了後に終了する。
+1. `didStartColima()` が `true` の場合だけ、確認ダイアログ「Colima も終了しますか？」を出す。`otherRunningContainers()` が空でなければ、一緒に停止するコンテナ名をダイアログに表示する。
+2. `stop()` で ROS 2 スタックを停止する（ダイアログの回答にかかわらず常に実行）。
+3. ダイアログで「Colima も終了する」を選んだ場合だけ `stopColima()` を実行する。「Colima は終了しない」を選んだ場合、Colima は動かしたままにする。
+- `stop()` や `stopColima()` が失敗しても、アプリの終了は続行する。
+- 環境変数 `KAIROS_KEEP_BACKEND_ON_QUIT=1` を指定すると、何も停止せずに終了する（ROS 2 スタックを共有する E2E テスト用）。
+
+## 7. TDD テストケース（Vitest で最初に Red を作る項目）
 1. **環境変数付与の検証**: コマンド実行時、`env.PATH` に `/opt/homebrew/bin` が含まれ、`env.DOCKER_HOST` が Colima のソケットパスになっていること。
 2. **未インストール検知**: `which colima` が失敗した場合、状態が `'error'` になり、Homebrew でのインストール案内を含むエラーを投げること。
 3. **Colima 停止時の自動起動**: `colima status` が失敗した場合、`colima start --vm-type vz --cpu 2 --memory 4` が呼ばれ、その後 `docker compose up -d --build` が呼ばれること。
 4. **Colima 起動済み時のスキップ**: `colima status` が成功した場合、`colima start` を呼ばずに直接 `docker compose up -d --build` が呼ばれること。
 5. **終了処理**: `stop()` を呼ぶと `docker compose down` が実行され、状態が `'idle'` に戻ること。
+6. **Colima 起動の記憶**: `colima start` を実行して成功したときだけ `didStartColima()` が `true` になること。起動済みだった場合や `colima start` が失敗した場合は `false` のままであること。
+7. **Colima の停止**: `stopColima()` を呼ぶと `colima stop` が実行され、状態が `'idle'` に戻り、`didStartColima()` が `false` に戻ること。
+8. **ほかのコンテナの検出**: `otherRunningContainers()` が ROS 2 スタック以外の実行中コンテナ名だけを返し、Docker に接続できないときは空配列を返すこと。
+9. **終了フロー**: アプリが Colima を起動していなければ確認せずに ROS 2 スタックだけを停止すること。起動していれば確認し、回答に応じて Colima を停止する／しないこと。停止に失敗しても例外を投げないこと。

@@ -10,10 +10,11 @@ export default async function globalSetup(): Promise<void> {
       throw new Error(`app/${built} is missing: build the app first (npm run build, or make e2e).`);
     }
   }
+  // CI starts the stack just before the tests and gives it time to come up; locally it is already running.
+  const waitMs = Number(process.env.KAIROS_STACK_TIMEOUT_MS ?? 0);
   let rosbridge: Rosbridge | undefined;
   try {
-    rosbridge = await Rosbridge.connect();
-    await rosbridge.listDevices();
+    rosbridge = await Rosbridge.waitUntilReady(waitMs);
   } catch (error) {
     throw new Error(
       `The ROS 2 stack is not reachable at ${ROSBRIDGE_URL} (${(error as Error).message}). ` +

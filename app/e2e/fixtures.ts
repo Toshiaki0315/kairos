@@ -86,7 +86,9 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   ],
   electronApp: [
     async ({}, use) => {
-      const app = await electron.launch({ args: ['.'], cwd: APP_DIR });
+      // Chromium's sandbox needs privileges a Linux CI runner does not give (unprivileged user namespaces).
+      const args = process.platform === 'linux' ? ['.', '--no-sandbox'] : ['.'];
+      const app = await electron.launch({ args, cwd: APP_DIR });
       await use(app);
       await app.close();
     },

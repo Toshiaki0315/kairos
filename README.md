@@ -173,7 +173,7 @@ npm run test:watch
 docker compose -f docker/docker-compose.yml run --rm --build ros2 pytest /ros2_ws/src
 ```
 
-GitHub Actions でも、`main` への push と pull request のたびに両方のテストが実行されます。
+GitHub Actions でも、`main` への push と pull request のたびに、両方のテストと下の E2E テストが実行されます。
 
 ### E2E テスト
 
@@ -200,7 +200,9 @@ make e2e
 - パラメータタブで安全制御の `enabled` を外すと、障害物があってもモーターが動く
 - パラメータタブでセンサーの `topic` と安全制御の `extra_sensor_topics` を書き換えると、結線が切れて、また繋がる
 
-各テストの前に、ROS 2 側のデバイスを起動時の構成（センサー `front`、モーター `main`、安全制御）に戻し、画面を読み込み直します。テストのあとも同じ構成に戻ります。CI では実行しません。
+各テストの前に、ROS 2 側のデバイスを起動時の構成（センサー `front`、モーター `main`、安全制御）に戻し、画面を読み込み直します。テストのあとも同じ構成に戻ります。
+
+GitHub Actions でも、Ubuntu のランナーで ROS 2 スタックを Docker で起動し、仮想ディスプレイ（`xvfb-run`）の上で同じテストを実行します。失敗したときは、スクリーンショットとトレースを成果物（`e2e-results`）として残します。ROS 2 スタックを起動した直後に実行するときは、`KAIROS_STACK_TIMEOUT_MS` にミリ秒を指定すると、スタックの準備ができるまで待ちます（例: `KAIROS_STACK_TIMEOUT_MS=120000 make e2e`）。
 
 ## ビルド
 

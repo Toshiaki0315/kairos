@@ -1,8 +1,8 @@
-"""/graph_inspector: returns the whole ROS graph to the GUI in one service call."""
+"""/graph_inspector: returns the whole ROS graph (nodes, topics, services) to the GUI in one call."""
 import rclpy
 from rclpy.node import Node, NodeNameNonExistentError
 
-from kairos_interfaces.msg import GraphNode, GraphTopic
+from kairos_interfaces.msg import GraphNode, GraphService, GraphTopic
 from kairos_interfaces.srv import GetGraph
 
 
@@ -46,9 +46,16 @@ class GraphInspectorNode(Node):
             for topic, types in sorted(self.get_topic_names_and_types())
         ]
 
+    def collect_services(self) -> list:
+        return [
+            GraphService(name=service, type=types[0] if types else '')
+            for service, types in sorted(self.get_service_names_and_types())
+        ]
+
     def _on_get_graph(self, _request, response):
         response.nodes = self.collect_nodes()
         response.topics = self.collect_topics()
+        response.services = self.collect_services()
         return response
 
 

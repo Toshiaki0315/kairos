@@ -134,4 +134,17 @@ describe('VisualizerPane', () => {
     expect(screen.getByText('⚠ Publisher ×2')).toBeInTheDocument();
     expect(screen.getAllByText(/Publisher ×/)).toHaveLength(1);
   });
+
+  it('passes the services and parameter nodes of the graph to the workbench', () => {
+    setup({
+      ...deviceGraph(['front'], ['main']),
+      services: [{ name: '/device_manager/add_device', type: 'kairos_interfaces/srv/AddDevice' }],
+      parameterNodes: ['/sensors/front'],
+    });
+
+    fireEvent.click(screen.getByRole('tab', { name: 'サービス呼び出し' }));
+    expect(screen.getByRole('option', { name: '/device_manager/add_device' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('tab', { name: 'パラメータ' }));
+    expect(screen.getByRole('option', { name: '/sensors/front' })).toBeInTheDocument();
+  });
 });

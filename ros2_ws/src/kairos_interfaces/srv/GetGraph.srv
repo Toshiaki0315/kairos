@@ -1,4 +1,6 @@
-# The whole ROS graph in one call: every node with its topics, and every topic with its type.
+# The whole ROS graph in one call: every node with its topics, every topic with its type,
+# and every service with its type.
 ---
 kairos_interfaces/GraphNode[] nodes
 kairos_interfaces/GraphTopic[] topics
+kairos_interfaces/GraphService[] services

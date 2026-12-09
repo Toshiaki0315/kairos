@@ -55,7 +55,7 @@ function columns(ids: string[], edges: FlowEdge[]): Map<string, number> {
 }
 
 /** Graph for React Flow: ROS nodes and topics as cards, edges from publishers to subscribers through topics. */
-export function buildGraph(graph: RosGraph): { nodes: FlowNode[]; edges: FlowEdge[] } {
+export function buildGraph(graph: Pick<RosGraph, 'nodes' | 'topics'>): { nodes: FlowNode[]; edges: FlowEdge[] } {
   const edges = graph.nodes.flatMap((node) => [
     ...node.publishing.map((topic) => edge(nodeId(node.name), topicId(topic), topic)),
     ...node.subscribing.map((topic) => edge(topicId(topic), nodeId(node.name), topic)),

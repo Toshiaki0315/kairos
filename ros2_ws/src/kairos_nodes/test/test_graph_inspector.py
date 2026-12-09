@@ -63,3 +63,19 @@ def test_skips_a_node_that_vanishes_while_collecting(ros, monkeypatch):
 
     assert '/sensors/front' in names
     assert '/sensors/gone' not in names
+
+
+def test_reports_services_with_their_types(ros):
+    inspector = ros.add(GraphInspectorNode())
+    sensor = ros.add(DistanceSensorNode('front'))
+    assert spin_until(
+        [inspector, sensor],
+        lambda: '/sensors/front/set_parameters' in {s.name for s in inspector.collect_services()},
+    )
+
+    response = call_get_graph(ros, inspector, sensor)
+
+    types = {s.name: s.type for s in response.services}
+    assert types['/graph_inspector/get_graph'] == 'kairos_interfaces/srv/GetGraph'
+    assert types['/sensors/front/set_parameters'] == 'rcl_interfaces/srv/SetParameters'
+    assert [s.name for s in response.services] == sorted(types)

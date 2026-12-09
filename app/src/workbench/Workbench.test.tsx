@@ -5,10 +5,22 @@ import { FakeRosClient } from '../ros/testing/FakeRosClient';
 import { Workbench } from './Workbench';
 
 const TOPICS = [{ name: '/motors/main/cmd_vel', type: 'geometry_msgs/msg/Twist' }];
+const SERVICES = [{ name: '/device_manager/list_devices', type: 'kairos_interfaces/srv/ListDevices' }];
+const PARAMETER_NODES = ['/sensors/front'];
 
 function setup(selected: (typeof TOPICS)[number] | null = null) {
   const client = new FakeRosClient();
-  render(<Workbench client={client} connected topics={TOPICS} selectedTopic={selected} stats={null} />);
+  render(
+    <Workbench
+      client={client}
+      connected
+      topics={TOPICS}
+      services={SERVICES}
+      parameterNodes={PARAMETER_NODES}
+      selectedTopic={selected}
+      stats={null}
+    />,
+  );
   return { client };
 }
 
@@ -46,5 +58,30 @@ describe('Workbench', () => {
     expect(tab('トピック送信')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('combobox', { name: 'トピック名' })).toHaveValue('/motors/main/cmd_vel');
     expect(screen.getByRole('combobox', { name: 'メッセージ型' })).toHaveValue('geometry_msgs/msg/Twist');
+  });
+
+  it('has tabs for calling services and for parameters', () => {
+    setup();
+
+    fireEvent.click(tab('サービス呼び出し'));
+    expect(tab('サービス呼び出し')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('combobox', { name: 'サービス' })).toHaveDisplayValue('選択してください');
+    expect(screen.getByRole('option', { name: '/device_manager/list_devices' })).toBeInTheDocument();
+
+    fireEvent.click(tab('パラメータ'));
+    expect(tab('パラメータ')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('option', { name: '/sensors/front' })).toBeInTheDocument();
+  });
+
+  it('keeps the service panel mounted while another tab is shown', () => {
+    setup();
+    fireEvent.click(tab('サービス呼び出し'));
+    fireEvent.change(screen.getByRole('combobox', { name: 'サービス' }), {
+      target: { value: '/device_manager/list_devices' },
+    });
+    fireEvent.click(tab('パラメータ'));
+    fireEvent.click(tab('サービス呼び出し'));
+
+    expect(screen.getByRole('combobox', { name: 'サービス' })).toHaveValue('/device_manager/list_devices');
   });
 });

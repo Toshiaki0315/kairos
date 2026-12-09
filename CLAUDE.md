@@ -28,8 +28,10 @@ Repository: `git@github.com:Toshiaki0315/kairos.git`
 - `child_process` の実行部分は `CommandRunner` インターフェースで抽象化し、Vitest でモックを使った TDD を行うこと。
 
 ## Commands
+- Dev Mode: `make dev` (Vite + Electron; runs `npm ci` first when dependencies are missing or stale)
 - Frontend Unit Test: `cd app && npm test` (Vitest)
-- Frontend Build (Ad-hoc): `cd app && npm run build:mac`
+- Frontend Build (Ad-hoc): `make app` (= `cd app && npm run build:mac`)
+- Disk Image: `make dmg` (builds the app, then packages the signed `KaiRos.app` into `app/release/KaiRos-<version>-arm64.dmg`)
 - ROS 2 Test: `docker compose -f docker/docker-compose.yml run --rm --build ros2 pytest /ros2_ws/src`
 - Start ROS 2 Backend: `docker compose -f docker/docker-compose.yml up -d --build`
 

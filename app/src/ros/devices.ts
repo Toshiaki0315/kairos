@@ -30,6 +30,11 @@ export function motorTopic(name: string): string {
   return `/motors/${name}/cmd_vel`;
 }
 
+/** Where a motor reports the speed it really turns at (it does not move when its input is remapped). */
+export function motorSpeedTopic(name: string): string {
+  return `/motors/${name}/speed`;
+}
+
 /** Picks /sensors/<name> and /motors/<name> out of the node names in the ROS graph. */
 export function devicesFromGraph(nodeNames: string[]): DeviceNames {
   const pick = (prefix: string) =>

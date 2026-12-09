@@ -7,7 +7,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | `/sensors/<name>` | Publisher | `/sensors/<name>/distance` | `std_msgs/msg/Float32` | `{"data": 25.0}` |
 | `/safety_controller` | Sub / Pub | Sub: 全 `/sensors/*/distance`<br>Pub: 全 `/motors/*/cmd_vel` | `Float32` -> `Twist` | 最も近いセンサーの距離 <= 20.0 で `linear.x = 0.0`、それ以外は `0.5`。センサーが 0 台のとき、`/emergency_stop` が `true` のときは停止（4 章） |
-| `/motors/<name>` | Subscriber | `/motors/<name>/cmd_vel` | `geometry_msgs/msg/Twist` | `{"linear": {"x": 0.5, "y": 0, "z": 0}}` |
+| `/motors/<name>` | Sub / Pub | Sub: `/motors/<name>/cmd_vel`<br>Pub: `/motors/<name>/speed` | `Twist` -> `Float32` | `{"linear": {"x": 0.5, "y": 0, "z": 0}}` を受け、実際の速度 `{"data": 0.5}` を 10 Hz で送る |
 | `/device_manager` | Service | — | `kairos_interfaces/srv/*` | センサー・モーターの起動と停止（1.2 参照） |
 | `/graph_inspector` | Service | — | `kairos_interfaces/srv/GetGraph` | GUI が描くグラフを 1 回の呼び出しで返す（1.3 参照） |
 
@@ -43,7 +43,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 
 - パッケージ: `ros2_ws/src/kairos_nodes`（`ament_python`）、`ros2_ws/src/kairos_interfaces`（`ament_cmake`、サービス・メッセージ定義）
 - 起動: `ros2 launch kairos_nodes kairos.launch.py`（rosbridge_websocket :9090、rosapi、`/device_manager`（センサー・モーター・`/safety_controller` を同じプロセスで動かす）、`/graph_inspector`）
-- `/motors/<name>` は最新の `linear.x` を保持しログ出力する。`cmd_timeout`（既定 0.5 秒）のあいだ指令が来なければ、自分で `linear.x` を 0 にして警告をログに出す（4.2 参照）。GUI のモーターアニメーションは `/motors/<name>/cmd_vel` を直接購読して描画する。
+- `/motors/<name>` は最新の `linear.x` を保持しログ出力する。`cmd_timeout`（既定 0.5 秒）のあいだ指令が来なければ、自分で `linear.x` を 0 にして警告をログに出す（4.2 参照）。実際に回っている速度（ウォッチドッグで止めたあとは 0）を `/motors/<name>/speed`（`std_msgs/msg/Float32`）に 10 Hz で送る。入力トピックを変えても、このトピックは変わらない。GUI のモーターカードは「実際の速度」として表示する。GUI のモーターアニメーションは `/motors/<name>/cmd_vel` を直接購読して描画する。
 
 ## 2. GUI Layout
 - **Header**: Colima / ROS 2 の接続ステータス表示、起動・停止コントロール

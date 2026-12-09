@@ -36,8 +36,12 @@ export interface Mission {
   isComplete: (snapshot: MissionSnapshot) => boolean;
 }
 
-const devices = (graph: RosGraph, namespace: 'sensors' | 'motors') =>
-  graph.nodes.filter((n) => n.name.startsWith(`/${namespace}/`) && n.kind === 'device');
+type DeviceNamespace = 'sensors' | 'motors' | 'switches' | 'leds' | 'thermometers' | 'converters';
+
+const isDevice = (n: RosGraphNode, namespace: DeviceNamespace) =>
+  n.name.startsWith(`/${namespace}/`) && n.kind === 'device';
+
+const devices = (graph: RosGraph, namespace: DeviceNamespace) => graph.nodes.filter((n) => isDevice(n, namespace));
 
 const controller = (graph: RosGraph): RosGraphNode | undefined => graph.nodes.find((n) => n.name === CONTROLLER);
 
@@ -78,6 +82,24 @@ function motorSpeeds(s: MissionSnapshot, from?: (node: RosGraphNode) => boolean)
 function everyMotorStopped(s: MissionSnapshot): boolean {
   const speeds = motorSpeeds(s);
   return speeds.length > 0 && speeds.every((x) => x === 0);
+}
+
+/** Whether some LED is lit right now through a topic that one of the `drivers` publishes on. */
+function ledLitBy(s: MissionSnapshot, drivers: (node: RosGraphNode) => boolean): boolean {
+  const driven = new Set(s.graph.nodes.filter(drivers).flatMap((n) => n.publishing));
+  return devices(s.graph, 'leds').some((led) =>
+    led.subscribing.some((topic) => driven.has(topic) && dataOf(freshMessage(s, topic)) === true),
+  );
+}
+
+/** Converters that read what a thermometer publishes. */
+function convertersReadingThermometers(graph: RosGraph): Set<string> {
+  const temperatures = new Set(devices(graph, 'thermometers').flatMap((n) => n.publishing));
+  return new Set(
+    devices(graph, 'converters')
+      .filter((n) => n.subscribing.some((topic) => temperatures.has(topic)))
+      .map((n) => n.name),
+  );
 }
 
 function emergencyStopOn(s: MissionSnapshot): boolean {
@@ -168,6 +190,33 @@ export const MISSIONS: readonly Mission[] = [
       );
     },
   },
+  {
+    id: 'switch-led',
+    title: 'スイッチで LED を点ける',
+    goal: 'スイッチと LED を追加して、スイッチを押すと LED が点くようにつなぐ。',
+    learn: '送る側（スイッチ）と受ける側（LED）は、同じトピック名を使ったときだけ繋がる。どちらも相手のことは知らない（Pub/Sub）。',
+    hints: [
+      'Emulator の上の欄で「スイッチ」と「LED」をそれぞれ追加する（名前は door と desk など）。',
+      'スイッチを押しても、まだ LED は点かない。グラフで 2 つのトピックの名前を見比べる。',
+      'LED の「結線変更」で、入力トピックをスイッチの出力トピック（/switches/door/pressed など）にする。',
+    ],
+    isComplete: (s) => ledLitBy(s, (n) => isDevice(n, 'switches')),
+  },
+  {
+    id: 'heat-lamp',
+    title: '暑くなったらランプを点ける',
+    goal: '温度センサー → 変換ノード → LED とつないで、30 °C 以上になったら LED が点くようにする。',
+    learn: '途中のノードがデータを加工して次へ渡す（数値の Float32 → オン/オフの Bool）。小さなノードをつなげて大きな仕組みを作るのが ROS の考え方。',
+    hints: [
+      '「温度センサー」「変換ノード」「LED」を 1 台ずつ追加する。',
+      '変換ノードの入力トピックを温度センサーのトピック（/thermometers/room/temperature など）に、出力トピックを LED の入力トピック（/leds/desk/on など）に変える。',
+      '温度センサーのスライダーを 30 °C 以上にする。変換ノードのカードで、入力と出力の値を確かめられる。',
+    ],
+    isComplete: (s) => {
+      const fed = convertersReadingThermometers(s.graph);
+      return ledLitBy(s, (n) => fed.has(n.name));
+    },
+  },
 ];
 
 export function missionById(id: string): Mission {
@@ -181,5 +230,6 @@ export function watchedTopics(graph: RosGraph): { name: string; type: string }[]
   const topics = new Map<string, string>([[EMERGENCY_STOP_TOPIC, MessageTypes.bool]]);
   for (const n of devices(graph, 'sensors')) for (const t of n.publishing) topics.set(t, MessageTypes.float32);
   for (const n of devices(graph, 'motors')) for (const t of n.subscribing) topics.set(t, MessageTypes.twist);
+  for (const n of devices(graph, 'leds')) for (const t of n.subscribing) topics.set(t, MessageTypes.bool);
   return [...topics].map(([name, type]) => ({ name, type })).sort((a, b) => a.name.localeCompare(b.name));
 }

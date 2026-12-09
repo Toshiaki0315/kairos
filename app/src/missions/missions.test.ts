@@ -42,14 +42,28 @@ function rewired(graph: RosGraph, sensor: string, topic: string, controllerListe
 
 const complete = (id: string, s: MissionSnapshot) => missionById(id).isComplete(s);
 
+type Wiring = { name: string; publishing?: string[]; subscribing?: string[] };
+
+/** Adds device nodes (switches, LEDs, thermometers, converters) wired as given. */
+function withDevices(graph: RosGraph, ...wiring: Wiring[]): RosGraph {
+  return {
+    ...graph,
+    nodes: [...graph.nodes, ...wiring.map((w) => ({ kind: 'device' as const, publishing: [], subscribing: [], ...w }))],
+  };
+}
+
+const on = (data: boolean) => ({ data });
+
 describe('missions', () => {
-  it('are five, each with a goal, what it teaches and at least one hint', () => {
+  it('are seven, each with a goal, what it teaches and at least one hint', () => {
     expect(MISSIONS.map((m) => m.id)).toEqual([
       'add-sensor',
       'obstacle-stop',
       'emergency-stop',
       'drive-without-controller',
       'rewire',
+      'switch-led',
+      'heat-lamp',
     ]);
     for (const mission of MISSIONS) {
       expect(mission.title).not.toBe('');
@@ -155,6 +169,76 @@ describe('missions', () => {
       expect(complete('rewire', snapshot(graph))).toBe(false);
       expect(complete('rewire', snapshot(rewired(graph, 'front', '/my_distance', false)))).toBe(false);
     });
+  });
+
+  describe('switch-led', () => {
+    const led = (input: string): Wiring => ({ name: '/leds/desk', subscribing: [input] });
+    const door: Wiring = { name: '/switches/door', publishing: ['/switches/door/pressed'] };
+    const base = deviceGraph(['front'], ['main']);
+
+    it('is complete once an LED listens to a switch that is pressed', () => {
+      const graph = withDevices(base, door, led('/switches/door/pressed'));
+      expect(complete('switch-led', snapshot(graph, { '/switches/door/pressed': fresh(on(true)) }))).toBe(true);
+    });
+
+    it('is not complete while the switch is released, or its last message is old', () => {
+      const graph = withDevices(base, door, led('/switches/door/pressed'));
+      expect(complete('switch-led', snapshot(graph, { '/switches/door/pressed': fresh(on(false)) }))).toBe(false);
+      expect(complete('switch-led', snapshot(graph, { '/switches/door/pressed': stale(on(true)) }))).toBe(false);
+    });
+
+    it('is not complete while the LED listens to its own topic', () => {
+      const graph = withDevices(base, door, led('/leds/desk/on'));
+      const latest = { '/switches/door/pressed': fresh(on(true)), '/leds/desk/on': fresh(on(true)) };
+      expect(complete('switch-led', snapshot(graph, latest))).toBe(false);
+    });
+
+    it('does not count an LED lit from the topic injector', () => {
+      const graph = withGuiPublishing(withDevices(base, led('/leds/desk/on')), '/leds/desk/on');
+      expect(complete('switch-led', snapshot(graph, { '/leds/desk/on': fresh(on(true)) }))).toBe(false);
+    });
+  });
+
+  describe('heat-lamp', () => {
+    const room: Wiring = { name: '/thermometers/room', publishing: ['/thermometers/room/temperature'] };
+    const hot = (input: string, output: string): Wiring => ({
+      name: '/converters/hot',
+      subscribing: [input],
+      publishing: [output],
+    });
+    const led = (input: string): Wiring => ({ name: '/leds/desk', subscribing: [input] });
+    const base = deviceGraph(['front'], ['main']);
+    const wired = withDevices(base, room, hot('/thermometers/room/temperature', '/leds/desk/on'), led('/leds/desk/on'));
+
+    it('is complete once thermometer -> converter -> LED is wired and the LED is lit', () => {
+      expect(complete('heat-lamp', snapshot(wired, { '/leds/desk/on': fresh(on(true)) }))).toBe(true);
+    });
+
+    it('is not complete while it is not hot enough', () => {
+      expect(complete('heat-lamp', snapshot(wired, { '/leds/desk/on': fresh(on(false)) }))).toBe(false);
+      expect(complete('heat-lamp', snapshot(wired, { '/leds/desk/on': stale(on(true)) }))).toBe(false);
+    });
+
+    it('is not complete while the converter does not read the thermometer', () => {
+      const graph = withDevices(base, room, hot('/converters/hot/input', '/leds/desk/on'), led('/leds/desk/on'));
+      expect(complete('heat-lamp', snapshot(graph, { '/leds/desk/on': fresh(on(true)) }))).toBe(false);
+    });
+
+    it('is not complete while the LED is driven by something other than the converter', () => {
+      const door: Wiring = { name: '/switches/door', publishing: ['/leds/desk/on'] };
+      const converter = hot('/thermometers/room/temperature', '/converters/hot/output');
+      const graph = withDevices(base, room, converter, door, led('/leds/desk/on'));
+      expect(complete('heat-lamp', snapshot(graph, { '/leds/desk/on': fresh(on(true)) }))).toBe(false);
+    });
+  });
+
+  it('watches what each LED listens to, wherever it is wired', () => {
+    const graph = withDevices(
+      deviceGraph([], []),
+      { name: '/leds/desk', subscribing: ['/switches/door/pressed'] },
+      { name: '/switches/door', publishing: ['/switches/door/pressed'] },
+    );
+    expect(watchedTopics(graph)).toContainEqual({ name: '/switches/door/pressed', type: 'std_msgs/msg/Bool' });
   });
 
   it('watches the sensors\' and motors\' topics, wherever they are wired, and /emergency_stop', () => {

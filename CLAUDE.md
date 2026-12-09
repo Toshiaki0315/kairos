@@ -23,6 +23,7 @@ Repository: `git@github.com:Toshiaki0315/kairos.git`
 ## Container Runtime (Colima)
 - Electron の Main プロセスに `ContainerManager` クラスを実装し、ライフサイクルを管理する（詳細は `docs/CONTAINER_MANAGER_SPEC.md` を参照）。
 - **重要**: GUIアプリ実行時は `/opt/homebrew/bin` が `PATH` に含まれないため、コマンド実行時の `env.PATH` に必ず追加すること。
+  - あわせてログインシェルの `PATH`（`$SHELL -ilc` で取得）も後ろに追加し、Homebrew 以外の場所にある docker にも対応する（`/opt/homebrew/bin` は常に先頭）。
 - `DOCKER_HOST` は `unix://${HOME}/.colima/default/docker.sock` を明示指定すること。
 - `child_process` の実行部分は `CommandRunner` インターフェースで抽象化し、Vitest でモックを使った TDD を行うこと。
 

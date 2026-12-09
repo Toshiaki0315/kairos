@@ -28,4 +28,12 @@ describe('NodeCommandRunner', () => {
       runner.run(NODE, ['-e', 'process.stderr.write("boom"); process.exit(3)'], {}),
     ).rejects.toThrow(/boom/);
   });
+
+  it('kills the command and rejects when it exceeds the timeout', async () => {
+    const started = Date.now();
+    await expect(
+      runner.run(NODE, ['-e', 'setTimeout(() => {}, 10000)'], {}, { timeoutMs: 200 }),
+    ).rejects.toThrow(/timed out/);
+    expect(Date.now() - started).toBeLessThan(5000);
+  });
 });

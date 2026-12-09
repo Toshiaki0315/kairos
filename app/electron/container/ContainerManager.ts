@@ -1,4 +1,5 @@
 import os from 'node:os';
+import { pickShell, resolveLoginShellPath } from './shellPath';
 import type { CommandRunner, ContainerState } from './types';
 
 export interface ContainerManagerOptions {
@@ -9,6 +10,8 @@ export interface ContainerManagerOptions {
   homeDir?: string;
   /** Defaults to process.env; injectable for tests. */
   baseEnv?: NodeJS.ProcessEnv;
+  /** Returns the login shell PATH; defaults to asking the user's shell. */
+  resolveShellPath?: () => Promise<string | undefined>;
 }
 
 export type StateListener = (state: ContainerState) => void;
@@ -33,12 +36,23 @@ export class ContainerManager {
   private readonly listeners = new Set<StateListener>();
   private readonly runner: CommandRunner;
   private readonly composePath: string;
-  private readonly env: NodeJS.ProcessEnv;
+  private readonly baseEnv: NodeJS.ProcessEnv;
+  private readonly homeDir: string;
+  private readonly resolveShellPath: () => Promise<string | undefined>;
+  private envPromise: Promise<NodeJS.ProcessEnv> | null = null;
 
   constructor(options: ContainerManagerOptions) {
     this.runner = options.runner;
     this.composePath = options.composePath;
-    this.env = buildCommandEnv(options.baseEnv ?? process.env, options.homeDir ?? os.homedir());
+    this.baseEnv = options.baseEnv ?? process.env;
+    this.homeDir = options.homeDir ?? os.homedir();
+    this.resolveShellPath =
+      options.resolveShellPath ??
+      (() =>
+        resolveLoginShellPath(this.runner, {
+          shell: pickShell(this.baseEnv, accountShell()),
+          env: this.baseEnv,
+        }));
   }
 
   getState(): ContainerState {
@@ -113,7 +127,15 @@ export class ContainerManager {
   }
 
   private async exec(command: string, args: string[]) {
-    return this.runner.run(command, args, this.env);
+    return this.runner.run(command, args, await this.commandEnv());
+  }
+
+  /** Builds the command environment once, on first use. */
+  private commandEnv(): Promise<NodeJS.ProcessEnv> {
+    this.envPromise ??= this.resolveShellPath().then((shellPath) =>
+      buildCommandEnv(this.baseEnv, this.homeDir, shellPath),
+    );
+    return this.envPromise;
   }
 
   private async succeeds(command: string, args: string[]): Promise<boolean> {
@@ -133,11 +155,29 @@ export class ContainerManager {
   }
 }
 
-/** GUI apps on macOS do not inherit the shell PATH, so Homebrew paths are added explicitly. */
-export function buildCommandEnv(baseEnv: NodeJS.ProcessEnv, homeDir: string): NodeJS.ProcessEnv {
+/**
+ * GUI apps on macOS do not inherit the shell PATH, so Homebrew paths come first,
+ * followed by the login shell PATH (when known) and the inherited PATH.
+ */
+export function buildCommandEnv(
+  baseEnv: NodeJS.ProcessEnv,
+  homeDir: string,
+  shellPath?: string,
+): NodeJS.ProcessEnv {
+  const entries = ['/opt/homebrew/bin', '/usr/local/bin', shellPath ?? '', baseEnv.PATH ?? '']
+    .flatMap((part) => part.split(':'))
+    .filter(Boolean);
   return {
     ...baseEnv,
-    PATH: `/opt/homebrew/bin:/usr/local/bin:${baseEnv.PATH ?? ''}`,
+    PATH: [...new Set(entries)].join(':'),
     DOCKER_HOST: `unix://${homeDir}/.colima/default/docker.sock`,
   };
+}
+
+function accountShell(): string | undefined {
+  try {
+    return os.userInfo().shell ?? undefined;
+  } catch {
+    return undefined;
+  }
 }

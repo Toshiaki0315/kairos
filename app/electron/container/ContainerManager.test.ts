@@ -27,12 +27,13 @@ function createRunner(failing: string[] = [], stdout: Record<string, string> = {
   return { runner, calls, lines };
 }
 
-function createManager(runner: CommandRunner) {
+function createManager(runner: CommandRunner, resolveShellPath: () => Promise<string | undefined> = async () => undefined) {
   return new ContainerManager({
     runner,
     composePath: COMPOSE_PATH,
     homeDir: HOME,
     baseEnv: { PATH: '/usr/bin:/bin' },
+    resolveShellPath,
   });
 }
 
@@ -47,6 +48,51 @@ describe('ContainerManager', () => {
       expect(env.PATH).toBe('/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin');
       expect(env.DOCKER_HOST).toBe(`unix://${HOME}/.colima/default/docker.sock`);
     }
+  });
+
+  describe('login shell PATH', () => {
+    it('adds the login shell PATH after Homebrew without duplicates', async () => {
+      const { runner, calls } = createRunner();
+      await createManager(runner, async () => `${HOME}/.rd/bin:/usr/bin:/opt/homebrew/bin`).start();
+
+      for (const { env } of calls) {
+        expect(env.PATH).toBe(`/opt/homebrew/bin:/usr/local/bin:${HOME}/.rd/bin:/usr/bin:/bin`);
+      }
+    });
+
+    it('resolves the login shell PATH only once', async () => {
+      const { runner } = createRunner();
+      const resolveShellPath = vi.fn(async () => '/custom/bin');
+      const manager = createManager(runner, resolveShellPath);
+
+      await manager.refresh();
+      await manager.start();
+      await manager.stop();
+
+      expect(resolveShellPath).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks the user shell for PATH by default', async () => {
+      const calls: string[][] = [];
+      const runner: CommandRunner = {
+        run: vi.fn(async (command: string, args: string[], env: NodeJS.ProcessEnv) => {
+          calls.push([command, ...args, env.PATH ?? '']);
+          const stdout = command === '/bin/fish' ? '__KAIROS_PATH_START__/shell/bin__KAIROS_PATH_END__' : '';
+          return { stdout, stderr: '' };
+        }),
+      };
+      const manager = new ContainerManager({
+        runner,
+        composePath: COMPOSE_PATH,
+        homeDir: HOME,
+        baseEnv: { PATH: '/usr/bin:/bin', SHELL: '/bin/fish' },
+      });
+
+      await manager.ensureColimaInstalled();
+
+      expect(calls[0].slice(0, 2)).toEqual(['/bin/fish', '-ilc']);
+      expect(calls[1]).toEqual(['which', 'colima', '/opt/homebrew/bin:/usr/local/bin:/shell/bin:/usr/bin:/bin']);
+    });
   });
 
   it('reports false from ensureColimaInstalled when colima is missing', async () => {

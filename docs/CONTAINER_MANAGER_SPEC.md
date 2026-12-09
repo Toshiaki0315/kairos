@@ -11,14 +11,21 @@ export interface CommandResult {
   stderr: string;
 }
 
+export interface RunOptions {
+  timeoutMs?: number; // 超過したらコマンドを強制終了して reject する
+}
+
 export interface CommandRunner {
-  run(command: string, args: string[], env: NodeJS.ProcessEnv): Promise<CommandResult>;
+  run(command: string, args: string[], env: NodeJS.ProcessEnv, options?: RunOptions): Promise<CommandResult>;
 }
 ```
 
 ## 3. 環境変数ルール（macOS GUIアプリ対策）
 すべてのコマンド実行時、以下の環境変数を必ず付与する。
-- `PATH`: `/opt/homebrew/bin:/usr/local/bin:${process.env.PATH ?? ''}`
+- `PATH`: `/opt/homebrew/bin:/usr/local/bin:<ログインシェルの PATH>:${process.env.PATH ?? ''}`（重複は先に出たものを残して除く）
+  - ログインシェルの PATH は、最初のコマンド実行前に一度だけ `<shell> -ilc 'printf "<開始マーカー>%s<終了マーカー>" "$PATH"'` で取得する。シェルは `$SHELL` → `os.userInfo().shell` → `/bin/zsh` の順に選ぶ。
+  - 起動メッセージ等が混ざってもマーカー間だけを取り出す。失敗・5 秒のタイムアウト・出力なしの場合は省略して続行する。
+  - 目的: Finder や Dock から起動したアプリは launchd の最小限の PATH（`/usr/bin:/bin:/usr/sbin:/sbin`）しか持たないため、Rancher Desktop や OrbStack など Homebrew 以外の場所にある docker も見つけられるようにする。
 - `DOCKER_HOST`: `unix://${os.homedir()}/.colima/default/docker.sock`
 
 ## 4. 状態遷移（State）

@@ -1,0 +1,98 @@
+import { expect, test } from './fixtures';
+
+// End-to-end scenarios against the real app and the real ROS 2 stack. Each test starts from the
+// launch configuration: sensor front at 50 cm, motor main, /safety_controller with threshold 20 cm.
+
+test('adding and removing devices updates the cards and the graph', async ({ kairos }) => {
+  const addDevice = async (kind: 'sensor' | 'motor', name: string) => {
+    await kairos.label('種類').selectOption(kind);
+    await kairos.label('名前').fill(name);
+    await kairos.button('追加').click();
+  };
+
+  await addDevice('sensor', 'rear');
+  await expect(kairos.sensor('rear')).toBeVisible();
+  await expect(kairos.graph).toContainText('/sensors/rear/distance');
+
+  await kairos.setRange('距離センサー rear', 10);
+  await expect(kairos.sensor('rear').getByTestId('measured-distance-rear')).toHaveText('10.0 cm');
+  await expect(kairos.motorMotion('main')).toHaveText('停止');
+
+  await addDevice('motor', 'left');
+  await expect(kairos.motorMotion('left')).toHaveText('停止');
+  await expect(kairos.graph).toContainText('/motors/left/cmd_vel');
+
+  await kairos.button('センサー rear を削除').click();
+  await expect(kairos.sensor('rear')).toHaveCount(0);
+  await expect(kairos.graph).not.toContainText('/sensors/rear');
+  await expect(kairos.motorMotion('main')).toHaveText('前進');
+  await expect(kairos.motorMotion('left')).toHaveText('前進');
+
+  await kairos.button('モーター left を削除').click();
+  await expect(kairos.motor('left')).toHaveCount(0);
+  await expect(kairos.graph).not.toContainText('/motors/left');
+});
+
+test('an emergency stop from the topic injector stops and releases the motor', async ({ kairos }) => {
+  await kairos.openInjector();
+  await kairos.label('トピック名').fill('/emergency_stop');
+  await kairos.label('メッセージ型').selectOption('std_msgs/msg/Bool');
+
+  await kairos.label('data').check();
+  await kairos.button('単発送信').click();
+  await expect(kairos.motorMotion('main')).toHaveText('停止');
+  await expect(kairos.graph).toContainText('GUI 手動送信');
+
+  await kairos.label('data').uncheck();
+  await kairos.button('単発送信').click();
+  await expect(kairos.motorMotion('main')).toHaveText('前進');
+});
+
+test('streaming to a motor topic warns about two publishers until the stream stops', async ({ kairos }) => {
+  await kairos.openInjector();
+  await kairos.label('トピック名').fill('/motors/main/cmd_vel');
+  await kairos.label('メッセージ型').selectOption('geometry_msgs/msg/Twist');
+  await kairos.setRange('linear.x', -0.5);
+  await kairos.label('送信レート').selectOption('10');
+
+  await kairos.button('連続送信').click();
+  await expect(kairos.graph).toContainText('⚠ Publisher ×2');
+
+  await kairos.button('停止').click();
+  await expect(kairos.motorMotion('main')).toHaveText('前進');
+  // The GUI releases its publisher after 2 s of silence and rosbridge drops it 1 s later.
+  await expect(kairos.graph).not.toContainText('Publisher ×2', { timeout: 10_000 });
+  await expect(kairos.graph).not.toContainText('GUI 手動送信', { timeout: 10_000 });
+});
+
+test('killing the safety controller leaves the motor without a signal', async ({ kairos }) => {
+  await kairos.button('安全制御を停止').click();
+  await expect(kairos.motorMotion('main')).toHaveText('信号なし');
+  await expect(kairos.graph).not.toContainText('/safety_controller');
+
+  await kairos.button('安全制御を起動').click();
+  await expect(kairos.motorMotion('main')).toHaveText('前進');
+  await expect(kairos.graph).toContainText('/safety_controller');
+});
+
+test('raising the threshold above the measured distance stops the motor', async ({ kairos }) => {
+  await kairos.setRange('しきい値', 60);
+  await expect(kairos.motorMotion('main')).toHaveText('停止');
+
+  await kairos.setRange('しきい値', 20);
+  await expect(kairos.motorMotion('main')).toHaveText('前進');
+});
+
+test('remapping the sensor cuts the wire until the controller listens to the new topic', async ({ kairos }) => {
+  await kairos.button('センサー front の結線を変更').click();
+  await kairos.label('センサー front の出力トピック').fill('/my_custom_distance');
+  await kairos.sensor('front').getByRole('button', { name: '適用' }).click();
+  await expect(kairos.motorMotion('main')).toHaveText('停止');
+  await expect(kairos.graph).toContainText('/my_custom_distance');
+  await expect(kairos.sensor('front').getByTestId('measured-distance-front')).toHaveText('50.0 cm');
+
+  await kairos.button('安全制御の結線を変更').click();
+  await kairos.label('追加の入力トピック').fill('/my_custom_distance');
+  await kairos.button('結線を適用').click();
+  await expect(kairos.motorMotion('main')).toHaveText('前進');
+});

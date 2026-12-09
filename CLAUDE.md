@@ -32,6 +32,7 @@ Repository: `git@github.com:Toshiaki0315/kairos.git`
 - Frontend Unit Test: `cd app && npm test` (Vitest)
 - Frontend Build (Ad-hoc): `make app` (= `cd app && npm run build:mac`)
 - Disk Image: `make dmg` (builds the app, then packages the signed `KaiRos.app` into `app/release/KaiRos-<version>-arm64.dmg`)
+- E2E Test: `make e2e` (builds the app, then runs Playwright against the real app; needs the ROS 2 stack running)
 - ROS 2 Test: `docker compose -f docker/docker-compose.yml run --rm --build ros2 pytest /ros2_ws/src`
 - Start ROS 2 Backend: `docker compose -f docker/docker-compose.yml up -d --build`
 

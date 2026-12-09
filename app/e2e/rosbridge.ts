@@ -49,6 +49,26 @@ export class Rosbridge {
     return new Rosbridge(socket);
   }
 
+  /**
+   * Connects once the ROS 2 stack answers: rosbridge accepts the connection and
+   * /device_manager/list_devices responds. Retries until `timeoutMs` has passed (0 = try once).
+   */
+  static async waitUntilReady(timeoutMs: number, url = ROSBRIDGE_URL, retryMs = 2000): Promise<Rosbridge> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      let rosbridge: Rosbridge | undefined;
+      try {
+        rosbridge = await Rosbridge.connect(url);
+        await rosbridge.listDevices();
+        return rosbridge;
+      } catch (error) {
+        rosbridge?.close();
+        if (Date.now() + retryMs > deadline) throw error;
+        await new Promise((resolve) => setTimeout(resolve, retryMs));
+      }
+    }
+  }
+
   callService<T>(service: string, type: string, args: object = {}, timeoutMs = 10000): Promise<T> {
     const id = `e2e_${++this.nextId}`;
     return new Promise<T>((resolve, reject) => {

@@ -1,0 +1,100 @@
+import { _electron as electron, expect, test as base, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+import path from 'node:path';
+import { Rosbridge } from './rosbridge';
+
+const APP_DIR = path.resolve(__dirname, '..');
+
+/** Shortcuts for the parts of the KaiRos window the tests look at. */
+export class KaiRos {
+  constructor(readonly page: Page) {}
+
+  /** The graph canvas (React Flow). */
+  get graph(): Locator {
+    return this.page.locator('.graph');
+  }
+
+  motor(name: string): Locator {
+    return this.page.getByRole('region', { name: `モーター ${name}`, exact: true });
+  }
+
+  motorMotion(name: string): Locator {
+    return this.motor(name).getByTestId('motor-motion');
+  }
+
+  sensor(name: string): Locator {
+    return this.page.getByRole('region', { name: `センサー ${name}`, exact: true });
+  }
+
+  get controller(): Locator {
+    return this.page.getByRole('region', { name: '安全制御', exact: true });
+  }
+
+  label(name: string): Locator {
+    return this.page.getByLabel(name, { exact: true });
+  }
+
+  button(name: string): Locator {
+    return this.page.getByRole('button', { name, exact: true });
+  }
+
+  /** Sets a range slider, which Playwright's fill() does not support. */
+  async setRange(label: string, value: number): Promise<void> {
+    await this.label(label).evaluate((el, v) => {
+      const input = el as HTMLInputElement;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, String(v));
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+      input.dispatchEvent(new Event('change', { bubbles: true }));
+    }, value);
+  }
+
+  async openInjector(): Promise<void> {
+    await this.page.getByRole('tab', { name: 'トピック送信' }).click();
+  }
+
+  /** Waits for the launch configuration: rosbridge connected and the motor cruising. */
+  async waitUntilReady(): Promise<void> {
+    await expect(this.motorMotion('main')).toHaveText('前進', { timeout: 30_000 });
+    await expect(this.sensor('front')).toBeVisible();
+    await expect(this.controller.getByLabel('しきい値')).toBeVisible();
+  }
+}
+
+interface WorkerFixtures {
+  electronApp: ElectronApplication;
+  rosbridge: Rosbridge;
+}
+
+interface TestFixtures {
+  kairos: KaiRos;
+}
+
+export const test = base.extend<TestFixtures, WorkerFixtures>({
+  rosbridge: [
+    async ({}, use) => {
+      const rosbridge = await Rosbridge.connect();
+      await use(rosbridge);
+      await rosbridge.resetDevices();
+      rosbridge.close();
+    },
+    { scope: 'worker' },
+  ],
+  electronApp: [
+    async ({}, use) => {
+      const app = await electron.launch({ args: ['.'], cwd: APP_DIR });
+      await use(app);
+      await app.close();
+    },
+    { scope: 'worker' },
+  ],
+  // Every test starts from the launch configuration and a freshly loaded window.
+  kairos: async ({ electronApp, rosbridge }, use) => {
+    await rosbridge.resetDevices();
+    const page = await electronApp.firstWindow();
+    await page.reload();
+    const kairos = new KaiRos(page);
+    await kairos.waitUntilReady();
+    await use(kairos);
+  },
+});
+
+export { expect };

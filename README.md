@@ -175,6 +175,29 @@ docker compose -f docker/docker-compose.yml run --rm --build ros2 pytest /ros2_w
 
 GitHub Actions でも、`main` への push と pull request のたびに両方のテストが実行されます。
 
+### E2E テスト
+
+実際のアプリを起動し、動いている ROS 2 スタックを相手に、画面を操作して確かめるテストです（Playwright）。ROS 2 スタックを起動してから、リポジトリのルートで実行します。
+
+```bash
+docker compose -f docker/docker-compose.yml up -d --build
+```
+
+```bash
+make e2e
+```
+
+アプリをビルドしてから、次の 6 つの場面を順に確かめます。
+
+- デバイスの追加・削除に、カードとグラフがついてくる
+- トピック送信で `/emergency_stop` を送ると、モーターが止まり、解除で動き出す
+- `cmd_vel` に連続送信すると「⚠ Publisher ×2」が出て、止めると消える
+- 安全制御を停止するとモーターが「信号なし」になり、起動すると動き出す
+- しきい値を 60 cm にすると、50 cm のセンサーでモーターが止まる
+- センサーの結線を変えると止まり、安全制御の追加の入力トピックにつなぐと動き出す
+
+各テストの前に、ROS 2 側のデバイスを起動時の構成（センサー `front`、モーター `main`、安全制御）に戻し、画面を読み込み直します。テストのあとも同じ構成に戻ります。CI では実行しません。
+
 ## ビルド
 
 Apple Developer ID は不要です。アドホック署名で `KaiRos.app` を作ります。リポジトリのルートで実行します。
@@ -198,6 +221,7 @@ make dmg
 | `make dev` | 開発モードで起動する（`npm run dev`） |
 | `make app` | アドホック署名の `KaiRos.app` を作る（`npm run build:mac`） |
 | `make dmg` | `make app` のあと、DMG を作る（`npm run dist:dmg`） |
+| `make e2e` | アプリをビルドして E2E テストを実行する（`npm run test:e2e`） |
 
 `make` だけを実行すると、この一覧を表示します。
 
@@ -214,6 +238,7 @@ xattr -cr KaiRos.app
 ```text
 kairos/
 ├── app/                      # Electron アプリ
+│   ├── e2e/                  # E2E テスト（Playwright）
 │   ├── electron/             # Main プロセス（ContainerManager、IPC、preload）
 │   └── src/
 │       ├── container/        # ヘッダー（コンテナの状態と起動・停止）
@@ -226,7 +251,7 @@ kairos/
 │   ├── kairos_nodes/         # ROS 2 ノード（Python）とテスト
 │   └── kairos_interfaces/    # デバイス管理・グラフ取得のサービス定義
 ├── docs/                     # 仕様書と README の画像
-└── Makefile                  # make dev / make app / make dmg
+└── Makefile                  # make dev / make app / make dmg / make e2e
 ```
 
 ## トラブルシューティング

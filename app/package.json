@@ -14,7 +14,8 @@
     "build": "tsc && vite build",
     "build:mac": "npm run build && electron-builder --mac --arm64 && npm run sign:adhoc",
     "sign:adhoc": "codesign --force --deep --sign - release/mac-arm64/KaiRos.app",
-    "dist:dmg": "electron-builder --mac dmg --arm64 --prepackaged release/mac-arm64/KaiRos.app --publish never"
+    "dist:dmg": "electron-builder --mac dmg --arm64 --prepackaged release/mac-arm64/KaiRos.app --publish never",
+    "test:e2e": "playwright test --config e2e/playwright.config.ts"
   },
   "dependencies": {
     "@xyflow/react": "^12.4.0",
@@ -23,6 +24,7 @@
     "roslib": "^2.1.0"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.3",

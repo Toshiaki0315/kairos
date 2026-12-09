@@ -1,10 +1,15 @@
 """Virtual distance sensor: publishes the distance set from the GUI slider."""
-import rclpy
 from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor
+import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Float32
 
-from kairos_nodes.topics import TOPIC_PARAMETER, full_topic_name, on_topic_changed, reject_invalid_topic
+from kairos_nodes.topics import (
+    full_topic_name,
+    on_topic_changed,
+    reject_invalid_topic,
+    TOPIC_PARAMETER,
+)
 
 SENSOR_NAMESPACE = '/sensors'
 DEFAULT_SENSOR_NAME = 'front'
@@ -31,14 +36,20 @@ class DistanceSensorNode(Node):
             ParameterDescriptor(
                 description='Simulated obstacle distance in cm',
                 floating_point_range=[
-                    FloatingPointRange(from_value=MIN_DISTANCE_CM, to_value=MAX_DISTANCE_CM, step=0.0)
+                    FloatingPointRange(
+                        from_value=MIN_DISTANCE_CM, to_value=MAX_DISTANCE_CM, step=0.0
+                    )
                 ],
             ),
         )
         # "~/distance" expands to /sensors/<name>/distance.
-        self.declare_parameter(TOPIC_PARAMETER, DEFAULT_TOPIC, ParameterDescriptor(description='Output topic'))
+        self.declare_parameter(
+            TOPIC_PARAMETER, DEFAULT_TOPIC, ParameterDescriptor(description='Output topic')
+        )
         self.add_on_set_parameters_callback(lambda params: reject_invalid_topic(self, params))
-        self.add_post_set_parameters_callback(lambda params: on_topic_changed(params, self._rewire))
+        self.add_post_set_parameters_callback(
+            lambda params: on_topic_changed(params, self._rewire)
+        )
         self._publisher = None
         self._rewire(self.get_parameter(TOPIC_PARAMETER).value)
         self.create_timer(1.0 / PUBLISH_RATE_HZ, self._publish)

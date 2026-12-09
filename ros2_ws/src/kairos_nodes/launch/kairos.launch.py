@@ -1,5 +1,8 @@
-"""Starts rosbridge, the device manager (which hosts the sensors, the motors and the safety
-controller) and the graph inspector the GUI draws its graph from."""
+"""Launch file for the KaiRos ROS 2 stack.
+
+Starts rosbridge, the device manager (which hosts the sensors, the motors and the safety
+controller) and the graph inspector the GUI draws its graph from.
+"""
 from launch import LaunchDescription
 from launch.actions import IncludeLaunchDescription
 from launch.launch_description_sources import AnyLaunchDescriptionSource
@@ -26,7 +29,11 @@ def generate_launch_description():
         package='kairos_nodes',
         executable='device_manager',
         output='screen',
-        parameters=[{'initial_sensors': ['front'], 'initial_motors': ['main'], 'start_safety_controller': True}],
+        parameters=[{
+            'initial_sensors': ['front'],
+            'initial_motors': ['main'],
+            'start_safety_controller': True,
+        }],
     )
     graph_inspector = Node(package='kairos_nodes', executable='graph_inspector', output='screen')
     return LaunchDescription([rosbridge, device_manager, graph_inspector])

@@ -178,6 +178,8 @@ npm run lint
 docker compose -f docker/docker-compose.yml run --rm --build ros2 pytest /ros2_ws/src
 ```
 
+ROS 2 のテストには、Python のコードの書き方の検査（flake8）も入っています。ROS 2 で標準の `ament_flake8` を使い、1 行 99 文字まで、import は Google スタイルの順に並べます。設定は `ros2_ws/src/kairos_nodes/flake8.ini` にあります。
+
 GitHub Actions でも、`main` への push と pull request のたびに、両方のテストと下の E2E テストが実行されます。
 
 ### E2E テスト

@@ -1,6 +1,6 @@
 """Validation rules for adding and removing virtual devices, kept free of rclpy."""
-import re
 from collections.abc import Collection
+import re
 from typing import Optional
 
 KINDS = ('sensor', 'motor', 'controller')
@@ -25,7 +25,8 @@ def check_add(kind: str, name: str, existing: Collection[str]) -> Optional[str]:
         return f'invalid name "{name}": the only controller is "{CONTROLLER_NAME}"'
     if kind != 'controller' and not _NAME.match(name):
         return (
-            f'invalid name "{name}": use 1-16 lowercase letters, digits or "_", starting with a letter'
+            f'invalid name "{name}": use 1-16 lowercase letters, digits or "_", '
+            'starting with a letter'
         )
     if name in existing:
         return f'{kind} "{name}" already exists'

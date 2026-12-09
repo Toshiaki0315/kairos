@@ -1,6 +1,6 @@
 import pytest
 
-from kairos_nodes.devices import MAX_DEVICES_PER_KIND, check_add, check_remove
+from kairos_nodes.devices import check_add, check_remove, MAX_DEVICES_PER_KIND
 
 
 @pytest.mark.parametrize('name', ['front', 'rear_2', 'a', 'x' * 16])
@@ -8,7 +8,9 @@ def test_accepts_valid_names(name):
     assert check_add('sensor', name, existing=[]) is None
 
 
-@pytest.mark.parametrize('name', ['', 'Front', '2front', 'front-left', 'x' * 17, '/front', 'front/left', ' front'])
+@pytest.mark.parametrize(
+    'name', ['', 'Front', '2front', 'front-left', 'x' * 17, '/front', 'front/left', ' front']
+)
 def test_rejects_invalid_names(name):
     assert 'name' in check_add('sensor', name, existing=[])
 
@@ -44,4 +46,5 @@ def test_a_controller_must_be_named_safety_controller(name):
 
 
 def test_only_one_safety_controller_can_run():
-    assert 'already' in check_add('controller', 'safety_controller', existing=['safety_controller'])
+    result = check_add('controller', 'safety_controller', existing=['safety_controller'])
+    assert 'already' in result

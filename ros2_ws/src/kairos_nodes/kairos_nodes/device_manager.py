@@ -1,13 +1,13 @@
-"""/device_manager: starts and stops virtual sensors, motors and the safety controller at runtime."""
+"""/device_manager: starts and stops sensors, motors and the safety controller at runtime."""
 from collections.abc import Callable
 
-import rclpy
 from rcl_interfaces.msg import ParameterDescriptor
+import rclpy
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 
 from kairos_interfaces.srv import AddDevice, ListDevices, RemoveDevice
-from kairos_nodes.devices import CONTROLLER_NAME, check_add, check_remove
+from kairos_nodes.devices import check_add, check_remove, CONTROLLER_NAME
 from kairos_nodes.distance_sensor import DistanceSensorNode
 from kairos_nodes.safety_controller import SafetyControllerNode
 from kairos_nodes.virtual_motor import VirtualMotorNode
@@ -21,7 +21,7 @@ DEVICE_FACTORIES = {
 
 
 class DeviceManagerNode(Node):
-    """Hosts sensor, motor and controller nodes in its own process and adds/removes them on request.
+    """Hosts sensor, motor and controller nodes in its own process; adds and removes them.
 
     Hosting /safety_controller here lets learners kill it from the GUI and watch
     what the motors do without it.
@@ -41,16 +41,27 @@ class DeviceManagerNode(Node):
       start_safety_controller (bool): start /safety_controller as well.
     """
 
-    def __init__(self, add_node: Callable[[Node], object], remove_node: Callable[[Node], object], **kwargs):
+    def __init__(
+        self,
+        add_node: Callable[[Node], object],
+        remove_node: Callable[[Node], object],
+        **kwargs,
+    ):
         super().__init__('device_manager', **kwargs)
         self._add_node = add_node
         self._remove_node = remove_node
         self._devices = {kind: {} for kind in DEVICE_FACTORIES}
 
-        self.declare_parameter('initial_sensors', ['front'], ParameterDescriptor(description='Sensors at startup'))
-        self.declare_parameter('initial_motors', ['main'], ParameterDescriptor(description='Motors at startup'))
         self.declare_parameter(
-            'start_safety_controller', True, ParameterDescriptor(description='Start /safety_controller')
+            'initial_sensors', ['front'], ParameterDescriptor(description='Sensors at startup')
+        )
+        self.declare_parameter(
+            'initial_motors', ['main'], ParameterDescriptor(description='Motors at startup')
+        )
+        self.declare_parameter(
+            'start_safety_controller',
+            True,
+            ParameterDescriptor(description='Start /safety_controller'),
         )
         initial = [('sensor', name) for name in self.get_parameter('initial_sensors').value]
         initial += [('motor', name) for name in self.get_parameter('initial_motors').value]

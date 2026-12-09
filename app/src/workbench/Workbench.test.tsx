@@ -84,4 +84,13 @@ describe('Workbench', () => {
 
     expect(screen.getByRole('combobox', { name: 'サービス' })).toHaveValue('/device_manager/list_devices');
   });
+
+  it('has a console tab for running commands in the container', () => {
+    setup();
+
+    fireEvent.click(tab('コンソール'));
+
+    expect(tab('コンソール')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('combobox', { name: 'コマンド' })).toBeInTheDocument();
+  });
 });

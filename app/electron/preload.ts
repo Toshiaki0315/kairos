@@ -15,6 +15,17 @@ const api: KairosApi = {
       };
     },
   },
+  console: {
+    run: (commandLine) => ipcRenderer.invoke(IpcChannels.consoleRun, commandLine),
+    stop: () => ipcRenderer.invoke(IpcChannels.consoleStop),
+    onOutput: (listener) => {
+      const handler = (_event: IpcRendererEvent, chunk: string) => listener(chunk);
+      ipcRenderer.on(IpcChannels.consoleOutput, handler);
+      return () => {
+        ipcRenderer.removeListener(IpcChannels.consoleOutput, handler);
+      };
+    },
+  },
 };
 
 contextBridge.exposeInMainWorld('kairos', api);

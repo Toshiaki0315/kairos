@@ -37,3 +37,48 @@ describe('NodeCommandRunner', () => {
     expect(Date.now() - started).toBeLessThan(5000);
   });
 });
+
+describe('NodeCommandRunner.stream', () => {
+  const runner = new NodeCommandRunner();
+
+  it('delivers stdout and stderr as they arrive and resolves with the exit code', async () => {
+    const chunks: string[] = [];
+    const running = runner.stream(
+      NODE,
+      ['-e', 'process.stdout.write("out"); process.stderr.write("err"); process.exitCode = 4'],
+      {},
+      (chunk) => chunks.push(chunk),
+    );
+
+    await expect(running.exit).resolves.toBe(4);
+    expect(chunks.join('')).toContain('out');
+    expect(chunks.join('')).toContain('err');
+  });
+
+  it('delivers output before the command ends', async () => {
+    let running: ReturnType<NodeCommandRunner['stream']> | undefined;
+    const first = new Promise<string>((resolve) => {
+      running = runner.stream(NODE, ['-e', 'console.log("ready"); setTimeout(() => {}, 10000)'], {}, resolve);
+    });
+
+    await expect(first).resolves.toBe('ready\n');
+    running?.kill();
+    await expect(running?.exit).resolves.toBeNull();
+  });
+
+  it('passes the given env to the child process', async () => {
+    const chunks: string[] = [];
+    const running = runner.stream(NODE, ['-e', 'process.stdout.write(process.env.KAIROS_TEST ?? "")'], { KAIROS_TEST: 'hello' }, (c) =>
+      chunks.push(c),
+    );
+
+    await running.exit;
+    expect(chunks.join('')).toBe('hello');
+  });
+
+  it('rejects when the command cannot be started', async () => {
+    const running = runner.stream('/nonexistent/kairos-command', [], {}, () => {});
+
+    await expect(running.exit).rejects.toThrow(/kairos-command/);
+  });
+});

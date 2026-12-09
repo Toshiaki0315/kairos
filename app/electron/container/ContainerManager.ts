@@ -166,8 +166,11 @@ export class ContainerManager {
     return this.runner.run(command, args, await this.commandEnv(), options);
   }
 
-  /** Builds the command environment once, on first use. */
-  private commandEnv(): Promise<NodeJS.ProcessEnv> {
+  /**
+   * The environment every docker and colima command needs (PATH with Homebrew, DOCKER_HOST for Colima).
+   * Built once, on first use.
+   */
+  commandEnv(): Promise<NodeJS.ProcessEnv> {
     this.envPromise ??= this.resolveShellPath().then((shellPath) =>
       buildCommandEnv(this.baseEnv, this.homeDir, shellPath),
     );

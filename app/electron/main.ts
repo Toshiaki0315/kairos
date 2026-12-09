@@ -1,20 +1,28 @@
 import { app, BrowserWindow, dialog, ipcMain, type MessageBoxOptions } from 'electron';
 import path from 'node:path';
+import { ContainerConsole } from './console/ContainerConsole';
 import { ContainerManager } from './container/ContainerManager';
 import { NodeCommandRunner } from './container/NodeCommandRunner';
 import { resolveComposePath } from './composePath';
-import { IpcChannels, type IpcResult } from './ipc';
+import { IpcChannels, type ConsoleOutcome, type IpcResult } from './ipc';
 import { describeColimaStop, shutdownBackend } from './quitFlow';
 
 let mainWindow: BrowserWindow | null = null;
 
-const containerManager = new ContainerManager({
-  runner: new NodeCommandRunner(),
-  composePath: resolveComposePath({
-    isPackaged: app.isPackaged,
-    appPath: app.getAppPath(),
-    resourcesPath: process.resourcesPath,
-  }),
+const commandRunner = new NodeCommandRunner();
+const composePath = resolveComposePath({
+  isPackaged: app.isPackaged,
+  appPath: app.getAppPath(),
+  resourcesPath: process.resourcesPath,
+});
+
+const containerManager = new ContainerManager({ runner: commandRunner, composePath });
+
+const containerConsole = new ContainerConsole({
+  streamer: commandRunner,
+  runner: commandRunner,
+  composePath,
+  env: () => containerManager.commandEnv(),
 });
 
 containerManager.onStateChange((state) => {
@@ -34,6 +42,17 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IpcChannels.containerGetState, () => containerManager.getState());
   ipcMain.handle(IpcChannels.containerStart, () => toIpcResult(() => containerManager.start()));
   ipcMain.handle(IpcChannels.containerStop, () => toIpcResult(() => containerManager.stop()));
+  ipcMain.handle(IpcChannels.consoleRun, async (event, commandLine: unknown): Promise<ConsoleOutcome> => {
+    try {
+      const { exitCode } = await containerConsole.run(String(commandLine), (chunk) => {
+        if (!event.sender.isDestroyed()) event.sender.send(IpcChannels.consoleOutput, chunk);
+      });
+      return { ok: true, exitCode };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+  ipcMain.handle(IpcChannels.consoleStop, () => containerConsole.stop());
 }
 
 function createWindow(): void {
@@ -56,7 +75,12 @@ function createWindow(): void {
     void mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
   }
 
+  // A reloaded or closed window can no longer stop its command, so end it here: interrupt, then kill if it is still there.
+  const endConsoleCommand = () => void containerConsole.stop().then(() => containerConsole.stop());
+  mainWindow.webContents.on('did-start-loading', endConsoleCommand);
+
   mainWindow.on('closed', () => {
+    endConsoleCommand();
     mainWindow = null;
   });
 }

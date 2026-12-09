@@ -195,6 +195,94 @@ describe('ContainerManager', () => {
     expect(manager.getState()).toBe('error');
   });
 
+  describe('Colima started by the app', () => {
+    const DOWN = `docker compose -f ${COMPOSE_PATH} down`;
+
+    it('remembers that it started Colima', async () => {
+      const { runner } = createRunner(['colima status']);
+      const manager = createManager(runner);
+      expect(manager.didStartColima()).toBe(false);
+
+      await manager.start();
+
+      expect(manager.didStartColima()).toBe(true);
+    });
+
+    it('does not claim a Colima that was already running', async () => {
+      const { runner } = createRunner();
+      const manager = createManager(runner);
+
+      await manager.start();
+
+      expect(manager.didStartColima()).toBe(false);
+    });
+
+    it('does not claim Colima when colima start fails', async () => {
+      const { runner } = createRunner(['colima status', 'colima start --vm-type vz --cpu 2 --memory 4']);
+      const manager = createManager(runner);
+
+      await expect(manager.start()).rejects.toThrow();
+
+      expect(manager.didStartColima()).toBe(false);
+    });
+
+    it('keeps the claim when only the ROS 2 stack is stopped', async () => {
+      const { runner } = createRunner(['colima status']);
+      const manager = createManager(runner);
+      await manager.start();
+
+      await manager.stop();
+
+      expect(manager.didStartColima()).toBe(true);
+    });
+
+    it('stops Colima and forgets that it started it', async () => {
+      const { runner, lines } = createRunner(['colima status']);
+      const manager = createManager(runner);
+      await manager.start();
+      await manager.stop();
+      const states: ContainerState[] = [];
+      manager.onStateChange((s) => states.push(s));
+
+      await manager.stopColima();
+
+      expect(lines().slice(-2)).toEqual([DOWN, 'colima stop']);
+      expect(states).toEqual(['stopping', 'idle']);
+      expect(manager.didStartColima()).toBe(false);
+    });
+
+    it('moves to error when colima stop fails', async () => {
+      const { runner } = createRunner(['colima stop']);
+      const manager = createManager(runner);
+
+      await expect(manager.stopColima()).rejects.toThrow(/colima stop/);
+      expect(manager.getState()).toBe('error');
+    });
+  });
+
+  describe('otherRunningContainers', () => {
+    const ALL = 'docker ps --format {{.Names}}';
+    const OWN = `docker compose -f ${COMPOSE_PATH} ps --format {{.Name}}`;
+
+    it('lists running containers that do not belong to the ROS 2 stack', async () => {
+      const { runner } = createRunner([], { [ALL]: 'kairos-ros2-1\npostgres\n\nredis\n', [OWN]: 'kairos-ros2-1\n' });
+
+      await expect(createManager(runner).otherRunningContainers()).resolves.toEqual(['postgres', 'redis']);
+    });
+
+    it('lists nothing when only the ROS 2 stack is running', async () => {
+      const { runner } = createRunner([], { [ALL]: 'kairos-ros2-1\n', [OWN]: 'kairos-ros2-1\n' });
+
+      await expect(createManager(runner).otherRunningContainers()).resolves.toEqual([]);
+    });
+
+    it('lists nothing when Docker cannot be reached', async () => {
+      const { runner } = createRunner([ALL]);
+
+      await expect(createManager(runner).otherRunningContainers()).resolves.toEqual([]);
+    });
+  });
+
   describe('refresh', () => {
     const PS = `docker compose -f ${COMPOSE_PATH} ps --status running --quiet`;
 

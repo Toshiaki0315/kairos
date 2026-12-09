@@ -153,7 +153,9 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     async ({}, use) => {
       // Chromium's sandbox needs privileges a Linux CI runner does not give (unprivileged user namespaces).
       const args = process.platform === 'linux' ? ['.', '--no-sandbox'] : ['.'];
-      const app = await electron.launch({ args, cwd: APP_DIR });
+      // The tests share one ROS 2 stack, so the app must not stop it when it quits.
+      const env = { ...process.env, KAIROS_KEEP_BACKEND_ON_QUIT: '1' } as Record<string, string>;
+      const app = await electron.launch({ args, cwd: APP_DIR, env });
       await use(app);
       await app.close();
     },

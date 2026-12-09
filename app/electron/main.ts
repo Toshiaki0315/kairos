@@ -1,9 +1,10 @@
-import { app, BrowserWindow, ipcMain } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, type MessageBoxOptions } from 'electron';
 import path from 'node:path';
 import { ContainerManager } from './container/ContainerManager';
 import { NodeCommandRunner } from './container/NodeCommandRunner';
 import { resolveComposePath } from './composePath';
 import { IpcChannels, type IpcResult } from './ipc';
+import { describeColimaStop, shutdownBackend } from './quitFlow';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -68,6 +69,38 @@ app.whenReady().then(() => {
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
+  });
+});
+
+async function confirmStopColima(otherContainers: string[]): Promise<boolean> {
+  const options: MessageBoxOptions = {
+    type: 'question',
+    buttons: ['Colima も終了する', 'Colima は終了しない'],
+    defaultId: 0,
+    cancelId: 1,
+    ...describeColimaStop(otherContainers),
+  };
+  const { response } = mainWindow
+    ? await dialog.showMessageBox(mainWindow, options)
+    : await dialog.showMessageBox(options);
+  return response === 0;
+}
+
+// Quitting waits for the backend to stop: the first before-quit is held back, and the app quits for real afterwards.
+let shutdown: 'pending' | 'running' | 'done' = 'pending';
+
+app.on('before-quit', (event) => {
+  if (shutdown === 'done') return;
+  event.preventDefault();
+  if (shutdown === 'running') return;
+  shutdown = 'running';
+  void shutdownBackend({
+    manager: containerManager,
+    confirmStopColima,
+    keepBackend: process.env.KAIROS_KEEP_BACKEND_ON_QUIT === '1',
+  }).finally(() => {
+    shutdown = 'done';
+    app.quit();
   });
 });
 

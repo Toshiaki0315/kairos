@@ -238,7 +238,7 @@ make e2e
 
 各テストの前に、ROS 2 側のデバイスを起動時の構成（センサー `front`、モーター `main`、安全制御）に戻し、画面を読み込み直します。テストのあとも同じ構成に戻ります。
 
-GitHub Actions でも、Ubuntu のランナーで ROS 2 スタックを Docker で起動し、仮想ディスプレイ（`xvfb-run`）の上で同じテストを実行します。失敗したときは、スクリーンショットとトレースを成果物（`e2e-results`）として残します。ROS 2 スタックを起動した直後に実行するときは、`KAIROS_STACK_TIMEOUT_MS` にミリ秒を指定すると、スタックの準備ができるまで待ちます（例: `KAIROS_STACK_TIMEOUT_MS=120000 make e2e`）。
+GitHub Actions でも、Ubuntu のランナーで ROS 2 スタックを Docker で起動し、仮想ディスプレイ（`xvfb-run`）の上で同じテストを実行します。アプリは常に Colima のソケット（`~/.colima/default/docker.sock`）経由で Docker を呼ぶので、ランナーではその場所にランナーの Docker のソケットへのリンクを置いています（コンソールタブのテストが使います）。失敗したときは、スクリーンショットとトレースを成果物（`e2e-results`）として残します。ROS 2 スタックを起動した直後に実行するときは、`KAIROS_STACK_TIMEOUT_MS` にミリ秒を指定すると、スタックの準備ができるまで待ちます（例: `KAIROS_STACK_TIMEOUT_MS=120000 make e2e`）。
 
 ## ビルド
 

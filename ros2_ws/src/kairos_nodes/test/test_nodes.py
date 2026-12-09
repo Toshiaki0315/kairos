@@ -353,6 +353,40 @@ def test_motor_watchdog_waits_half_a_second_by_default_and_can_be_turned_off(ros
     assert motor.linear_x == 0.5
 
 
+class SpeedProbe(Node):
+    """Records what a motor reports on /motors/<name>/speed."""
+
+    def __init__(self, name='main'):
+        super().__init__('test_speed_probe')
+        self.speeds = []
+        self.create_subscription(
+            Float32, f'/motors/{name}/speed', lambda m: self.speeds.append(m.data), 10
+        )
+
+
+def test_motor_reports_its_actual_speed_also_after_the_watchdog_stops_it(ros):
+    motor = ros.add(motor_with_timeout(0.3))
+    probe = ros.add(Probe())
+    speed = ros.add(SpeedProbe())
+    nodes = [motor, probe, speed]
+
+    def reporting(value):
+        return bool(speed.speeds) and speed.speeds[-1] == value
+
+    assert spin_until(nodes, lambda: drive(probe, 0.5) or reporting(0.5))
+    stopped = spin_until(nodes, lambda: reporting(0.0), timeout=2.0)
+    assert stopped, 'without commands the reported speed must drop to 0'
+
+
+def test_motor_reports_its_speed_on_its_own_topic_after_a_remap(ros):
+    motor = ros.add(VirtualMotorNode('main'))
+    speed = ros.add(SpeedProbe())
+    assert motor.set_parameters([Parameter('topic', value='/custom/cmd')])[0].successful
+
+    assert spin_until([motor, speed], lambda: len(speed.speeds) >= 2)
+    assert set(speed.speeds) == {0.0}
+
+
 def test_motor_rejects_a_negative_cmd_timeout(ros):
     motor = ros.add(VirtualMotorNode('main'))
     result = motor.set_parameters([Parameter('cmd_timeout', value=-1.0)])[0]

@@ -3,6 +3,7 @@ from geometry_msgs.msg import Twist
 from rcl_interfaces.msg import ParameterDescriptor, SetParametersResult
 import rclpy
 from rclpy.node import Node
+from std_msgs.msg import Float32
 
 from kairos_nodes.topics import (
     full_topic_name,
@@ -18,6 +19,9 @@ CMD_TIMEOUT_PARAMETER = 'cmd_timeout'
 # Matches the GUI, which shows "信号なし" after 0.5 s without a command.
 DEFAULT_CMD_TIMEOUT = 0.5
 WATCHDOG_PERIOD_S = 0.05
+# The speed the motor really turns at, published like the sensors at 10 Hz.
+SPEED_TOPIC = '~/speed'
+SPEED_PERIOD_S = 0.1
 
 
 class VirtualMotorNode(Node):
@@ -26,6 +30,9 @@ class VirtualMotorNode(Node):
     Setting `topic` makes it listen to another topic (remapping at runtime). When no command
     arrives for `cmd_timeout` seconds it stops by itself (0 turns this off), like a real motor
     driver that must not keep running after its controller has gone away.
+
+    It publishes the speed it really turns at on /motors/<name>/speed (std_msgs/Float32), so
+    the difference between what was commanded and what the motor does can be seen.
     """
 
     def __init__(self, name: str = DEFAULT_MOTOR_NAME, **kwargs):
@@ -51,6 +58,10 @@ class VirtualMotorNode(Node):
         self._last_command = None
         self._rewire(self.get_parameter(TOPIC_PARAMETER).value)
         self.create_timer(WATCHDOG_PERIOD_S, self._watchdog)
+        self._speed_publisher = self.create_publisher(
+            Float32, full_topic_name(self, SPEED_TOPIC), 10
+        )
+        self.create_timer(SPEED_PERIOD_S, self._publish_speed)
 
     @staticmethod
     def _reject_negative_timeout(params) -> SetParametersResult:
@@ -73,6 +84,9 @@ class VirtualMotorNode(Node):
         if msg.linear.x != self.linear_x:
             self.get_logger().info(f'linear.x changed: {self.linear_x:.2f} -> {msg.linear.x:.2f}')
         self.linear_x = msg.linear.x
+
+    def _publish_speed(self):
+        self._speed_publisher.publish(Float32(data=float(self.linear_x)))
 
     def _watchdog(self):
         timeout = self.get_parameter(CMD_TIMEOUT_PARAMETER).value

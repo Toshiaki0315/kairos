@@ -105,6 +105,16 @@ describe('EmulatorPane', () => {
     expect(within(motorCard('right')).getByTestId('motor-speed')).toHaveTextContent('linear.x = 0.00');
   });
 
+  it('shows the speed each motor reports it really turns at', () => {
+    const { client } = setup({ devices: { sensors: [], motors: ['left', 'right'] } });
+    expect(within(motorCard('left')).getByTestId('motor-actual-speed')).toHaveTextContent('実際の速度: —');
+
+    act(() => client.emit('/motors/left/speed', { data: 0.3 }));
+
+    expect(within(motorCard('left')).getByTestId('motor-actual-speed')).toHaveTextContent('実際の速度: 0.30');
+    expect(within(motorCard('right')).getByTestId('motor-actual-speed')).toHaveTextContent('実際の速度: —');
+  });
+
   it('adds a device through the device manager', async () => {
     const { client, onDevicesChanged } = setup();
 

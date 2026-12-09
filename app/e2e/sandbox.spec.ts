@@ -65,9 +65,16 @@ test('streaming to a motor topic warns about two publishers until the stream sto
   await expect(kairos.graph).not.toContainText('GUI 手動送信', { timeout: 10_000 });
 });
 
-test('killing the safety controller leaves the motor without a signal', async ({ kairos }) => {
+test('killing the safety controller leaves the motor without a signal, and the motor stops itself', async ({
+  kairos,
+}) => {
+  const actualSpeed = kairos.motor('main').getByTestId('motor-actual-speed');
+  await expect(actualSpeed).toHaveText('実際の速度: 0.50');
+
   await kairos.button('安全制御を停止').click();
   await expect(kairos.motorMotion('main')).toHaveText('信号なし');
+  // The motor node's own watchdog (cmd_timeout 0.5 s), reported on /motors/main/speed.
+  await expect(actualSpeed).toHaveText('実際の速度: 0.00');
   await expect(kairos.graph).not.toContainText('/safety_controller');
 
   await kairos.button('安全制御を起動').click();

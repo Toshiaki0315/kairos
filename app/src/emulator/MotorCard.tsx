@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { deviceNode, motorTopic } from '../ros/devices';
-import { MessageTypes, type TwistMessage } from '../ros/graph';
+import { deviceNode, motorSpeedTopic, motorTopic } from '../ros/devices';
+import { MessageTypes, type Float32Message, type TwistMessage } from '../ros/graph';
 import type { RosClient } from '../ros/types';
 import { MotorWheel } from './MotorWheel';
 import { describeMotion, isSignalLost } from './motor';
@@ -24,6 +24,8 @@ export function MotorCard({ client, name, connected, onError, onRemove }: MotorC
   // The last command, tagged with its topic so that a remapped motor waits for its new topic.
   const [command, setCommand] = useState<{ topic: string; linearX: number; at: number } | null>(null);
   const [now, setNow] = useState(() => Date.now());
+  // What the motor node itself says it does, e.g. 0 after its watchdog stopped it.
+  const [actualSpeed, setActualSpeed] = useState<number | null>(null);
 
   useEffect(
     () =>
@@ -33,6 +35,14 @@ export function MotorCard({ client, name, connected, onError, onRemove }: MotorC
         setCommand({ topic, linearX: message.linear.x, at });
       }),
     [client, topic],
+  );
+
+  useEffect(
+    () =>
+      client.subscribe<Float32Message>(motorSpeedTopic(name), MessageTypes.float32, (message) =>
+        setActualSpeed(message.data),
+      ),
+    [client, name],
   );
 
   // Like a motor driver's watchdog: without fresh commands the motor is treated as stopped.
@@ -64,6 +74,9 @@ export function MotorCard({ client, name, connected, onError, onRemove }: MotorC
           </p>
           <p data-testid="motor-speed" className="reading">
             linear.x = {linearX.toFixed(2)}
+          </p>
+          <p data-testid="motor-actual-speed" className="reading">
+            実際の速度: {actualSpeed === null ? '—' : actualSpeed.toFixed(2)}
           </p>
           <RemapEditor device={`モーター ${name}`} role="入力トピック" topic={topic} connected={connected} onApply={remap} />
         </div>

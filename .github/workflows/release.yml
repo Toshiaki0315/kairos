@@ -1,0 +1,66 @@
+name: Release
+
+# Pushing a tag such as v0.3.0 runs the tests, builds the ad-hoc signed disk image on an
+# Apple silicon runner and attaches it to a GitHub Release for that tag.
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    uses: ./.github/workflows/ci.yml
+
+  dmg:
+    needs: tests
+    runs-on: macos-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - name: Check that the tag matches the app version
+        id: version
+        run: node app/scripts/release-version.mjs "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+
+      - name: Build the disk image
+        run: make dmg
+
+      - name: Verify the ad-hoc signature inside the disk image
+        run: app/scripts/verify-dmg.sh "app/release/KaiRos-${VERSION}-arm64.dmg"
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+
+      - name: Create the GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+        run: |
+          cat > release-notes.md <<'NOTES'
+          ## インストール
+
+          `KaiRos-<version>-arm64.dmg` を開き、`KaiRos.app` を「アプリケーション」フォルダにドラッグします（Apple シリコンの Mac 用）。
+
+          このアプリは Apple Developer ID ではなくアドホック署名です。Gatekeeper にブロックされて開けないときは、次を実行してください。
+
+          ```bash
+          xattr -cr /Applications/KaiRos.app
+          ```
+
+          Colima と Docker CLI が必要です（README の「前提環境」を参照）。
+          NOTES
+          sed -i '' "s/<version>/${VERSION}/" release-notes.md
+          flags=()
+          if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" "app/release/KaiRos-${VERSION}-arm64.dmg" \
+            --title "KaiRos ${VERSION}" \
+            --notes-file release-notes.md \
+            --generate-notes \
+            --verify-tag \
+            ${flags[@]+"${flags[@]}"}

@@ -27,5 +27,7 @@ export function deviceGraph(sensors: string[], motors: string[]): RosGraph {
       ...sensorTopics.map((name) => ({ name, type: FLOAT32, publishers: 1 })),
       ...motorTopics.map((name) => ({ name, type: TWIST, publishers: 1 })),
     ].sort((a, b) => a.name.localeCompare(b.name)),
+    services: [],
+    parameterNodes: [],
   };
 }

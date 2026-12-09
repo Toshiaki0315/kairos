@@ -39,7 +39,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 - 失敗時は `success = false` と理由を `message` に返す。
 
 ### 1.3 Graph Inspector
-`/graph_inspector/get_graph`（`kairos_interfaces/srv/GetGraph`）は、全ノードとその Publish / Subscribe トピック、全トピックの型を 1 回で返す。rosapi の `/rosapi/node_details` は削除直後のノードを問い合わせるとクラッシュする（Jazzy）ため、GUI はこちらを使う。収集中に消えたノードは結果から外す。
+`/graph_inspector/get_graph`（`kairos_interfaces/srv/GetGraph`）は、全ノードとその Publish / Subscribe トピック、全トピックの型、全サービスの型（`kairos_interfaces/msg/GraphService`）を 1 回で返す。rosapi の `/rosapi/node_details` は削除直後のノードを問い合わせるとクラッシュする（Jazzy）ため、GUI はこちらを使う。収集中に消えたノードは結果から外す。
 
 - パッケージ: `ros2_ws/src/kairos_nodes`（`ament_python`）、`ros2_ws/src/kairos_interfaces`（`ament_cmake`、サービス・メッセージ定義）
 - 起動: `ros2 launch kairos_nodes kairos.launch.py`（rosbridge_websocket :9090、rosapi、`/device_manager`（センサー・モーター・`/safety_controller` を同じプロセスで動かす）、`/graph_inspector`）
@@ -84,6 +84,8 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | 結線変更（リマップ） | センサーの出力トピック・モーターの入力トピックを実行中に変えられる（パラメータ `topic`）。安全制御は自動で見つけたトピックに加えて、`extra_sensor_topics`・`extra_motor_topics`（string[]）に書いたトピックも使う | トピック名を合わせれば、相手のプログラムを知らなくても繋ぎ変えられる（疎結合） |
 | しきい値の変更 | Emulator の安全制御カードで `threshold` をスライダーで変える | パラメータの動的変更 |
 | ダークテーマ | 想定画像に合わせた配色と、ヘッダーのノード数・トピック数の表示 | — |
+| サービス呼び出し | ワークベンチの「サービス呼び出し」タブで、グラフにあるサービスを選び、リクエストを JSON で書いて呼び出す。レスポンスと呼び出しログ（直近 20 件）を表示する。`AddDevice`・`RemoveDevice` には例のリクエストを入れておく。どのノードにもあるパラメータ用・型情報用のサービス（`*/list_parameters`・`*/get_type_description` など）と、rosapi・rosbridge のサービスは一覧に出さない | Pub/Sub と違う、1 回の要求に 1 回の応答を返す通信 |
+| パラメータ | ワークベンチの「パラメータ」タブで、`list_parameters` サービスを持つノードを選び、全パラメータの名前・型・値を表示する。bool はチェックボックス（すぐ反映し、拒否されたら元に戻す）、double・string・string[]（カンマ区切り）は入力欄と「設定」ボタンで変える。その他の型は表示だけ。ノードが拒否した理由を表示する | `ros2 param` と同じ操作。ノードごとに設定値を持ち、実行中に変えられる |
 
 ### 4.2 パラメータの追加
 | Node | Parameter | Type | Default | 説明 |
@@ -95,6 +97,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | `/safety_controller` | `extra_motor_topics` | string[] | `[]` | 自動で見つけるもの以外に指令を送るトピック |
 | `/device_manager` | `start_safety_controller` | bool | `true` | 起動時に安全制御を動かすか |
 
+- パラメータ一覧は `list_parameters` → `get_parameters` で読む。rclpy は値のない（型だけ宣言した）パラメータが 1 つでも含まれると `get_parameters` に空の結果を返すため、そのときは 1 つずつ読み直し、値のないものの型は `describe_parameters` から取る。
 - `/device_manager/add_device`・`remove_device` は `kind: controller`（名前は `safety_controller` のみ、1 台まで）も受け付ける。`list_devices` の応答に `controllers[]` を加える。
 - モーターとして自動で見つけるのは、v0.1 と同じくノード `/motors/<name>` が `/motors/<name>/cmd_vel` を購読しているときだけ。トピックを変えたモーターは `extra_motor_topics` に書くと再び繋がる。
 
@@ -103,6 +106,6 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | :--- | :--- |
 | プリセットの追加（温度・照度・スイッチ・サーボ・LED・ブザー・変換ノード） | 種類ごとにノードと GUI カードが必要。今回はトピック送信ツールで Bool や Float32 を直接送れば同じ実験ができるため、次の段階でまとめて追加する |
 | 簡易コードエディタで自作 Python ノードを起動 | 任意のコードをコンテナ内で実行する仕組み（プロセス管理・停止・エラー表示）の設計が別途必要 |
-| サービス呼び出し・アクション・tf2・Launch タイムラインのタブ | 対応するノード（アクションサーバーや座標系）がまだない。ワークベンチはタブ構成にしてあるので後から足せる |
+| アクション・tf2・Launch タイムラインのタブ | 対応するノード（アクションサーバーや座標系）がまだない。ワークベンチはタブ構成にしてあるので後から足せる |
 | QoS の選択 | rosbridge 経由の送信では QoS を細かく指定できないため |
 | GUI 上でエッジを引いて結線する（Create Edge） | 結線はトピック名で決まるため、今回はトピック名の変更（リマップ）で体験する |

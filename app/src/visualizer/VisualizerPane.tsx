@@ -156,6 +156,8 @@ export function VisualizerPane({ client, graph, connected = graph !== null }: Vi
         client={client}
         connected={connected}
         topics={graph?.topics ?? []}
+        services={graph?.services ?? []}
+        parameterNodes={graph?.parameterNodes ?? []}
         selectedTopic={selected}
         stats={selected ? monitor.getStats(selected.name, now) : null}
       />

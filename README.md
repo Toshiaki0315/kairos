@@ -25,6 +25,8 @@ ROS 2 は Colima 上の Docker コンテナで動き、アプリは rosbridge �
 - **ワークベンチ（グラフの下）**
   - インスペクタ: エッジかトピックをクリックすると、最新のメッセージの中身と受信レート（Hz）を表示します。「このトピックに送信」でトピック送信ツールに切り替わります。
   - トピック送信: 任意のトピックにメッセージを送ります。`Float32`・`Bool`・`Twist` は入力欄で、それ以外の型は JSON で書きます。単発送信と連続送信（1〜20 Hz）ができ、送信ログが残ります。
+  - サービス呼び出し: グラフにあるサービスを選び、リクエストを JSON で書いて呼び出します。レスポンスと呼び出しログを表示します（例: `/device_manager/add_device` でセンサーを追加）。
+  - パラメータ: ノードを選ぶと、全パラメータの名前・型・値を一覧にします。bool・double・string・string[] はその場で変えられ、ノードが拒否したときは理由を表示します。
 
 ## 仕組み
 
@@ -127,7 +129,9 @@ make dev
    - `/sensors/front/distance` に `Float32` で 10 を送り続けると、偽のセンサー値で安全制御を試せます。
 7. 安全制御の「停止（Kill）」を押すと、モーターに指令が届かなくなり「信号なし」になります。「起動」で戻ります。
 8. センサーの「結線変更」で出力トピックを `/my_custom_distance` に変えると、安全制御に値が届かなくなります。安全制御の「結線変更」で追加の入力トピックに同じ名前を書くと、再び繋がります。
-9. 「停止」を押すと ROS 2 コンテナを止めます。追加したデバイスは残らず、次の起動では最初の構成に戻ります。他の作業に影響しないよう、Colima 自体は止めません。
+9. ワークベンチの「サービス呼び出し」で `/device_manager/add_device` を選ぶと、例のリクエスト（センサー `rear` の追加）が入ります。「呼び出す」を押すとセンサーが増え、レスポンスに結果が表示されます。
+10. 「パラメータ」で `/safety_controller` を選び、`threshold` を 60 にして「設定」を押すと、50 cm のセンサーでもモーターが止まります。`sensor_timeout` に 0 を入れると、ノードが拒否した理由が表示されます。
+11. 「停止」を押すと ROS 2 コンテナを止めます。追加したデバイスは残らず、次の起動では最初の構成に戻ります。他の作業に影響しないよう、Colima 自体は止めません。
 
 ### ROS 2 バックエンドだけを使う
 
@@ -171,6 +175,29 @@ docker compose -f docker/docker-compose.yml run --rm --build ros2 pytest /ros2_w
 
 GitHub Actions でも、`main` への push と pull request のたびに両方のテストが実行されます。
 
+### E2E テスト
+
+実際のアプリを起動し、動いている ROS 2 スタックを相手に、画面を操作して確かめるテストです（Playwright）。ROS 2 スタックを起動してから、リポジトリのルートで実行します。
+
+```bash
+docker compose -f docker/docker-compose.yml up -d --build
+```
+
+```bash
+make e2e
+```
+
+アプリをビルドしてから、次の 6 つの場面を順に確かめます。
+
+- デバイスの追加・削除に、カードとグラフがついてくる
+- トピック送信で `/emergency_stop` を送ると、モーターが止まり、解除で動き出す
+- `cmd_vel` に連続送信すると「⚠ Publisher ×2」が出て、止めると消える
+- 安全制御を停止するとモーターが「信号なし」になり、起動すると動き出す
+- しきい値を 60 cm にすると、50 cm のセンサーでモーターが止まる
+- センサーの結線を変えると止まり、安全制御の追加の入力トピックにつなぐと動き出す
+
+各テストの前に、ROS 2 側のデバイスを起動時の構成（センサー `front`、モーター `main`、安全制御）に戻し、画面を読み込み直します。テストのあとも同じ構成に戻ります。CI では実行しません。
+
 ## ビルド
 
 Apple Developer ID は不要です。アドホック署名で `KaiRos.app` を作ります。リポジトリのルートで実行します。
@@ -194,6 +221,7 @@ make dmg
 | `make dev` | 開発モードで起動する（`npm run dev`） |
 | `make app` | アドホック署名の `KaiRos.app` を作る（`npm run build:mac`） |
 | `make dmg` | `make app` のあと、DMG を作る（`npm run dist:dmg`） |
+| `make e2e` | アプリをビルドして E2E テストを実行する（`npm run test:e2e`） |
 
 `make` だけを実行すると、この一覧を表示します。
 
@@ -230,19 +258,20 @@ xattr -cr KaiRos.app
 ```text
 kairos/
 ├── app/                      # Electron アプリ
+│   ├── e2e/                  # E2E テスト（Playwright）
 │   ├── electron/             # Main プロセス（ContainerManager、IPC、preload）
 │   └── src/
 │       ├── container/        # ヘッダー（コンテナの状態と起動・停止）
 │       ├── emulator/         # Emulator ペイン
 │       ├── ros/              # roslibjs を包んだ通信層（RosClient）
 │       ├── visualizer/       # Visualizer ペイン（グラフ、パケット、インスペクタ）
-│       └── workbench/        # ワークベンチ（インスペクタとトピック送信のタブ）
+│       └── workbench/        # ワークベンチ（インスペクタ・トピック送信・サービス呼び出し・パラメータのタブ）
 ├── docker/                   # ROS 2 コンテナの Dockerfile と compose ファイル
 ├── ros2_ws/src/
 │   ├── kairos_nodes/         # ROS 2 ノード（Python）とテスト
 │   └── kairos_interfaces/    # デバイス管理・グラフ取得のサービス定義
 ├── docs/                     # 仕様書と README の画像
-└── Makefile                  # make dev / make app / make dmg
+└── Makefile                  # make dev / make app / make dmg / make e2e
 ```
 
 ## トラブルシューティング

@@ -33,8 +33,27 @@ export class KaiRos {
     return this.page.getByRole('region', { name: `LED ${name}`, exact: true });
   }
 
+  thermometer(name: string): Locator {
+    return this.page.getByRole('region', { name: `温度センサー ${name}`, exact: true });
+  }
+
+  converter(name: string): Locator {
+    return this.page.getByRole('region', { name: `変換ノード ${name}`, exact: true });
+  }
+
+  /** Changes one topic of a device with its remap editor. */
+  async remap(device: Locator, changeButton: string, topicLabel: string, topic: string): Promise<void> {
+    await device.getByRole('button', { name: changeButton, exact: true }).click();
+    await device.getByLabel(topicLabel, { exact: true }).fill(topic);
+    await device.getByRole('button', { name: '適用', exact: true }).click();
+    await expect(device.getByLabel(topicLabel, { exact: true })).toHaveCount(0);
+  }
+
   /** Adds a device through the form at the top of the emulator. */
-  async addDevice(kind: 'sensor' | 'motor' | 'switch' | 'led', name: string): Promise<void> {
+  async addDevice(
+    kind: 'sensor' | 'motor' | 'switch' | 'led' | 'thermometer' | 'converter',
+    name: string,
+  ): Promise<void> {
     await this.label('種類').selectOption(kind);
     await this.label('名前').fill(name);
     await this.button('追加').click();

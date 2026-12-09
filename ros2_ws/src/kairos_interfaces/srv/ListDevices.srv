@@ -5,3 +5,5 @@ string[] motors
 string[] controllers
 string[] switches
 string[] leds
+string[] thermometers
+string[] converters

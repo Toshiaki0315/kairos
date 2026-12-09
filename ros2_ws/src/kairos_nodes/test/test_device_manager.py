@@ -119,6 +119,21 @@ def test_switches_and_leds_are_added_listed_hosted_and_removed(harness):
     assert list(response.switches) == [] and list(response.leds) == []
 
 
+def test_thermometers_and_converters_are_added_listed_hosted_and_removed(harness):
+    assert harness.add_device('thermometer', 'room').success
+    assert harness.add_device('converter', 'hot').success
+
+    response = harness.call(harness.list, ListDevices.Request())
+    assert list(response.thermometers) == ['room']
+    assert list(response.converters) == ['hot']
+    assert {'/thermometers/room', '/converters/hot'} <= set(harness.hosted_names())
+
+    assert harness.remove_device('thermometer', 'room').success
+    assert harness.remove_device('converter', 'hot').success
+    response = harness.call(harness.list, ListDevices.Request())
+    assert list(response.thermometers) == [] and list(response.converters) == []
+
+
 def test_removed_device_stops(harness):
     response = harness.remove_device('sensor', 'front')
 

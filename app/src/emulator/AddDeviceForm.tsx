@@ -31,6 +31,8 @@ export function AddDeviceForm({ connected, onAdd }: AddDeviceFormProps) {
         <option value="motor">モーター</option>
         <option value="switch">スイッチ</option>
         <option value="led">LED</option>
+        <option value="thermometer">温度センサー</option>
+        <option value="converter">変換ノード</option>
       </select>
       <input
         type="text"

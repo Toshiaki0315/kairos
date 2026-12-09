@@ -97,15 +97,19 @@ describe('fetchRosGraph', () => {
       '/sensors/front': { publishing: ['/sensors/front/distance'], subscribing: [] },
       '/switches/door': { publishing: ['/switches/door/pressed'], subscribing: [] },
       '/leds/desk': { publishing: [], subscribing: ['/leds/desk/on'] },
+      '/thermometers/room': { publishing: ['/thermometers/room/temperature'], subscribing: [] },
+      '/converters/hot': { publishing: ['/converters/hot/output'], subscribing: ['/converters/hot/input'] },
     });
 
     const graph = await fetchRosGraph(client);
 
     expect(graph.nodes.map((n) => [n.name, n.kind])).toEqual([
+      ['/converters/hot', 'device'],
       ['/leds/desk', 'device'],
       ['/my_listener', 'external'],
       ['/sensors/front', 'device'],
       ['/switches/door', 'device'],
+      ['/thermometers/room', 'device'],
     ]);
   });
 

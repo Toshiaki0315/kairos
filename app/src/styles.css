@@ -111,6 +111,8 @@ button.mode-mission { color: var(--orange); background: var(--orange-soft); bord
 .led-lamp.on { background: var(--orange); border-color: var(--orange); box-shadow: 0 0 14px 4px var(--orange-soft); }
 .led-state { font-size: 18px; font-weight: bold; margin: 0; color: var(--muted); }
 .led-state.on { color: var(--orange); }
+.threshold-row { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
+.threshold-row input { width: 90px; }
 
 /* Visualizer */
 .visualizer-pane { display: flex; flex-direction: column; overflow: hidden; }

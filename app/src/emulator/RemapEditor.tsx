@@ -9,10 +9,12 @@ export interface RemapEditorProps {
   connected: boolean;
   /** Resolves true when the device accepted the new topic. */
   onApply: (topic: string) => Promise<boolean>;
+  /** Accessible name of the change button, for a device with more than one topic. Default: "<device> の結線を変更". */
+  changeLabel?: string;
 }
 
 /** Shows the topic a device uses and lets the user rewire it (remap at runtime). */
-export function RemapEditor({ device, role, topic, connected, onApply }: RemapEditorProps) {
+export function RemapEditor({ device, role, topic, connected, onApply, changeLabel }: RemapEditorProps) {
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(topic);
 
@@ -29,7 +31,7 @@ export function RemapEditor({ device, role, topic, connected, onApply }: RemapEd
           type="button"
           className="link"
           disabled={!connected}
-          aria-label={`${device} の結線を変更`}
+          aria-label={changeLabel ?? `${device} の結線を変更`}
           onClick={() => {
             setDraft(topic);
             setEditing(true);

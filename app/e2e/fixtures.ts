@@ -48,7 +48,13 @@ export class KaiRos {
   }
 
   async openInjector(): Promise<void> {
-    await this.page.getByRole('tab', { name: 'トピック送信' }).click();
+    await this.openTab('トピック送信');
+  }
+
+  /** Opens a workbench tab and returns its panel. */
+  async openTab(name: string): Promise<Locator> {
+    await this.page.getByRole('tab', { name, exact: true }).click();
+    return this.page.getByRole('tabpanel', { name, exact: true });
   }
 
   /** Waits for the launch configuration: rosbridge connected and the motor cruising. */

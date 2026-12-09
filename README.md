@@ -3,6 +3,10 @@
 macOS 上で ROS 2 の Pub/Sub 通信と仮想ハードウェア（IoT センサー・モーター）の連携を、目で見ながら学べるデスクトップアプリです。
 ROS 2 は Colima 上の Docker コンテナで動き、アプリは rosbridge 経由でつながります。
 
+![KaiRos の画面: 左の Emulator にセンサー2台とモーター2台、右の Visualizer にノードとトピックのグラフとインスペクタ](docs/images/kairos.png)
+
+センサー `rear` を 15 cm に近づけたところです。安全制御が両方のモーターを止め、インスペクタには選んだトピック `/sensors/rear/distance` の中身と受信レートが出ています。
+
 ## できること
 
 - **ヘッダー**: ボタン1つで Colima と ROS 2 コンテナを起動・停止できます。コンテナと rosbridge の接続状態を表示します。
@@ -188,7 +192,7 @@ kairos/
 ├── ros2_ws/src/
 │   ├── kairos_nodes/         # ROS 2 ノード（Python）とテスト
 │   └── kairos_interfaces/    # デバイス管理・グラフ取得のサービス定義
-└── docs/                     # 仕様書
+└── docs/                     # 仕様書と README の画像
 ```
 
 ## トラブルシューティング

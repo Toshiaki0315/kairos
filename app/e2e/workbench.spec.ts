@@ -1,0 +1,95 @@
+import type { Locator } from '@playwright/test';
+import { expect, test, type KaiRos } from './fixtures';
+
+// The service call and parameter tabs of the workbench, against the real ROS 2 stack.
+
+async function callService(panel: Locator, service: string): Promise<void> {
+  await panel.getByRole('combobox', { name: 'サービス' }).selectOption(service);
+  await panel.getByRole('button', { name: '呼び出す' }).click();
+}
+
+async function openParameters(kairos: KaiRos, node: string): Promise<Locator> {
+  const panel = await kairos.openTab('パラメータ');
+  await panel.getByRole('combobox', { name: 'ノード' }).selectOption(node);
+  await expect(panel.getByRole('table')).toBeVisible();
+  return panel;
+}
+
+async function setParameter(panel: Locator, name: string, value: string): Promise<void> {
+  await panel.getByRole('textbox', { name, exact: true }).fill(value);
+  await panel.getByRole('button', { name: `${name} を設定`, exact: true }).click();
+}
+
+test('calling the device manager services lists, adds and removes a device', async ({ kairos }) => {
+  const panel = await kairos.openTab('サービス呼び出し');
+  const response = panel.getByLabel('レスポンス');
+
+  await callService(panel, '/device_manager/list_devices');
+  await expect(response).toContainText('"safety_controller"');
+  await expect(response).toContainText('"front"');
+
+  // add_device starts from the example request: a sensor named rear.
+  await callService(panel, '/device_manager/add_device');
+  await expect(response).toContainText('"success": true');
+  await expect(kairos.sensor('rear')).toBeVisible();
+  await expect(kairos.graph).toContainText('/sensors/rear/distance');
+
+  await callService(panel, '/device_manager/remove_device');
+  await expect(kairos.sensor('rear')).toHaveCount(0);
+  await expect(panel.getByRole('list', { name: '呼び出しログ' }).getByRole('listitem')).toHaveCount(3);
+});
+
+test('a failed service call shows the reason', async ({ kairos }) => {
+  const panel = await kairos.openTab('サービス呼び出し');
+  await panel.getByRole('combobox', { name: 'サービス' }).selectOption('/device_manager/add_device');
+  await panel.getByRole('textbox', { name: 'リクエスト (JSON)' }).fill('{ "kind": "sensor", "name": "front" }');
+  await panel.getByRole('button', { name: '呼び出す' }).click();
+
+  await expect(panel.getByLabel('レスポンス')).toContainText('"success": false');
+  await expect(panel.getByLabel('レスポンス')).toContainText('already exists');
+});
+
+test('changing the threshold in the parameter tab stops the motor, and a bad value is rejected', async ({ kairos }) => {
+  const panel = await openParameters(kairos, '/safety_controller');
+  await expect(panel.getByRole('textbox', { name: 'threshold', exact: true })).toHaveValue('20');
+
+  await setParameter(panel, 'threshold', '60');
+  await expect(panel.getByRole('status')).toHaveText('threshold を 60 に設定しました');
+  await expect(kairos.motorMotion('main')).toHaveText('停止');
+
+  await setParameter(panel, 'sensor_timeout', '0');
+  await expect(panel.getByRole('alert')).toContainText('sensor_timeout must be positive');
+
+  await setParameter(panel, 'threshold', '20');
+  await expect(kairos.motorMotion('main')).toHaveText('前進');
+});
+
+test('turning the controller off in the parameter tab lets the motor run past an obstacle', async ({ kairos }) => {
+  await kairos.setRange('距離センサー front', 10);
+  await expect(kairos.motorMotion('main')).toHaveText('停止');
+
+  const panel = await openParameters(kairos, '/safety_controller');
+  const enabled = panel.getByRole('checkbox', { name: 'enabled', exact: true });
+  await enabled.uncheck();
+  await expect(kairos.motorMotion('main')).toHaveText('前進');
+
+  await enabled.check();
+  await expect(kairos.motorMotion('main')).toHaveText('停止');
+});
+
+test('rewiring through string and string[] parameters cuts and restores the connection', async ({ kairos }) => {
+  const sensor = await openParameters(kairos, '/sensors/front');
+  await setParameter(sensor, 'topic', '/my_custom_distance');
+  await expect(kairos.motorMotion('main')).toHaveText('停止');
+  await expect(kairos.graph).toContainText('/my_custom_distance');
+
+  // extra_sensor_topics has no value until it is set. The tab still offers it as string[] and
+  // still shows the values of the other parameters (rclpy answers a batch read with nothing).
+  const controller = await openParameters(kairos, '/safety_controller');
+  const extra = controller.getByRole('row', { name: /^extra_sensor_topics\b/ });
+  await expect(extra).toContainText('string[]');
+  await expect(controller.getByRole('textbox', { name: 'threshold', exact: true })).toHaveValue('20');
+  await expect(controller.getByRole('checkbox', { name: 'enabled', exact: true })).toBeChecked();
+  await setParameter(controller, 'extra_sensor_topics', '/my_custom_distance');
+  await expect(kairos.motorMotion('main')).toHaveText('前進');
+});

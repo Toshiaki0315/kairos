@@ -22,4 +22,8 @@ ENTRYPOINT ["/kairos_entrypoint.sh"]
 
 EXPOSE 9090
 
+# ros2 launch は PID 1 として動くと SIGTERM を無視し、docker stop の猶予（10 秒）後に
+# SIGKILL されてしまう。SIGINT なら全ノードを正常終了させて 1 秒以内に止まる。
+STOPSIGNAL SIGINT
+
 CMD ["ros2", "launch", "kairos_nodes", "kairos.launch.py"]

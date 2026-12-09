@@ -49,6 +49,8 @@ describe('fetchRosGraph', () => {
         { name: '/motors/main/cmd_vel', type: 'geometry_msgs/msg/Twist', publishers: 1 },
         { name: '/sensors/front/distance', type: 'std_msgs/msg/Float32', publishers: 1 },
       ],
+      services: [],
+      parameterNodes: [],
     });
   });
 
@@ -101,5 +103,56 @@ describe('fetchRosGraph', () => {
       ['/my_listener', 'external'],
       ['/sensors/front', 'device'],
     ]);
+  });
+
+  it('lists the services a learner can call, without parameter, type and infrastructure services', async () => {
+    const client = new FakeRosClient();
+    const srv = (name: string, type: string) => ({ name, type });
+    client.services.set('/graph_inspector/get_graph', () => ({
+      nodes: [],
+      topics: [],
+      services: [
+        srv('/device_manager/add_device', 'kairos_interfaces/srv/AddDevice'),
+        srv('/device_manager/describe_parameters', 'rcl_interfaces/srv/DescribeParameters'),
+        srv('/device_manager/get_type_description', 'type_description_interfaces/srv/GetTypeDescription'),
+        srv('/graph_inspector/get_graph', 'kairos_interfaces/srv/GetGraph'),
+        srv('/my_node/reset', 'std_srvs/srv/Trigger'),
+        srv('/rosapi/topics', 'rosapi_msgs/srv/Topics'),
+        srv('/rosbridge_websocket/set_parameters', 'rcl_interfaces/srv/SetParameters'),
+        srv('/sensors/front/set_parameters', 'rcl_interfaces/srv/SetParameters'),
+        srv('/_ros2cli_daemon_0/list_parameters', 'rcl_interfaces/srv/ListParameters'),
+      ],
+    }));
+
+    const graph = await fetchRosGraph(client);
+
+    expect(graph.services).toEqual([
+      srv('/device_manager/add_device', 'kairos_interfaces/srv/AddDevice'),
+      srv('/graph_inspector/get_graph', 'kairos_interfaces/srv/GetGraph'),
+      srv('/my_node/reset', 'std_srvs/srv/Trigger'),
+    ]);
+  });
+
+  it('lists the nodes whose parameters can be read, from their list_parameters services', async () => {
+    const client = new FakeRosClient();
+    const list = (node: string) => ({ name: `${node}/list_parameters`, type: 'rcl_interfaces/srv/ListParameters' });
+    client.services.set('/graph_inspector/get_graph', () => ({
+      nodes: [],
+      topics: [],
+      services: [
+        list('/sensors/front'),
+        list('/device_manager'),
+        list('/safety_controller'),
+        list('/rosapi'),
+        list('/rosapi_params'),
+        list('/rosbridge_websocket'),
+        list('/_ros2cli_daemon_0'),
+        { name: '/sensors/front/get_parameters', type: 'rcl_interfaces/srv/GetParameters' },
+      ],
+    }));
+
+    const graph = await fetchRosGraph(client);
+
+    expect(graph.parameterNodes).toEqual(['/device_manager', '/safety_controller', '/sensors/front']);
   });
 });

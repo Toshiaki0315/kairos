@@ -5,6 +5,8 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+  # The release workflow runs these tests before it builds the disk image.
+  workflow_call:
 
 jobs:
   test-app:

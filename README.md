@@ -197,6 +197,26 @@ make dmg
 
 `make` だけを実行すると、この一覧を表示します。
 
+### リリース
+
+`v` で始まるタグ（例: `v0.3.0`）を push すると、GitHub Actions がテストを実行し、Apple シリコンの macOS ランナーで DMG を作って、そのタグの GitHub Release に添付します。
+
+1. `app/package.json` の `version` を上げてコミットし、`main` に push します。
+2. 同じバージョンのタグを付けて push します。
+
+```bash
+git tag v0.3.0
+```
+
+```bash
+git push origin v0.3.0
+```
+
+- タグと `version` が違うと、DMG を作る前に止まります。
+- `-rc.1` のように `-` の付いたバージョンは、プレリリースとして公開します。
+- 公開前に、DMG の中の `KaiRos.app` がアドホック署名で正しく署名されていることと、ROS 2 の設定ファイルが入っていることを確かめます（`app/scripts/verify-dmg.sh`）。
+- 必要なのはリポジトリ標準の `GITHUB_TOKEN` だけで、Apple Developer ID や追加のシークレットは使いません。
+
 ### 別の Mac で開くとき
 
 アドホック署名のアプリをコピーしたり、DMG からインストールしたりして開くと、Gatekeeper にブロックされることがあります。その場合は次を実行してください（DMG からインストールしたときは `/Applications/KaiRos.app` を指定します）。

@@ -20,19 +20,20 @@ ROS 2 は Colima 上の Docker コンテナで動き、アプリは rosbridge �
 ```mermaid
 flowchart LR
   subgraph App["KaiRos.app (Electron)"]
-    Main["Main プロセス<br/>ContainerManager"]
     UI["Renderer (React)<br/>Emulator / Visualizer"]
+    Main["Main プロセス<br/>ContainerManager"]
   end
   subgraph VM["Colima VM"]
-    subgraph C["ROS 2 Jazzy コンテナ"]
+    Docker["Docker Engine"]
+    subgraph C["ROS 2 Jazzy コンテナ（Docker Engine 上で動作）"]
       RB["rosbridge<br/>:9090"]
       S["/virtual_distance_sensor"]
       SC["/safety_controller"]
       M["/virtual_motor"]
     end
   end
-  Main -- "colima / docker compose" --> VM
   UI -- "WebSocket (roslibjs)" --> RB
+  Main -- "colima start<br/>docker compose up / down" --> Docker
   S -- "/sensor/distance" --> SC
   SC -- "/cmd_vel" --> M
 ```

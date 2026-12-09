@@ -1,6 +1,6 @@
 #!/bin/bash
 # Mounts a KaiRos disk image read-only and checks that the app inside carries a valid ad-hoc
-# signature and the ROS 2 resources the app needs on first start.
+# signature, the KaiRos icon, and the ROS 2 resources the app needs on first start.
 # Usage: scripts/verify-dmg.sh <path to .dmg>
 set -euo pipefail
 
@@ -26,4 +26,9 @@ for resource in docker/docker-compose.yml docker/Dockerfile ros2_ws/src .dockeri
   [ -e "$app/Contents/Resources/$resource" ] || { echo "Resource $resource is missing from KaiRos.app" >&2; exit 1; }
 done
 
-echo "OK: $(basename "$dmg") contains an ad-hoc signed KaiRos.app with its ROS 2 resources"
+# electron-builder falls back to Electron's own icon (electron.icns) when build/icon.png is missing.
+icon="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$app/Contents/Info.plist" 2>/dev/null || true)"
+[ -n "$icon" ] && [ "$icon" != "electron.icns" ] || { echo "KaiRos.app uses the default Electron icon (${icon:-none})" >&2; exit 1; }
+[ -f "$app/Contents/Resources/$icon" ] || { echo "The icon $icon is missing from KaiRos.app" >&2; exit 1; }
+
+echo "OK: $(basename "$dmg") contains an ad-hoc signed KaiRos.app with its KaiRos icon and ROS 2 resources"

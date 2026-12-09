@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { deviceNode, motorTopic } from '../ros/devices';
 import { MessageTypes, type TwistMessage } from '../ros/graph';
 import type { RosClient } from '../ros/types';
@@ -21,18 +21,19 @@ export interface MotorCardProps {
 export function MotorCard({ client, name, connected, onError, onRemove }: MotorCardProps) {
   const node = deviceNode('motor', name);
   const [topic, remap] = useDeviceTopic(client, node, motorTopic(name), connected, onError);
-  const [received, setReceived] = useState(0);
-  const lastReceivedAt = useRef<number | null>(null);
+  // The last command, tagged with its topic so that a remapped motor waits for its new topic.
+  const [command, setCommand] = useState<{ topic: string; linearX: number; at: number } | null>(null);
   const [now, setNow] = useState(() => Date.now());
 
-  useEffect(() => {
-    lastReceivedAt.current = null;
-    return client.subscribe<TwistMessage>(topic, MessageTypes.twist, (message) => {
-      lastReceivedAt.current = Date.now();
-      setNow(lastReceivedAt.current);
-      setReceived(message.linear.x);
-    });
-  }, [client, topic]);
+  useEffect(
+    () =>
+      client.subscribe<TwistMessage>(topic, MessageTypes.twist, (message) => {
+        const at = Date.now();
+        setNow(at);
+        setCommand({ topic, linearX: message.linear.x, at });
+      }),
+    [client, topic],
+  );
 
   // Like a motor driver's watchdog: without fresh commands the motor is treated as stopped.
   useEffect(() => {
@@ -40,8 +41,9 @@ export function MotorCard({ client, name, connected, onError, onRemove }: MotorC
     return () => clearInterval(timer);
   }, []);
 
-  const signalLost = isSignalLost(lastReceivedAt.current, now);
-  const linearX = signalLost ? 0 : received;
+  const current = command?.topic === topic ? command : null;
+  const signalLost = isSignalLost(current?.at ?? null, now);
+  const linearX = signalLost || !current ? 0 : current.linearX;
   const motion = signalLost ? '信号なし' : describeMotion(linearX);
 
   return (

@@ -10,12 +10,12 @@ test('adding a sensor completes the first mission, and the record survives a rel
 
   await expect(kairos.mission).toContainText('達成！');
   await expect(kairos.mission).toContainText('DDS の自動発見');
-  await expect(kairos.missions).toContainText('達成 1 / 5');
+  await expect(kairos.missions).toContainText('達成 1 / 7');
 
   await kairos.page.reload();
   await kairos.waitUntilReady();
   await kairos.button('Sandbox / 自由実験モード').click();
-  await expect(kairos.missions).toContainText('達成 1 / 5');
+  await expect(kairos.missions).toContainText('達成 1 / 7');
 });
 
 test('an emergency stop on a clear road completes the emergency stop mission', async ({ kairos }) => {
@@ -49,6 +49,40 @@ test('driving the motor by hand after killing the controller completes that miss
 
   await expect(kairos.mission).toContainText('達成！');
   await kairos.button('停止').click();
+});
+
+test('wiring an LED to a pressed switch completes the switch mission', async ({ kairos }) => {
+  await kairos.openMissions();
+  await kairos.selectMission('スイッチで LED を点ける');
+  await kairos.addDevice('switch', 'door');
+  await kairos.addDevice('led', 'desk');
+
+  await kairos.button('スイッチ door を押す').click();
+  await expect(kairos.switch('door').getByTestId('switch-state')).toHaveText('受信値: true');
+  await expect(kairos.mission).toContainText('挑戦中');
+
+  await kairos.remap(kairos.led('desk'), 'LED desk の結線を変更', 'LED desk の入力トピック', '/switches/door/pressed');
+  await expect(kairos.led('desk').getByTestId('led-state')).toHaveText('点灯');
+  await expect(kairos.mission).toContainText('達成！');
+  await expect(kairos.mission).toContainText('Pub/Sub');
+});
+
+test('a thermometer, a converter and an LED wired in a row complete the heat lamp mission', async ({ kairos }) => {
+  await kairos.openMissions();
+  await kairos.selectMission('暑くなったらランプを点ける');
+  await kairos.addDevice('thermometer', 'room');
+  await kairos.addDevice('converter', 'hot');
+  await kairos.addDevice('led', 'desk');
+  const converter = kairos.converter('hot');
+
+  await kairos.remap(converter, '変換ノード hot の入力トピックを変更', '変換ノード hot の入力トピック', '/thermometers/room/temperature');
+  await kairos.remap(converter, '変換ノード hot の出力トピックを変更', '変換ノード hot の出力トピック', '/leds/desk/on');
+  await expect(converter.getByTestId('converter-output')).toHaveText('出力: false');
+  await expect(kairos.mission).toContainText('挑戦中');
+
+  await kairos.setRange('温度センサー room の温度', 32);
+  await expect(kairos.led('desk').getByTestId('led-state')).toHaveText('点灯');
+  await expect(kairos.mission).toContainText('達成！');
 });
 
 test('entering mission mode refits the graph to its smaller area', async ({ kairos }) => {

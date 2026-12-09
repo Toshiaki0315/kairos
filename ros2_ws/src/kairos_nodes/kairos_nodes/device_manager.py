@@ -1,4 +1,4 @@
-"""/device_manager: starts and stops sensors, motors and the safety controller at runtime."""
+"""/device_manager: starts and stops devices and the safety controller at runtime."""
 from collections.abc import Callable
 
 from rcl_interfaces.msg import ParameterDescriptor
@@ -9,19 +9,23 @@ from rclpy.node import Node
 from kairos_interfaces.srv import AddDevice, ListDevices, RemoveDevice
 from kairos_nodes.devices import check_add, check_remove, CONTROLLER_NAME
 from kairos_nodes.distance_sensor import DistanceSensorNode
+from kairos_nodes.led import VirtualLedNode
 from kairos_nodes.safety_controller import SafetyControllerNode
+from kairos_nodes.switch import VirtualSwitchNode
 from kairos_nodes.virtual_motor import VirtualMotorNode
 
 DEVICE_FACTORIES = {
     'sensor': DistanceSensorNode,
     'motor': VirtualMotorNode,
+    'switch': VirtualSwitchNode,
+    'led': VirtualLedNode,
     # The controller has a fixed name, checked by check_add.
     'controller': lambda _name: SafetyControllerNode(),
 }
 
 
 class DeviceManagerNode(Node):
-    """Hosts sensor, motor and controller nodes in its own process; adds and removes them.
+    """Hosts the device and controller nodes in its own process; adds and removes them.
 
     Hosting /safety_controller here lets learners kill it from the GUI and watch
     what the motors do without it.
@@ -114,6 +118,8 @@ class DeviceManagerNode(Node):
     def _on_list(self, _request, response):
         response.sensors = sorted(self._devices['sensor'])
         response.motors = sorted(self._devices['motor'])
+        response.switches = sorted(self._devices['switch'])
+        response.leds = sorted(self._devices['led'])
         response.controllers = sorted(self._devices['controller'])
         return response
 

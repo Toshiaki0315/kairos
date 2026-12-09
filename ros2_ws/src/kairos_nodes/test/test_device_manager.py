@@ -104,6 +104,21 @@ def test_added_motor_is_listed_and_hosted(harness):
     assert '/motors/center' in harness.hosted_names()
 
 
+def test_switches_and_leds_are_added_listed_hosted_and_removed(harness):
+    assert harness.add_device('switch', 'door').success
+    assert harness.add_device('led', 'desk').success
+
+    response = harness.call(harness.list, ListDevices.Request())
+    assert list(response.switches) == ['door']
+    assert list(response.leds) == ['desk']
+    assert {'/switches/door', '/leds/desk'} <= set(harness.hosted_names())
+
+    assert harness.remove_device('switch', 'door').success
+    assert harness.remove_device('led', 'desk').success
+    response = harness.call(harness.list, ListDevices.Request())
+    assert list(response.switches) == [] and list(response.leds) == []
+
+
 def test_removed_device_stops(harness):
     response = harness.remove_device('sensor', 'front')
 

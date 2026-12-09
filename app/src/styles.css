@@ -104,6 +104,13 @@ button.mode-mission { color: var(--orange); background: var(--orange-soft); bord
 .wheel-spoke { stroke: var(--muted); stroke-width: 3; }
 .wheel-marker { fill: var(--accent); }
 .wheel-hub { fill: var(--text); }
+.switch-button { min-width: 180px; padding: 8px 14px; border-radius: 999px; }
+.switch-button.pressed { background: var(--accent); border-color: var(--accent); color: #fff; }
+.led { display: flex; align-items: center; gap: 12px; }
+.led-lamp { width: 28px; height: 28px; border-radius: 50%; background: var(--surface-2); border: 2px solid var(--border); }
+.led-lamp.on { background: var(--orange); border-color: var(--orange); box-shadow: 0 0 14px 4px var(--orange-soft); }
+.led-state { font-size: 18px; font-weight: bold; margin: 0; color: var(--muted); }
+.led-state.on { color: var(--orange); }
 
 /* Visualizer */
 .visualizer-pane { display: flex; flex-direction: column; overflow: hidden; }

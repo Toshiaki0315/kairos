@@ -25,6 +25,23 @@ export class KaiRos {
     return this.page.getByRole('region', { name: `センサー ${name}`, exact: true });
   }
 
+  switch(name: string): Locator {
+    return this.page.getByRole('region', { name: `スイッチ ${name}`, exact: true });
+  }
+
+  led(name: string): Locator {
+    return this.page.getByRole('region', { name: `LED ${name}`, exact: true });
+  }
+
+  /** Adds a device through the form at the top of the emulator. */
+  async addDevice(kind: 'sensor' | 'motor' | 'switch' | 'led', name: string): Promise<void> {
+    await this.label('種類').selectOption(kind);
+    await this.label('名前').fill(name);
+    await this.button('追加').click();
+    // The form clears the name once the device manager has added it; typing before that would be lost.
+    await expect(this.label('名前')).toHaveValue('');
+  }
+
   get controller(): Locator {
     return this.page.getByRole('region', { name: '安全制御', exact: true });
   }

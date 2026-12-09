@@ -3,14 +3,16 @@ import { SAFETY_CONTROLLER_DEVICE, addDevice, removeDevice, type DeviceKind, typ
 import type { RosClient, RosConnectionState } from '../ros/types';
 import { AddDeviceForm } from './AddDeviceForm';
 import { errorMessage } from './errors';
+import { LedCard } from './LedCard';
 import { MotorCard } from './MotorCard';
 import { SafetyControllerCard } from './SafetyControllerCard';
 import { SensorCard } from './SensorCard';
+import { SwitchCard } from './SwitchCard';
 
 export interface EmulatorPaneProps {
   client: RosClient;
   connectionState: RosConnectionState;
-  /** Sensors and motors currently in the ROS graph, or null until it has been read. */
+  /** Devices currently in the ROS graph, or null until it has been read. */
   devices: DeviceNames | null;
   /** Whether /safety_controller is in the ROS graph. */
   controllerRunning: boolean;
@@ -85,6 +87,28 @@ export function EmulatorPane({
           connected={connected}
           onError={onDeviceError}
           onRemove={() => onRemove('motor', name)}
+        />
+      ))}
+
+      {devices?.switches.map((name) => (
+        <SwitchCard
+          key={name}
+          client={client}
+          name={name}
+          connected={connected}
+          onError={onDeviceError}
+          onRemove={() => onRemove('switch', name)}
+        />
+      ))}
+
+      {devices?.leds.map((name) => (
+        <LedCard
+          key={name}
+          client={client}
+          name={name}
+          connected={connected}
+          onError={onDeviceError}
+          onRemove={() => onRemove('led', name)}
         />
       ))}
 

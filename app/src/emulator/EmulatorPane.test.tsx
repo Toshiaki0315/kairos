@@ -7,8 +7,10 @@ import { EmulatorPane } from './EmulatorPane';
 
 const TWIST = (x: number) => ({ linear: { x, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } });
 
+type Devices = Pick<DeviceNames, 'sensors' | 'motors'> & Partial<DeviceNames>;
+
 function setup(
-  options: { connected?: boolean; devices?: DeviceNames | null; client?: FakeRosClient; controller?: boolean } = {},
+  options: { connected?: boolean; devices?: Devices | null; client?: FakeRosClient; controller?: boolean } = {},
 ) {
   const client = options.client ?? new FakeRosClient();
   const connected = options.connected ?? true;
@@ -17,17 +19,17 @@ function setup(
   client.services.set('/device_manager/remove_device', () => ({ success: true, message: 'removed' }));
   const onDevicesChanged = vi.fn();
   const devices = options.devices === undefined ? { sensors: ['front'], motors: ['main'] } : options.devices;
-  const pane = (next: DeviceNames | null, controller: boolean) => (
+  const pane = (next: Devices | null, controller: boolean) => (
     <EmulatorPane
       client={client}
       connectionState={client.state}
-      devices={next}
+      devices={next && { switches: [], leds: [], ...next }}
       controllerRunning={controller}
       onDevicesChanged={onDevicesChanged}
     />
   );
   const utils = render(pane(devices, options.controller ?? true));
-  const update = (next: DeviceNames | null, controller = options.controller ?? true) =>
+  const update = (next: Devices | null, controller = options.controller ?? true) =>
     utils.rerender(pane(next, controller));
   return { client, onDevicesChanged, update, ...utils };
 }
@@ -35,6 +37,8 @@ function setup(
 const slider = (name: string) => screen.getByRole('slider', { name: `距離センサー ${name}` });
 const toggle = () => screen.getByRole('checkbox', { name: '安全制御' });
 const motorCard = (name: string) => screen.getByRole('region', { name: `モーター ${name}` });
+const switchCard = (name: string) => screen.getByRole('region', { name: `スイッチ ${name}` });
+const ledCard = (name: string) => screen.getByRole('region', { name: `LED ${name}` });
 
 describe('EmulatorPane', () => {
   it('disables the controls while ROS is not connected', () => {
@@ -113,6 +117,92 @@ describe('EmulatorPane', () => {
 
     expect(within(motorCard('left')).getByTestId('motor-actual-speed')).toHaveTextContent('実際の速度: 0.30');
     expect(within(motorCard('right')).getByTestId('motor-actual-speed')).toHaveTextContent('実際の速度: —');
+  });
+
+  it('presses and releases a switch through its pressed parameter', async () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], switches: ['door'] } });
+    const button = within(switchCard('door')).getByRole('button', { name: 'スイッチ door を押す' });
+    expect(button).toHaveAttribute('aria-pressed', 'false');
+
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toHaveAttribute('aria-pressed', 'true'));
+    expect(client.setParameter).toHaveBeenLastCalledWith('/switches/door', 'pressed', true);
+
+    fireEvent.click(button);
+    await waitFor(() => expect(button).toHaveAttribute('aria-pressed', 'false'));
+    expect(client.setParameter).toHaveBeenLastCalledWith('/switches/door', 'pressed', false);
+  });
+
+  it('shows what a switch publishes on its own topic', () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], switches: ['door'] } });
+    const state = within(switchCard('door')).getByTestId('switch-state');
+    expect(state).toHaveTextContent('受信値: —');
+
+    act(() => client.emit('/switches/door/pressed', { data: true }));
+
+    expect(state).toHaveTextContent('受信値: true');
+  });
+
+  it('starts from the pressed parameter the switch already has', async () => {
+    const client = new FakeRosClient();
+    client.params.set('/switches/door:pressed', true);
+    setup({ client, devices: { sensors: [], motors: [], switches: ['door'] } });
+
+    const button = within(switchCard('door')).getByRole('button', { name: 'スイッチ door を押す' });
+    await waitFor(() => expect(button).toHaveAttribute('aria-pressed', 'true'));
+  });
+
+  it('lights an LED while its input topic says true', () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], leds: ['desk'] } });
+    const lamp = within(ledCard('desk')).getByTestId('led-state');
+    expect(lamp).toHaveTextContent('消灯');
+
+    act(() => client.emit('/leds/desk/on', { data: true }));
+    expect(lamp).toHaveTextContent('点灯');
+
+    act(() => client.emit('/leds/desk/on', { data: false }));
+    expect(lamp).toHaveTextContent('消灯');
+  });
+
+  it('remaps an LED onto a switch output', async () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], leds: ['desk'] } });
+    const card = within(ledCard('desk'));
+    fireEvent.click(card.getByRole('button', { name: 'LED desk の結線を変更' }));
+
+    fireEvent.change(card.getByRole('textbox', { name: 'LED desk の入力トピック' }), {
+      target: { value: '/switches/door/pressed' },
+    });
+    fireEvent.click(card.getByRole('button', { name: '適用' }));
+
+    await waitFor(() => expect(client.subscriberCount('/switches/door/pressed')).toBe(1));
+    expect(client.setParameter).toHaveBeenCalledWith('/leds/desk', 'topic', '/switches/door/pressed');
+    act(() => client.emit('/switches/door/pressed', { data: true }));
+    expect(card.getByTestId('led-state')).toHaveTextContent('点灯');
+  });
+
+  it.each([
+    ['switch', 'スイッチ'],
+    ['led', 'LED'],
+  ])('adds a %s and removes it through the device manager', async (kind, label) => {
+    const { client, onDevicesChanged, update } = setup({ devices: { sensors: [], motors: [] } });
+
+    fireEvent.change(screen.getByRole('combobox', { name: '種類' }), { target: { value: kind } });
+    fireEvent.change(screen.getByRole('textbox', { name: '名前' }), { target: { value: 'x1' } });
+    fireEvent.click(screen.getByRole('button', { name: '追加' }));
+    await waitFor(() => expect(onDevicesChanged).toHaveBeenCalledTimes(1));
+    expect(client.callService).toHaveBeenCalledWith('/device_manager/add_device', 'kairos_interfaces/srv/AddDevice', {
+      kind,
+      name: 'x1',
+    });
+
+    update({ sensors: [], motors: [], [kind === 'switch' ? 'switches' : 'leds']: ['x1'] });
+    fireEvent.click(screen.getByRole('button', { name: `${label} x1 を削除` }));
+    await waitFor(() => expect(onDevicesChanged).toHaveBeenCalledTimes(2));
+    expect(client.callService).toHaveBeenCalledWith(
+      '/device_manager/remove_device',
+      'kairos_interfaces/srv/RemoveDevice',
+      { kind, name: 'x1' },
+    );
   });
 
   it('adds a device through the device manager', async () => {

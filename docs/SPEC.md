@@ -8,7 +8,9 @@
 | `/sensors/<name>` | Publisher | `/sensors/<name>/distance` | `std_msgs/msg/Float32` | `{"data": 25.0}` |
 | `/safety_controller` | Sub / Pub | Sub: 全 `/sensors/*/distance`<br>Pub: 全 `/motors/*/cmd_vel` | `Float32` -> `Twist` | 最も近いセンサーの距離 <= 20.0 で `linear.x = 0.0`、それ以外は `0.5`。センサーが 0 台のとき、`/emergency_stop` が `true` のときは停止（4 章） |
 | `/motors/<name>` | Sub / Pub | Sub: `/motors/<name>/cmd_vel`<br>Pub: `/motors/<name>/speed` | `Twist` -> `Float32` | `{"linear": {"x": 0.5, "y": 0, "z": 0}}` を受け、実際の速度 `{"data": 0.5}` を 10 Hz で送る |
-| `/device_manager` | Service | — | `kairos_interfaces/srv/*` | センサー・モーターの起動と停止（1.2 参照） |
+| `/switches/<name>` | Publisher | `/switches/<name>/pressed` | `std_msgs/msg/Bool` | パラメータ `pressed` を 10 Hz で送る（`{"data": true}`）。GUI のボタンで押す・離す |
+| `/leds/<name>` | Subscriber | `/leds/<name>/on` | `std_msgs/msg/Bool` | `true` を受けている間だけ点灯する。点灯・消灯が変わるとログに出す |
+| `/device_manager` | Service | — | `kairos_interfaces/srv/*` | センサー・モーター・スイッチ・LED の起動と停止（1.2 参照） |
 | `/graph_inspector` | Service | — | `kairos_interfaces/srv/GetGraph` | GUI が描くグラフを 1 回の呼び出しで返す（1.3 参照） |
 
 - 安全制御はファンイン（複数センサー → 1 ノード）とファンアウト（1 ノード → モーターごとの別トピック）を担う。
@@ -31,9 +33,9 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 
 | Service | Type | Request | Response |
 | :--- | :--- | :--- | :--- |
-| `/device_manager/add_device` | `kairos_interfaces/srv/AddDevice` | `kind` (`sensor` / `motor`), `name` | `success`, `message` |
+| `/device_manager/add_device` | `kairos_interfaces/srv/AddDevice` | `kind` (`sensor` / `motor` / `switch` / `led`), `name` | `success`, `message` |
 | `/device_manager/remove_device` | `kairos_interfaces/srv/RemoveDevice` | `kind`, `name` | `success`, `message` |
-| `/device_manager/list_devices` | `kairos_interfaces/srv/ListDevices` | — | `sensors[]`, `motors[]`, `controllers[]` |
+| `/device_manager/list_devices` | `kairos_interfaces/srv/ListDevices` | — | `sensors[]`, `motors[]`, `controllers[]`, `switches[]`, `leds[]` |
 
 - 名前は英小文字・数字・`_` の 1〜16 文字で、英小文字から始める。同じ種類で同じ名前は使えない。種類ごとに最大 8 台。
 - 失敗時は `success = false` と理由を `message` に返す。
@@ -92,6 +94,9 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | :--- | :--- | :--- | :--- | :--- |
 | `/sensors/<name>` | `topic` | string | `~/distance` | 出力トピック。`~` はノード名に展開される（`/sensors/<name>/distance`）。不正な名前は拒否する |
 | `/motors/<name>` | `topic` | string | `~/cmd_vel` | 入力トピック |
+| `/switches/<name>` | `pressed` | bool | `false` | 押されているか。GUI のボタンが切り替える |
+| `/switches/<name>` | `topic` | string | `~/pressed` | 出力トピック。`/emergency_stop` にすると非常停止ボタンになる |
+| `/leds/<name>` | `topic` | string | `~/on` | 入力トピック。スイッチの出力トピックにすると、スイッチで点灯する |
 | `/motors/<name>` | `cmd_timeout` | double | `0.5` | この秒数のあいだ指令が来なければ停止する（ウォッチドッグ）。`0` で無効。負の値は拒否する |
 | `/safety_controller` | `sensor_timeout` | double | `1.0` | この秒数より古いセンサー値は使わない |
 | `/safety_controller` | `extra_sensor_topics` | string[] | `[]` | 自動で見つけるもの以外に購読する距離トピック |
@@ -105,7 +110,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 ### 4.3 今回は実装しないもの（次の段階）
 | 機能 | 理由 |
 | :--- | :--- |
-| プリセットの追加（温度・照度・スイッチ・サーボ・LED・ブザー・変換ノード） | 種類ごとにノードと GUI カードが必要。今回はトピック送信ツールで Bool や Float32 を直接送れば同じ実験ができるため、次の段階でまとめて追加する |
+| 残りのプリセットの追加（温度・照度・サーボ・ブザー・変換ノード） | 種類ごとにノードと GUI カードが必要。スイッチと LED は追加済み（`Bool` でつながる最小の組）。残りはトピック送信ツールで Float32 を直接送れば同じ実験ができるため、次の段階で追加する |
 | 簡易コードエディタで自作 Python ノードを起動 | 任意のコードをコンテナ内で実行する仕組み（プロセス管理・停止・エラー表示）の設計が別途必要 |
 | アクション・tf2・Launch タイムラインのタブ | 対応するノード（アクションサーバーや座標系）がまだない。ワークベンチはタブ構成にしてあるので後から足せる |
 | QoS の選択 | rosbridge 経由の送信では QoS を細かく指定できないため |

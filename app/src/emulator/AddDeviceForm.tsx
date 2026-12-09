@@ -29,6 +29,8 @@ export function AddDeviceForm({ connected, onAdd }: AddDeviceFormProps) {
       <select aria-label="種類" value={kind} disabled={!connected} onChange={(e) => setKind(e.target.value as DeviceKind)}>
         <option value="sensor">センサー</option>
         <option value="motor">モーター</option>
+        <option value="switch">スイッチ</option>
+        <option value="led">LED</option>
       </select>
       <input
         type="text"

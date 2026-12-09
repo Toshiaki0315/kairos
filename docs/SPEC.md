@@ -75,7 +75,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | 機能 | 内容 | 学べること |
 | :--- | :--- | :--- |
 | トピック送信ツール | ワークベンチの「トピック送信」タブから、任意のトピックへメッセージを送る。型は `std_msgs/msg/Float32`・`std_msgs/msg/Bool`・`geometry_msgs/msg/Twist` を入力欄（スライダー・チェック）で、その他の型を JSON で入力する。単発送信と連続送信（1/5/10/20 Hz）、送信ログ（直近 20 件） | 制御ノードなしでモーターを動かす、偽のセンサー値を送り込む、同じトピックに Publisher が 2 つあると指令が混ざる |
-| 手動送信ノードの表示 | GUI からの送信は rosbridge（`/rosbridge_websocket`）が Publish する。Visualizer はこのノードを「GUI 手動送信」として、Publish しているトピックだけを線で結ぶ（購読はグラフ表示用なので描かない）。送信をやめて 2 秒たつと GUI が Publisher を手放し、rosbridge の仕様でさらに約 10 秒後に消える | ROS 2 では誰が送ったかではなくトピック名で繋がる |
+| 手動送信ノードの表示 | GUI からの送信は rosbridge（`/rosbridge_websocket`）が Publish する。Visualizer はこのノードを「GUI 手動送信」として、Publish しているトピックだけを線で結ぶ（購読はグラフ表示用なので描かない）。送信をやめて 2 秒たつと GUI が Publisher を手放し、rosbridge がその約 1 秒後に破棄する（launch で `unregister_timeout` を既定の 10.0 秒から 1.0 秒に短縮） | ROS 2 では誰が送ったかではなくトピック名で繋がる |
 | 複数 Publisher の警告 | Publisher が 2 つ以上あるトピックに「⚠ Publisher ×N」を表示する | 通信設計のルール（1 トピック 1 Publisher）の必要性 |
 | 外部ノードの表示 | KaiRos が管理していないノード（`ros2 run` で起動したものなど）に「外部」バッジを付けて表示する（グラフは v0.1 から実際の ROS グラフを描いている） | DDS の自動発見 |
 | 安全制御の停止・再起動（Kill） | `/safety_controller` も `/device_manager` 上で動かし、`kind: controller` で停止（削除）・起動（追加）できるようにする | 制御ノードが消えたときのフェイルセーフ |

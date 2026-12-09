@@ -26,6 +26,8 @@ function createFakeRoslib() {
   class FakeTopic {
     subscribe = vi.fn();
     unsubscribe = vi.fn();
+    publish = vi.fn();
+    unadvertise = vi.fn();
     constructor(public options: { ros: FakeRos; name: string; messageType: string }) {
       topics.push(this);
     }
@@ -198,5 +200,36 @@ describe('RoslibRosClient', () => {
     fake.services[0].fail('timeout');
 
     await expect(pending).rejects.toThrow('/rosapi/nodes failed: timeout');
+  });
+
+  it('creates a publisher that publishes on its topic and unadvertises when closed', () => {
+    const fake = createFakeRoslib();
+    const client = new RoslibRosClient(fake.lib);
+
+    const publisher = client.createPublisher('/motors/main/cmd_vel', 'geometry_msgs/msg/Twist');
+    const topic = fake.topics[0];
+    expect(topic.options).toMatchObject({ name: '/motors/main/cmd_vel', messageType: 'geometry_msgs/msg/Twist' });
+
+    publisher.publish({ linear: { x: 0.5 } });
+    publisher.publish({ linear: { x: 0 } });
+    expect(topic.publish.mock.calls).toEqual([[{ linear: { x: 0.5 } }], [{ linear: { x: 0 } }]]);
+
+    publisher.close();
+    publisher.close();
+    expect(topic.unadvertise).toHaveBeenCalledTimes(1);
+    publisher.publish({ linear: { x: 1 } });
+    expect(topic.publish).toHaveBeenCalledTimes(2);
+  });
+
+  it('sets string and string array parameters with their ROS types', async () => {
+    const fake = createFakeRoslib();
+    const client = new RoslibRosClient(fake.lib);
+
+    const pending = client.setParameter('/safety_controller', 'extra_sensor_topics', ['/a', '/b']);
+    expect(fake.services[0].lastRequest()).toEqual({
+      parameters: [{ name: 'extra_sensor_topics', value: { type: 9, string_array_value: ['/a', '/b'] } }],
+    });
+    fake.services[0].respond({ results: [{ successful: true, reason: '' }] });
+    await pending;
   });
 });

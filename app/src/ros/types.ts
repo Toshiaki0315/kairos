@@ -1,7 +1,13 @@
 export type RosConnectionState = 'disconnected' | 'connecting' | 'connected';
 
 /** ROS 2 parameter values the GUI works with. Numbers are sent as doubles. */
-export type ParameterValue = number | boolean;
+export type ParameterValue = number | boolean | string | string[];
+
+/** A topic the GUI publishes on. close() withdraws the publisher from the graph. */
+export interface RosPublisher {
+  publish(message: unknown): void;
+  close(): void;
+}
 
 /**
  * Communication layer used by the GUI. Wraps roslibjs so components can be
@@ -14,6 +20,8 @@ export interface RosClient {
   onConnectionChange(listener: (state: RosConnectionState) => void): () => void;
   /** Returns a function that cancels the subscription. */
   subscribe<T>(topic: string, messageType: string, callback: (message: T) => void): () => void;
+  /** Publishes through rosbridge, which appears in the graph as /rosbridge_websocket. */
+  createPublisher(topic: string, messageType: string): RosPublisher;
   setParameter(node: string, name: string, value: ParameterValue): Promise<void>;
   getParameter(node: string, name: string): Promise<ParameterValue | undefined>;
   /** Calls a ROS service by its full name, e.g. /device_manager/add_device. */

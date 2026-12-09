@@ -3,9 +3,11 @@ import type { TopicStats } from './TopicMonitor';
 export interface InspectorProps {
   topic: { name: string; type: string } | null;
   stats: TopicStats | null;
+  /** When given, offers to open the topic in the topic injector. */
+  onSendTo?: (topic: { name: string; type: string }) => void;
 }
 
-export function Inspector({ topic, stats }: InspectorProps) {
+export function Inspector({ topic, stats, onSendTo }: InspectorProps) {
   if (!topic) {
     return (
       <aside className="inspector">
@@ -16,8 +18,17 @@ export function Inspector({ topic, stats }: InspectorProps) {
 
   return (
     <aside className="inspector" aria-label="インスペクタ">
-      <h3>{topic.name}</h3>
-      <p className="message-type">{topic.type}</p>
+      <div className="inspector-header">
+        <div>
+          <h3>{topic.name}</h3>
+          <p className="message-type">{topic.type}</p>
+        </div>
+        {onSendTo && (
+          <button type="button" onClick={() => onSendTo(topic)}>
+            このトピックに送信
+          </button>
+        )}
+      </div>
       <dl className="stats">
         <dt>受信レート</dt>
         <dd data-testid="topic-rate">{(stats?.rateHz ?? 0).toFixed(1)} Hz</dd>

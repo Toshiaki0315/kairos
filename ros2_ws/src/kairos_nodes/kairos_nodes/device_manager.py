@@ -1,4 +1,4 @@
-"""/device_manager: starts and stops virtual sensors and motors at runtime."""
+"""/device_manager: starts and stops virtual sensors, motors and the safety controller at runtime."""
 from collections.abc import Callable
 
 import rclpy
@@ -7,15 +7,24 @@ from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 
 from kairos_interfaces.srv import AddDevice, ListDevices, RemoveDevice
-from kairos_nodes.devices import check_add, check_remove
+from kairos_nodes.devices import CONTROLLER_NAME, check_add, check_remove
 from kairos_nodes.distance_sensor import DistanceSensorNode
+from kairos_nodes.safety_controller import SafetyControllerNode
 from kairos_nodes.virtual_motor import VirtualMotorNode
 
-DEVICE_FACTORIES = {'sensor': DistanceSensorNode, 'motor': VirtualMotorNode}
+DEVICE_FACTORIES = {
+    'sensor': DistanceSensorNode,
+    'motor': VirtualMotorNode,
+    # The controller has a fixed name, checked by check_add.
+    'controller': lambda _name: SafetyControllerNode(),
+}
 
 
 class DeviceManagerNode(Node):
-    """Hosts sensor and motor nodes in its own process and adds/removes them on request.
+    """Hosts sensor, motor and controller nodes in its own process and adds/removes them on request.
+
+    Hosting /safety_controller here lets learners kill it from the GUI and watch
+    what the motors do without it.
 
     rclpy has no component container, so the manager plays that role: every device
     is a regular Node handed to the same executor through `add_node`, and taken off
@@ -29,6 +38,7 @@ class DeviceManagerNode(Node):
     Parameters (read once at startup):
       initial_sensors (string[]): sensors to start with.
       initial_motors (string[]): motors to start with.
+      start_safety_controller (bool): start /safety_controller as well.
     """
 
     def __init__(self, add_node: Callable[[Node], object], remove_node: Callable[[Node], object], **kwargs):
@@ -39,11 +49,17 @@ class DeviceManagerNode(Node):
 
         self.declare_parameter('initial_sensors', ['front'], ParameterDescriptor(description='Sensors at startup'))
         self.declare_parameter('initial_motors', ['main'], ParameterDescriptor(description='Motors at startup'))
-        for kind, parameter in (('sensor', 'initial_sensors'), ('motor', 'initial_motors')):
-            for name in self.get_parameter(parameter).value:
-                error = self.add_device(kind, name)
-                if error:
-                    self.get_logger().error(f'skipping initial {kind}: {error}')
+        self.declare_parameter(
+            'start_safety_controller', True, ParameterDescriptor(description='Start /safety_controller')
+        )
+        initial = [('sensor', name) for name in self.get_parameter('initial_sensors').value]
+        initial += [('motor', name) for name in self.get_parameter('initial_motors').value]
+        if self.get_parameter('start_safety_controller').value:
+            initial.append(('controller', CONTROLLER_NAME))
+        for kind, name in initial:
+            error = self.add_device(kind, name)
+            if error:
+                self.get_logger().error(f'skipping initial {kind}: {error}')
 
         self.create_service(AddDevice, '~/add_device', self._on_add)
         self.create_service(RemoveDevice, '~/remove_device', self._on_remove)
@@ -66,9 +82,10 @@ class DeviceManagerNode(Node):
         if error:
             return error
         node = self._devices[kind].pop(name)
+        full_name = node.get_fully_qualified_name()
         self._remove_node(node)
         node.destroy_node()
-        self.get_logger().info(f'{kind} removed: /{kind}s/{name}')
+        self.get_logger().info(f'{kind} removed: {full_name}')
         return None
 
     def _on_add(self, request, response):
@@ -86,6 +103,7 @@ class DeviceManagerNode(Node):
     def _on_list(self, _request, response):
         response.sensors = sorted(self._devices['sensor'])
         response.motors = sorted(self._devices['motor'])
+        response.controllers = sorted(self._devices['controller'])
         return response
 
     def destroy_node(self):

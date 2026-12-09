@@ -3,8 +3,10 @@ import re
 from collections.abc import Collection
 from typing import Optional
 
-KINDS = ('sensor', 'motor')
+KINDS = ('sensor', 'motor', 'controller')
 MAX_DEVICES_PER_KIND = 8
+CONTROLLER_NAME = 'safety_controller'
+_LIMITS = {'controller': 1}
 _NAME = re.compile(r'^[a-z][a-z0-9_]{0,15}$')
 
 
@@ -19,14 +21,17 @@ def check_add(kind: str, name: str, existing: Collection[str]) -> Optional[str]:
     error = _check_kind(kind)
     if error:
         return error
-    if not _NAME.match(name):
+    if kind == 'controller' and name != CONTROLLER_NAME:
+        return f'invalid name "{name}": the only controller is "{CONTROLLER_NAME}"'
+    if kind != 'controller' and not _NAME.match(name):
         return (
             f'invalid name "{name}": use 1-16 lowercase letters, digits or "_", starting with a letter'
         )
     if name in existing:
         return f'{kind} "{name}" already exists'
-    if len(existing) >= MAX_DEVICES_PER_KIND:
-        return f'cannot add more than {MAX_DEVICES_PER_KIND} {kind}s (limit reached)'
+    limit = _LIMITS.get(kind, MAX_DEVICES_PER_KIND)
+    if len(existing) >= limit:
+        return f'cannot add more than {limit} {kind}s (limit reached)'
     return None
 
 

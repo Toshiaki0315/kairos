@@ -1,0 +1,196 @@
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { SAFETY_CONTROLLER_NODE } from '../ros/graph';
+import type { ParameterValue, RosClient } from '../ros/types';
+import { errorMessage } from './errors';
+import { LatestValueSender } from './LatestValueSender';
+
+const DEFAULT_THRESHOLD = 20;
+
+export interface SafetyControllerCardProps {
+  client: RosClient;
+  connected: boolean;
+  /** Whether /safety_controller is in the ROS graph. */
+  running: boolean;
+  onKill: () => void;
+  onStart: () => void;
+  onError: (message: string) => void;
+}
+
+const parseTopicList = (text: string) =>
+  text
+    .split(/[,\s]+/)
+    .map((t) => t.trim())
+    .filter((t) => t !== '');
+
+/**
+ * Controls /safety_controller: on/off, stop threshold, extra wiring, and killing
+ * or restarting the node to see what the motors do without it.
+ */
+export function SafetyControllerCard({ client, connected, running, onKill, onStart, onError }: SafetyControllerCardProps) {
+  const [enabled, setEnabled] = useState(true);
+  const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
+  const [wiring, setWiring] = useState<{ sensors: string; motors: string } | null>(null);
+  const live = connected && running;
+
+  const thresholdSender = useMemo(
+    () =>
+      new LatestValueSender<number>(
+        (value) => client.setParameter(SAFETY_CONTROLLER_NODE, 'threshold', value),
+        (e) => onError(e.message),
+      ),
+    [client, onError],
+  );
+
+  // Reflect the controller's current parameters; a restarted controller starts from its defaults.
+  useEffect(() => {
+    if (!live) return;
+    let cancelled = false;
+    const load = async <T extends ParameterValue>(name: string, apply: (value: T) => void, isType: (v: unknown) => boolean) => {
+      const value = await client.getParameter(SAFETY_CONTROLLER_NODE, name);
+      if (!cancelled && isType(value)) apply(value as T);
+    };
+    Promise.all([
+      load<boolean>('enabled', setEnabled, (v) => typeof v === 'boolean'),
+      load<number>('threshold', setThreshold, (v) => typeof v === 'number'),
+    ]).catch((e: unknown) => {
+      if (!cancelled) onError(errorMessage(e));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [client, live, onError]);
+
+  const onEnabledChange = (next: boolean) => {
+    setEnabled(next);
+    client.setParameter(SAFETY_CONTROLLER_NODE, 'enabled', next).catch((e: unknown) => {
+      setEnabled(!next);
+      onError(errorMessage(e));
+    });
+  };
+
+  const openWiring = async () => {
+    const read = async (name: string) => {
+      const value = await client.getParameter(SAFETY_CONTROLLER_NODE, name).catch(() => undefined);
+      return Array.isArray(value) ? value.join(', ') : '';
+    };
+    setWiring({ sensors: '', motors: '' });
+    const [sensors, motors] = await Promise.all([read('extra_sensor_topics'), read('extra_motor_topics')]);
+    setWiring((prev) => (prev && prev.sensors === '' && prev.motors === '' ? { sensors, motors } : prev));
+  };
+
+  const applyWiring = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!wiring) return;
+    try {
+      await client.setParameter(SAFETY_CONTROLLER_NODE, 'extra_sensor_topics', parseTopicList(wiring.sensors));
+      await client.setParameter(SAFETY_CONTROLLER_NODE, 'extra_motor_topics', parseTopicList(wiring.motors));
+      setWiring(null);
+    } catch (error) {
+      onError(errorMessage(error));
+    }
+  };
+
+  return (
+    <section className={`device controller ${running ? '' : 'stopped'}`} aria-label="安全制御">
+      <div className="device-header">
+        <h3>
+          安全制御 <code>/{SAFETY_CONTROLLER_NODE}</code>
+        </h3>
+        {running ? (
+          <button type="button" className="remove" disabled={!connected} aria-label="安全制御を停止" onClick={onKill}>
+            停止（Kill）
+          </button>
+        ) : (
+          <button type="button" className="primary" disabled={!connected} aria-label="安全制御を起動" onClick={onStart}>
+            起動
+          </button>
+        )}
+      </div>
+
+      {!running ? (
+        <p className="controller-stopped">
+          停止中: モーターに指令が届きません。モーターは「信号なし」になり、安全側（停止）として扱われます。
+        </p>
+      ) : (
+        <>
+          <p className="logic">
+            <code>
+              if 最も近い距離 &lt;= {threshold} → linear.x = 0.0 else 0.5
+            </code>
+          </p>
+          <label className="slider-row">
+            <span className="slider-label">しきい値</span>
+            <input
+              type="range"
+              min={0}
+              max={100}
+              step={1}
+              value={threshold}
+              disabled={!live}
+              aria-label="しきい値"
+              onChange={(e) => {
+                const value = Number(e.target.value);
+                setThreshold(value);
+                thresholdSender.push(value);
+              }}
+            />
+            <span className="value">{threshold.toFixed(0)} cm</span>
+          </label>
+          <label className="toggle-row">
+            <input
+              type="checkbox"
+              checked={enabled}
+              disabled={!live}
+              aria-label="安全制御"
+              onChange={(e) => onEnabledChange(e.target.checked)}
+            />
+            {enabled ? `有効（最も近いセンサーが ${threshold} cm 以下で全モーター停止）` : '無効（障害物を無視）'}
+          </label>
+          {wiring === null ? (
+            <div className="remap remap-controller">
+              <span className="remap-role">入力</span> <code>/sensors/*/distance</code>
+              <button type="button" className="link" disabled={!live} aria-label="安全制御の結線を変更" onClick={openWiring}>
+                結線変更
+              </button>
+              <span className="remap-break" />
+              <span className="remap-role">出力</span> <code>/motors/*/cmd_vel</code>
+            </div>
+          ) : (
+            <form className="wiring" onSubmit={applyWiring}>
+              <label>
+                追加の入力トピック
+                <input
+                  type="text"
+                  aria-label="追加の入力トピック"
+                  placeholder="例: /my_custom_distance"
+                  value={wiring.sensors}
+                  spellCheck={false}
+                  onChange={(e) => setWiring({ ...wiring, sensors: e.target.value })}
+                />
+              </label>
+              <label>
+                追加の出力トピック
+                <input
+                  type="text"
+                  aria-label="追加の出力トピック"
+                  placeholder="例: /custom/cmd_vel"
+                  value={wiring.motors}
+                  spellCheck={false}
+                  onChange={(e) => setWiring({ ...wiring, motors: e.target.value })}
+                />
+              </label>
+              <div className="wiring-actions">
+                <button type="submit" disabled={!live}>
+                  結線を適用
+                </button>
+                <button type="button" onClick={() => setWiring(null)}>
+                  キャンセル
+                </button>
+              </div>
+            </form>
+          )}
+        </>
+      )}
+    </section>
+  );
+}

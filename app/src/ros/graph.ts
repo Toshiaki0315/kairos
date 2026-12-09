@@ -3,11 +3,16 @@ export const SAFETY_CONTROLLER_NODE = 'safety_controller';
 
 export const MessageTypes = {
   float32: 'std_msgs/msg/Float32',
+  bool: 'std_msgs/msg/Bool',
   twist: 'geometry_msgs/msg/Twist',
 } as const;
 
 export interface Float32Message {
   data: number;
+}
+
+export interface BoolMessage {
+  data: boolean;
 }
 
 export interface TwistMessage {

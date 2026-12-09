@@ -1,4 +1,5 @@
-# Names of the virtual devices currently running in /device_manager.
+# Names of the devices currently running in /device_manager.
 ---
 string[] sensors
 string[] motors
+string[] controllers

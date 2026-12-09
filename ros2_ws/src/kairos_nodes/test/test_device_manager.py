@@ -13,7 +13,7 @@ from kairos_nodes.device_manager import DeviceManagerNode
 class Harness:
     """Runs a DeviceManagerNode the way main() does: devices are hosted on the same executor."""
 
-    def __init__(self, ros, sensors=('front',), motors=('main',)):
+    def __init__(self, ros, sensors=('front',), motors=('main',), controller=False):
         self.executor = SingleThreadedExecutor()
         self.manager = ros.add(
             DeviceManagerNode(
@@ -22,6 +22,7 @@ class Harness:
                 parameter_overrides=[
                     Parameter('initial_sensors', value=list(sensors)),
                     Parameter('initial_motors', value=list(motors)),
+                    Parameter('start_safety_controller', value=controller),
                 ],
             )
         )
@@ -55,6 +56,12 @@ class Harness:
     def devices(self):
         response = self.call(self.list, ListDevices.Request())
         return list(response.sensors), list(response.motors)
+
+    def controllers(self):
+        return list(self.call(self.list, ListDevices.Request()).controllers)
+
+    def hosted(self, name):
+        return next(n for n in self.executor.get_nodes() if n.get_fully_qualified_name() == name)
 
     def hosted_names(self):
         return sorted(
@@ -121,3 +128,41 @@ def test_rejected_remove_reports_why(harness):
 
     assert not response.success
     assert 'no motor' in response.message
+
+
+def test_starts_the_safety_controller_by_default(ros):
+    manager = DeviceManagerNode(add_node=lambda n: None, remove_node=lambda n: None)
+    try:
+        assert manager.get_parameter('start_safety_controller').value is True
+    finally:
+        manager.destroy_node()
+
+
+@pytest.fixture
+def with_controller(ros):
+    h = Harness(ros, sensors=('front',), motors=('main',), controller=True)
+    yield h
+    h.shutdown()
+
+
+def test_hosted_safety_controller_drives_hosted_motors(with_controller):
+    assert with_controller.controllers() == ['safety_controller']
+    assert '/safety_controller' in with_controller.hosted_names()
+    motor = with_controller.hosted('/motors/main')
+    assert with_controller.spin_until(lambda: motor.linear_x == 0.5)
+
+
+def test_safety_controller_can_be_killed_and_restarted(with_controller):
+    motor = with_controller.hosted('/motors/main')
+    assert with_controller.spin_until(lambda: motor.linear_x == 0.5)
+
+    response = with_controller.remove_device('controller', 'safety_controller')
+
+    assert response.success, response.message
+    assert with_controller.controllers() == []
+    assert '/safety_controller' not in with_controller.hosted_names()
+    assert with_controller.devices() == (['front'], ['main'])
+
+    assert with_controller.add_device('controller', 'safety_controller').success
+    assert with_controller.controllers() == ['safety_controller']
+    assert not with_controller.add_device('controller', 'safety_controller').success

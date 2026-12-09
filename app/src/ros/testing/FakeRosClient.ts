@@ -1,5 +1,5 @@
 import { vi, type Mock } from 'vitest';
-import type { ParameterValue, RosClient, RosConnectionState } from '../types';
+import type { ParameterValue, RosClient, RosConnectionState, RosPublisher } from '../types';
 
 /** In-memory RosClient for unit tests. */
 export class FakeRosClient implements RosClient {
@@ -31,6 +31,25 @@ export class FakeRosClient implements RosClient {
       return handler(request);
     },
   ) as RosClient['callService'] & Mock;
+
+  /** Every message published through createPublisher, in order. */
+  readonly published: { topic: string; messageType: string; message: unknown }[] = [];
+  /** Topics with a publisher that has not been closed yet. */
+  readonly openPublishers = new Set<string>();
+
+  createPublisher = vi.fn((topic: string, messageType: string): RosPublisher => {
+    let open = true;
+    this.openPublishers.add(topic);
+    return {
+      publish: (message) => {
+        if (open) this.published.push({ topic, messageType, message });
+      },
+      close: () => {
+        open = false;
+        this.openPublishers.delete(topic);
+      },
+    };
+  });
 
   getConnectionState(): RosConnectionState {
     return this.state;

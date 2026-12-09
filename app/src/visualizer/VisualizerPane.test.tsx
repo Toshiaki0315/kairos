@@ -118,4 +118,20 @@ describe('VisualizerPane', () => {
     expect(client.subscriberCount(DISTANCE)).toBe(0);
     expect(client.subscriberCount(CMD_VEL)).toBe(0);
   });
+
+  it('labels the GUI injector and external nodes, and warns about a topic with two publishers', () => {
+    const graph = deviceGraph(['front'], ['main']);
+    graph.nodes.push(
+      { name: '/rosbridge_websocket', kind: 'gui', publishing: [CMD_VEL], subscribing: [] },
+      { name: '/my_listener', kind: 'external', publishing: [], subscribing: [DISTANCE] },
+    );
+    graph.topics.find((t) => t.name === CMD_VEL)!.publishers = 2;
+
+    setup(graph);
+
+    expect(screen.getByText('GUI 手動送信')).toBeInTheDocument();
+    expect(screen.getByText('外部')).toBeInTheDocument();
+    expect(screen.getByText('⚠ Publisher ×2')).toBeInTheDocument();
+    expect(screen.getAllByText(/Publisher ×/)).toHaveLength(1);
+  });
 });

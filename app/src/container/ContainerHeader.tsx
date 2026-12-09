@@ -4,8 +4,10 @@ import type { IpcResult } from '../../electron/ipc';
 import { describeContainerState } from './containerStatus';
 import type { RosConnectionState } from '../ros/types';
 import { describeRosConnection } from '../ros/rosStatus';
+import type { RosGraph } from '../ros/rosGraph';
+import { GraphSummary } from './GraphSummary';
 
-export function ContainerHeader({ rosState }: { rosState: RosConnectionState }) {
+export function ContainerHeader({ rosState, graph }: { rosState: RosConnectionState; graph: RosGraph | null }) {
   const [state, setState] = useState<ContainerState>('idle');
   const [error, setError] = useState<string | null>(null);
 
@@ -26,19 +28,22 @@ export function ContainerHeader({ rosState }: { rosState: RosConnectionState }) 
   return (
     <header className="header">
       <h1>KaiRos</h1>
+      <span className="mode">Sandbox / 自由実験モード</span>
       <span className={`status status-${state}`} aria-live="polite">
         {view.label}
       </span>
       <span className={`status ros-${rosState}`} aria-live="polite">
         {describeRosConnection(rosState)}
       </span>
-      <button disabled={!view.canStart} onClick={() => run(window.kairos.container.start)}>
-        起動
+      <button className="start" disabled={!view.canStart} onClick={() => run(window.kairos.container.start)}>
+        ▶ 起動
       </button>
       <button disabled={!view.canStop} onClick={() => run(window.kairos.container.stop)}>
-        停止
+        ■ 停止
       </button>
       {error && <span className="error-message">{error}</span>}
+      <span className="spacer" />
+      <GraphSummary graph={graph} />
     </header>
   );
 }

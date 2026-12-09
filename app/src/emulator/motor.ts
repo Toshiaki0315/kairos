@@ -12,3 +12,10 @@ export function describeMotion(linearX: number): string {
   if (linearX < 0) return '後退';
   return '停止';
 }
+
+/** A motor that hears nothing for this long shows "no signal" and is treated as stopped. */
+export const NO_SIGNAL_TIMEOUT_MS = 500;
+
+export function isSignalLost(lastReceivedAt: number | null, now: number, timeoutMs = NO_SIGNAL_TIMEOUT_MS): boolean {
+  return lastReceivedAt === null || now - lastReceivedAt > timeoutMs;
+}

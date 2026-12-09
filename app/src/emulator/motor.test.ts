@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { advanceAngle, describeMotion, DEGREES_PER_SECOND_PER_UNIT } from './motor';
+import { advanceAngle, describeMotion, DEGREES_PER_SECOND_PER_UNIT, isSignalLost } from './motor';
 
 describe('advanceAngle', () => {
   it('rotates proportionally to linear.x and elapsed time', () => {
@@ -23,5 +23,13 @@ describe('describeMotion', () => {
     expect(describeMotion(0)).toBe('停止');
     expect(describeMotion(0.5)).toBe('前進');
     expect(describeMotion(-0.2)).toBe('後退');
+  });
+});
+
+describe('isSignalLost', () => {
+  it('is lost before the first command and once commands stop for longer than the timeout', () => {
+    expect(isSignalLost(null, 1000)).toBe(true);
+    expect(isSignalLost(1000, 1500)).toBe(false);
+    expect(isSignalLost(1000, 1501)).toBe(true);
   });
 });

@@ -4,11 +4,11 @@ import '@xyflow/react/dist/style.css';
 import type { RosGraph } from '../ros/rosGraph';
 import type { RosClient } from '../ros/types';
 import { RosNodeCard, TopicNodeCard } from './GraphNodes';
-import { Inspector } from './Inspector';
 import { PACKET_TRAVEL_MS, PacketEdge } from './PacketEdge';
 import { buildGraph, edgeIdsForTopic, type FlowEdge, type FlowNode } from './graphModel';
 import { addPacket, prunePackets, type Packet } from './packets';
 import { TopicMonitor } from './TopicMonitor';
+import { Workbench } from '../workbench/Workbench';
 
 const nodeTypes: NodeTypes = { rosNode: RosNodeCard, topic: TopicNodeCard };
 const edgeTypes: EdgeTypes = { packet: PacketEdge };
@@ -20,9 +20,11 @@ export interface VisualizerPaneProps {
   client: RosClient;
   /** The current ROS graph, or null while ROS 2 is not reachable. */
   graph: RosGraph | null;
+  /** Whether rosbridge is connected; the topic injector only sends while it is. */
+  connected?: boolean;
 }
 
-export function VisualizerPane({ client, graph }: VisualizerPaneProps) {
+export function VisualizerPane({ client, graph, connected = graph !== null }: VisualizerPaneProps) {
   const model = useMemo(() => (graph ? buildGraph(graph) : EMPTY_MODEL), [graph]);
   const modelRef = useRef(model);
   modelRef.current = model;
@@ -132,7 +134,9 @@ export function VisualizerPane({ client, graph }: VisualizerPaneProps) {
             onNodesChange={onNodesChange}
             nodeTypes={nodeTypes}
             edgeTypes={edgeTypes}
+            colorMode="dark"
             fitView
+            fitViewOptions={{ maxZoom: 1 }}
             nodesDraggable={false}
             nodesConnectable={false}
             elementsSelectable={false}
@@ -142,13 +146,19 @@ export function VisualizerPane({ client, graph }: VisualizerPaneProps) {
             onEdgeClick={(_, edge) => setSelectedTopic(edge.data?.topic ?? null)}
             onPaneClick={() => setSelectedTopic(null)}
           >
-            <Background />
+            <Background color="#2d3748" gap={20} />
           </ReactFlow>
         ) : (
           <p className="graph-empty">ROS 2 に接続すると、ノードとトピックのグラフを表示します。</p>
         )}
       </div>
-      <Inspector topic={selected} stats={selected ? monitor.getStats(selected.name, now) : null} />
+      <Workbench
+        client={client}
+        connected={connected}
+        topics={graph?.topics ?? []}
+        selectedTopic={selected}
+        stats={selected ? monitor.getStats(selected.name, now) : null}
+      />
     </div>
   );
 }

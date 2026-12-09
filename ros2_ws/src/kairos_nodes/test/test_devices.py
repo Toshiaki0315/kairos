@@ -31,3 +31,17 @@ def test_rejects_more_than_the_limit():
 def test_remove_requires_an_existing_device():
     assert check_remove('sensor', 'front', existing=['front']) is None
     assert 'no sensor' in check_remove('sensor', 'rear', existing=['front'])
+
+
+def test_the_safety_controller_is_a_device_of_kind_controller():
+    assert check_add('controller', 'safety_controller', existing=[]) is None
+    assert check_remove('controller', 'safety_controller', existing=['safety_controller']) is None
+
+
+@pytest.mark.parametrize('name', ['front', 'controller', 'safety'])
+def test_a_controller_must_be_named_safety_controller(name):
+    assert 'safety_controller' in check_add('controller', name, existing=[])
+
+
+def test_only_one_safety_controller_can_run():
+    assert 'already' in check_add('controller', 'safety_controller', existing=['safety_controller'])

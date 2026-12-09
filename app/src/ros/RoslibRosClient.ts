@@ -1,6 +1,6 @@
 import * as ROSLIB from 'roslib';
 import { fromParameterValue, toParameterValue, type RosParameterValue } from './parameters';
-import type { ParameterValue, RosClient, RosConnectionState } from './types';
+import type { ParameterValue, RosClient, RosConnectionState, RosPublisher } from './types';
 
 interface RosLike {
   connect(url: string): Promise<void>;
@@ -11,6 +11,9 @@ interface RosLike {
 interface TopicLike {
   subscribe(callback: (message: unknown) => void): void;
   unsubscribe(callback?: (message: unknown) => void): void;
+  /** Advertises on first use. */
+  publish(message: unknown): void;
+  unadvertise(): void;
 }
 
 interface ServiceLike {
@@ -72,6 +75,21 @@ export class RoslibRosClient implements RosClient {
     const handler = (message: unknown) => callback(message as T);
     handle.subscribe(handler);
     return () => handle.unsubscribe(handler);
+  }
+
+  createPublisher(topic: string, messageType: string): RosPublisher {
+    const handle = new this.lib.Topic({ ros: this.ros, name: topic, messageType });
+    let open = true;
+    return {
+      publish: (message) => {
+        if (open) handle.publish(message);
+      },
+      close: () => {
+        if (!open) return;
+        open = false;
+        handle.unadvertise();
+      },
+    };
   }
 
   async setParameter(node: string, name: string, value: ParameterValue): Promise<void> {

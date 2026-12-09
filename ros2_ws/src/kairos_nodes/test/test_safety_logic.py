@@ -1,6 +1,6 @@
 import pytest
 
-from kairos_nodes.safety_logic import compute_linear_x, motor_name_from_topic, sensor_name_from_topic
+from kairos_nodes.safety_logic import compute_linear_x, fresh_readings, motor_name_from_topic, sensor_name_from_topic
 
 
 @pytest.mark.parametrize('distance', [0.0, 10.0, 20.0])
@@ -59,3 +59,14 @@ def test_sensor_name_from_topic(topic, name):
 )
 def test_motor_name_from_topic(topic, name):
     assert motor_name_from_topic(topic) == name
+
+
+def test_emergency_stop_overrides_everything():
+    assert compute_linear_x([80.0], emergency_stop=True) == 0.0
+    assert compute_linear_x([80.0], enabled=False, emergency_stop=True) == 0.0
+
+
+def test_fresh_readings_drops_values_older_than_the_timeout():
+    readings = {'/a': (10.0, 100.0), '/b': (80.0, 99.4), '/c': (50.0, 98.0)}
+    assert sorted(fresh_readings(readings, now=100.0, timeout=1.0)) == [10.0, 80.0]
+    assert fresh_readings(readings, now=200.0, timeout=1.0) == []

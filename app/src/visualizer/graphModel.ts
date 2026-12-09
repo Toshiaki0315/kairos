@@ -1,8 +1,8 @@
 import { MarkerType, type Edge, type Node } from '@xyflow/react';
-import type { RosGraph } from '../ros/rosGraph';
+import type { NodeKind, RosGraph } from '../ros/rosGraph';
 
-export type RosNodeData = { label: string };
-export type TopicNodeData = { label: string; messageType: string };
+export type RosNodeData = { label: string; kind: NodeKind };
+export type TopicNodeData = { label: string; messageType: string; publishers: number };
 export type FlowNode = Node<RosNodeData, 'rosNode'> | Node<TopicNodeData, 'topic'>;
 export type PacketEdgeData = { topic: string };
 export type FlowEdge = Edge<PacketEdgeData, 'packet'>;
@@ -26,7 +26,8 @@ function edge(source: string, target: string, topic: string): FlowEdge {
 
 /**
  * Column of every vertex: the length of the longest path reaching it, so data
- * flows left to right (sensor -> topic -> controller -> topic -> motor).
+ * flows left to right (sensor -> topic -> controller -> topic -> motor). Sources
+ * are then moved next to what they feed.
  */
 function columns(ids: string[], edges: FlowEdge[]): Map<string, number> {
   const column = new Map(ids.map((id) => [id, 0]));
@@ -41,6 +42,14 @@ function columns(ids: string[], edges: FlowEdge[]): Map<string, number> {
       }
     }
     if (!changed) break;
+  }
+  // A vertex nothing flows into (a sensor, the GUI sender, a topic nobody publishes)
+  // sits right before the first vertex it feeds, so its edges stay short.
+  const hasIncoming = new Set(edges.map((e) => e.target));
+  for (const id of ids) {
+    if (hasIncoming.has(id)) continue;
+    const targets = edges.filter((e) => e.source === id).map((e) => column.get(e.target)!);
+    if (targets.length > 0) column.set(id, Math.max(0, Math.min(...targets) - 1));
   }
   return column;
 }
@@ -57,13 +66,13 @@ export function buildGraph(graph: RosGraph): { nodes: FlowNode[]; edges: FlowEdg
       id: nodeId(n.name),
       type: 'rosNode',
       position: { x: 0, y: 0 },
-      data: { label: n.name },
+      data: { label: n.name, kind: n.kind },
     })),
     ...graph.topics.map((t): FlowNode => ({
       id: topicId(t.name),
       type: 'topic',
       position: { x: 0, y: 0 },
-      data: { label: t.name, messageType: t.type },
+      data: { label: t.name, messageType: t.type, publishers: t.publishers },
     })),
   ];
 

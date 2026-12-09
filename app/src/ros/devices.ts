@@ -1,7 +1,10 @@
 import type { RosClient } from './types';
 
-/** Virtual devices that /device_manager can start and stop at runtime. */
-export type DeviceKind = 'sensor' | 'motor';
+/** What /device_manager can start and stop at runtime. */
+export type DeviceKind = 'sensor' | 'motor' | 'controller';
+export type HardwareKind = Exclude<DeviceKind, 'controller'>;
+
+export const SAFETY_CONTROLLER_DEVICE = 'safety_controller';
 
 export interface DeviceNames {
   sensors: string[];
@@ -13,9 +16,9 @@ interface DeviceResponse {
   message: string;
 }
 
-const NAMESPACES: Record<DeviceKind, string> = { sensor: '/sensors', motor: '/motors' };
+const NAMESPACES: Record<HardwareKind, string> = { sensor: '/sensors', motor: '/motors' };
 
-export function deviceNode(kind: DeviceKind, name: string): string {
+export function deviceNode(kind: HardwareKind, name: string): string {
   return `${NAMESPACES[kind]}/${name}`;
 }
 
@@ -35,6 +38,18 @@ export function devicesFromGraph(nodeNames: string[]): DeviceNames {
       .filter((name): name is string => name !== undefined)
       .sort();
   return { sensors: pick('/sensors'), motors: pick('/motors') };
+}
+
+export function hasSafetyController(nodeNames: string[]): boolean {
+  return nodeNames.includes(`/${SAFETY_CONTROLLER_DEVICE}`);
+}
+
+/** Full name of a topic as ROS resolves it for `node`: '~' is the node, relative names its namespace. */
+export function resolveTopic(node: string, topic: string): string {
+  if (topic === '~') return node;
+  if (topic.startsWith('~/')) return `${node}${topic.slice(1)}`;
+  if (topic.startsWith('/')) return topic;
+  return `${node.slice(0, node.lastIndexOf('/'))}/${topic}`;
 }
 
 async function callDeviceManager(client: RosClient, service: string, type: string, kind: DeviceKind, name: string) {

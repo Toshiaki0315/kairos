@@ -36,18 +36,23 @@ describe('fetchRosGraph', () => {
     expect(client.callService).toHaveBeenCalledWith('/graph_inspector/get_graph', 'kairos_interfaces/srv/GetGraph', {});
     expect(graph).toEqual({
       nodes: [
-        { name: '/motors/main', publishing: [], subscribing: ['/motors/main/cmd_vel'] },
-        { name: '/safety_controller', publishing: ['/motors/main/cmd_vel'], subscribing: ['/sensors/front/distance'] },
-        { name: '/sensors/front', publishing: ['/sensors/front/distance'], subscribing: [] },
+        { name: '/motors/main', kind: 'device', publishing: [], subscribing: ['/motors/main/cmd_vel'] },
+        {
+          name: '/safety_controller',
+          kind: 'controller',
+          publishing: ['/motors/main/cmd_vel'],
+          subscribing: ['/sensors/front/distance'],
+        },
+        { name: '/sensors/front', kind: 'device', publishing: ['/sensors/front/distance'], subscribing: [] },
       ],
       topics: [
-        { name: '/motors/main/cmd_vel', type: 'geometry_msgs/msg/Twist' },
-        { name: '/sensors/front/distance', type: 'std_msgs/msg/Float32' },
+        { name: '/motors/main/cmd_vel', type: 'geometry_msgs/msg/Twist', publishers: 1 },
+        { name: '/sensors/front/distance', type: 'std_msgs/msg/Float32', publishers: 1 },
       ],
     });
   });
 
-  it('hides rosbridge, rosapi, the KaiRos helper nodes and hidden CLI nodes', async () => {
+  it('hides rosbridge while the GUI sends nothing, rosapi, the KaiRos helper nodes and hidden CLI nodes', async () => {
     const client = clientWithGraph({
       '/rosbridge_websocket': { publishing: ['/client_count'], subscribing: ['/sensors/front/distance'] },
       '/rosapi': { publishing: [], subscribing: [] },
@@ -61,5 +66,40 @@ describe('fetchRosGraph', () => {
 
     expect(graph.nodes.map((n) => n.name)).toEqual(['/sensors/front']);
     expect(graph.topics.map((t) => t.name)).toEqual(['/sensors/front/distance']);
+  });
+
+  it('shows rosbridge as the GUI injector, with only the topics it publishes', async () => {
+    const client = clientWithGraph({
+      '/rosbridge_websocket': {
+        publishing: ['/client_count', '/connected_clients', '/motors/main/cmd_vel', '/rosout'],
+        subscribing: ['/motors/main/cmd_vel', '/sensors/front/distance'],
+      },
+      '/safety_controller': { publishing: ['/motors/main/cmd_vel'], subscribing: [] },
+      '/motors/main': { publishing: [], subscribing: ['/motors/main/cmd_vel'] },
+    });
+
+    const graph = await fetchRosGraph(client);
+
+    expect(graph.nodes.find((n) => n.name === '/rosbridge_websocket')).toEqual({
+      name: '/rosbridge_websocket',
+      kind: 'gui',
+      publishing: ['/motors/main/cmd_vel'],
+      subscribing: [],
+    });
+    expect(graph.topics).toEqual([{ name: '/motors/main/cmd_vel', type: 'geometry_msgs/msg/Twist', publishers: 2 }]);
+  });
+
+  it('marks nodes KaiRos does not manage as external', async () => {
+    const client = clientWithGraph({
+      '/my_listener': { publishing: [], subscribing: ['/sensors/front/distance'] },
+      '/sensors/front': { publishing: ['/sensors/front/distance'], subscribing: [] },
+    });
+
+    const graph = await fetchRosGraph(client);
+
+    expect(graph.nodes.map((n) => [n.name, n.kind])).toEqual([
+      ['/my_listener', 'external'],
+      ['/sensors/front', 'device'],
+    ]);
   });
 });

@@ -1,34 +1,45 @@
 """/safety_controller: stops every motor when the nearest obstacle is too close."""
 import rclpy
 from geometry_msgs.msg import Twist
-from rcl_interfaces.msg import ParameterDescriptor
+from rcl_interfaces.msg import ParameterDescriptor, SetParametersResult
 from rclpy.node import Node
-from std_msgs.msg import Float32
+from rclpy.parameter import Parameter
+from rclpy.validate_full_topic_name import validate_full_topic_name
+from std_msgs.msg import Bool, Float32
 
 from kairos_nodes.safety_logic import (
     DEFAULT_CRUISE_SPEED,
+    DEFAULT_SENSOR_TIMEOUT,
     DEFAULT_THRESHOLD,
     compute_linear_x,
+    fresh_readings,
     motor_name_from_topic,
     sensor_name_from_topic,
 )
 
 DISCOVERY_PERIOD_S = 0.5
 PUBLISH_RATE_HZ = 10.0
+EMERGENCY_STOP_TOPIC = '/emergency_stop'
+_TOPIC_LISTS = ('extra_sensor_topics', 'extra_motor_topics')
 
 
 class SafetyControllerNode(Node):
-    """Fans in every /sensors/<name>/distance and fans out to every /motors/<name>/cmd_vel.
+    """Fans in every distance topic and fans out to every motor cmd_vel topic.
 
     Sensors and motors can come and go at runtime, so the controller looks them up
-    in the ROS graph every DISCOVERY_PERIOD_S: a sensor counts while its distance
-    topic has a publisher, a motor while the node /motors/<name> subscribes to its
-    cmd_vel topic.
+    in the ROS graph every DISCOVERY_PERIOD_S: a sensor counts while
+    /sensors/<name>/distance has a publisher, a motor while the node /motors/<name>
+    subscribes to /motors/<name>/cmd_vel. Topics listed in extra_sensor_topics and
+    extra_motor_topics are used as well, so remapped devices can be wired back in.
 
     Parameters (changeable at runtime from the GUI):
       enabled (bool): when false the safety stop is bypassed.
       threshold (float): stop at or below this distance in cm.
       cruise_speed (float): linear.x sent when the path is clear.
+      sensor_timeout (float): readings older than this (s) are ignored.
+      extra_sensor_topics, extra_motor_topics (string[]): additional wiring.
+
+    True on /emergency_stop stops every motor, whatever the parameters say.
     """
 
     def __init__(self, **kwargs):
@@ -38,40 +49,67 @@ class SafetyControllerNode(Node):
         self.declare_parameter(
             'cruise_speed', DEFAULT_CRUISE_SPEED, ParameterDescriptor(description='linear.x when clear')
         )
+        self.declare_parameter(
+            'sensor_timeout',
+            DEFAULT_SENSOR_TIMEOUT,
+            ParameterDescriptor(description='Ignore readings older than this many seconds'),
+        )
+        for name in _TOPIC_LISTS:
+            self.declare_parameter(
+                name, Parameter.Type.STRING_ARRAY, ParameterDescriptor(description='Additional topics to wire in')
+            )
+        self.add_on_set_parameters_callback(self._validate_parameters)
+
         self._sensor_subscriptions = {}
-        self._latest_distances = {}
+        self._readings = {}
         self._motor_publishers = {}
+        self._emergency_stop = False
+        self.create_subscription(Bool, EMERGENCY_STOP_TOPIC, self._on_emergency_stop, 10)
         self.create_timer(DISCOVERY_PERIOD_S, self._discover)
         self.create_timer(1.0 / PUBLISH_RATE_HZ, self._publish)
         self._discover()
 
+    def _topic_list(self, name):
+        return list(self.get_parameter_or(name, Parameter(name, value=[])).value or [])
+
+    def _validate_parameters(self, params):
+        for param in params:
+            if param.name in _TOPIC_LISTS:
+                for topic in param.value or []:
+                    try:
+                        validate_full_topic_name(topic)
+                    except Exception:
+                        return SetParametersResult(successful=False, reason=f'invalid topic name: {topic!r}')
+            if param.name == 'sensor_timeout' and param.value <= 0:
+                return SetParametersResult(successful=False, reason='sensor_timeout must be positive')
+        return SetParametersResult(successful=True)
+
     def _discover(self):
-        sensors = set()
-        motors = set()
+        sensor_topics = set(self._topic_list('extra_sensor_topics'))
+        motor_topics = set(self._topic_list('extra_motor_topics'))
         for topic, _types in self.get_topic_names_and_types():
-            sensor = sensor_name_from_topic(topic)
-            if sensor and self.count_publishers(topic) > 0:
-                sensors.add(sensor)
+            if sensor_name_from_topic(topic) and self.count_publishers(topic) > 0:
+                sensor_topics.add(topic)
             motor = motor_name_from_topic(topic)
             if motor and self._motor_node_subscribes(motor, topic):
-                motors.add(motor)
+                motor_topics.add(topic)
 
-        for name in sensors - self._sensor_subscriptions.keys():
-            self._sensor_subscriptions[name] = self.create_subscription(
-                Float32, f'/sensors/{name}/distance', lambda msg, n=name: self._on_distance(n, msg), 10
+        for topic in sensor_topics - self._sensor_subscriptions.keys():
+            self._sensor_subscriptions[topic] = self.create_subscription(
+                Float32, topic, lambda msg, t=topic: self._on_distance(t, msg), 10
             )
-            self.get_logger().info(f'sensor added: {name}')
-        for name in self._sensor_subscriptions.keys() - sensors:
-            self.destroy_subscription(self._sensor_subscriptions.pop(name))
-            self._latest_distances.pop(name, None)
-            self.get_logger().info(f'sensor removed: {name}')
+            self.get_logger().info(f'sensor topic added: {topic}')
+        for topic in self._sensor_subscriptions.keys() - sensor_topics:
+            self.destroy_subscription(self._sensor_subscriptions.pop(topic))
+            self._readings.pop(topic, None)
+            self.get_logger().info(f'sensor topic removed: {topic}')
 
-        for name in motors - self._motor_publishers.keys():
-            self._motor_publishers[name] = self.create_publisher(Twist, f'/motors/{name}/cmd_vel', 10)
-            self.get_logger().info(f'motor added: {name}')
-        for name in self._motor_publishers.keys() - motors:
-            self.destroy_publisher(self._motor_publishers.pop(name))
-            self.get_logger().info(f'motor removed: {name}')
+        for topic in motor_topics - self._motor_publishers.keys():
+            self._motor_publishers[topic] = self.create_publisher(Twist, topic, 10)
+            self.get_logger().info(f'motor topic added: {topic}')
+        for topic in self._motor_publishers.keys() - motor_topics:
+            self.destroy_publisher(self._motor_publishers.pop(topic))
+            self.get_logger().info(f'motor topic removed: {topic}')
 
     def _motor_node_subscribes(self, name: str, topic: str) -> bool:
         # Only the node /motors/<name> counts. Observers such as rosbridge (which
@@ -82,17 +120,26 @@ class SafetyControllerNode(Node):
             for info in self.get_subscriptions_info_by_topic(topic)
         )
 
-    def _on_distance(self, name: str, msg: Float32):
-        if name in self._sensor_subscriptions:
-            self._latest_distances[name] = msg.data
+    def _now(self) -> float:
+        return self.get_clock().now().nanoseconds / 1e9
+
+    def _on_distance(self, topic: str, msg: Float32):
+        if topic in self._sensor_subscriptions:
+            self._readings[topic] = (msg.data, self._now())
+
+    def _on_emergency_stop(self, msg: Bool):
+        if msg.data != self._emergency_stop:
+            self.get_logger().warn(f'emergency stop {"engaged" if msg.data else "released"}')
+        self._emergency_stop = msg.data
 
     def _publish(self):
         cmd = Twist()
         cmd.linear.x = compute_linear_x(
-            self._latest_distances.values(),
+            fresh_readings(self._readings, self._now(), self.get_parameter('sensor_timeout').value),
             enabled=self.get_parameter('enabled').value,
             threshold=self.get_parameter('threshold').value,
             cruise_speed=self.get_parameter('cruise_speed').value,
+            emergency_stop=self._emergency_stop,
         )
         for publisher in self._motor_publishers.values():
             publisher.publish(cmd)

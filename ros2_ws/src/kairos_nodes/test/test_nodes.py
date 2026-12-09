@@ -2,7 +2,7 @@ from geometry_msgs.msg import Twist
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from ros_helpers import spin_until
-from std_msgs.msg import Float32
+from std_msgs.msg import Bool, Float32
 
 from kairos_nodes.distance_sensor import DistanceSensorNode
 from kairos_nodes.safety_controller import SafetyControllerNode
@@ -170,6 +170,96 @@ def test_an_observer_of_a_cmd_vel_topic_is_not_taken_for_a_motor(ros):
     assert observer.values == []
 
 
+class Injector(Node):
+    """Publishes arbitrary test messages, like the GUI's topic injector."""
+
+    def __init__(self):
+        super().__init__('test_injector')
+        self._test_publishers = {}
+
+    def send(self, topic, msg):
+        if topic not in self._test_publishers:
+            self._test_publishers[topic] = self.create_publisher(type(msg), topic, 10)
+        self._test_publishers[topic].publish(msg)
+
+
+def test_emergency_stop_stops_every_motor_even_when_disabled(ros):
+    controller = ros.add(SafetyControllerNode())
+    assert controller.set_parameters([Parameter('enabled', value=False)])[0].successful
+    front = sensor(ros, 'front', 80.0)
+    motor = ros.add(MotorProbe('main'))
+    injector = ros.add(Injector())
+    nodes = [controller, front, motor, injector]
+    assert spin_until(nodes, lambda: motor.last() == 0.5)
+
+    def stopped():
+        injector.send('/emergency_stop', Bool(data=True))
+        return motor.last() == 0.0
+
+    assert spin_until(nodes, stopped)
+
+    def released():
+        injector.send('/emergency_stop', Bool(data=False))
+        return motor.last() == 0.5
+
+    assert spin_until(nodes, released)
+
+
+def test_stale_sensor_readings_are_ignored(ros):
+    controller = ros.add(
+        SafetyControllerNode(parameter_overrides=[Parameter('sensor_timeout', value=0.3)])
+    )
+    motor = ros.add(MotorProbe('main'))
+    injector = ros.add(Injector())
+    nodes = [controller, motor, injector]
+
+    def cruising():
+        injector.send('/sensors/fake/distance', Float32(data=80.0))
+        return motor.last() == 0.5
+
+    assert spin_until(nodes, cruising)
+    # The publisher still exists, but it stopped sending: the reading goes stale.
+    assert spin_until(nodes, lambda: motor.last() == 0.0)
+
+
+def test_extra_sensor_topics_are_used_too(ros):
+    controller = ros.add(SafetyControllerNode())
+    motor = ros.add(MotorProbe('main'))
+    injector = ros.add(Injector())
+    nodes = [controller, motor, injector]
+
+    def send_clear():
+        injector.send('/my_custom_distance', Float32(data=80.0))
+        return False
+
+    spin_until(nodes, send_clear, timeout=1.0)
+    assert set(motor.values) == {0.0}, 'a topic outside /sensors/* is not a sensor by default'
+
+    assert controller.set_parameters(
+        [Parameter('extra_sensor_topics', Parameter.Type.STRING_ARRAY, ['/my_custom_distance'])]
+    )[0].successful
+
+    def cruising():
+        injector.send('/my_custom_distance', Float32(data=80.0))
+        return motor.last() == 0.5
+
+    assert spin_until(nodes, cruising)
+
+
+def test_extra_motor_topics_receive_commands(ros):
+    controller = ros.add(
+        SafetyControllerNode(
+            parameter_overrides=[Parameter('extra_motor_topics', Parameter.Type.STRING_ARRAY, ['/custom/cmd'])]
+        )
+    )
+    front = sensor(ros, 'front', 80.0)
+    received = []
+    listener = ros.add(Node('test_listener'))
+    listener.create_subscription(Twist, '/custom/cmd', lambda m: received.append(m.linear.x), 10)
+
+    assert spin_until([controller, front, listener], lambda: received and received[-1] == 0.5)
+
+
 def test_disabled_safety_controller_ignores_obstacles(ros):
     controller = ros.add(SafetyControllerNode())
     assert controller.set_parameters([Parameter('enabled', value=False)])[0].successful
@@ -192,3 +282,55 @@ def test_motor_tracks_latest_cmd_vel(ros):
         return motor.linear_x == 0.5
 
     assert spin_until([motor, probe], motor_moving)
+
+
+def test_sensor_topic_can_be_remapped_at_runtime(ros):
+    sensor_node = ros.add(DistanceSensorNode('front', parameter_overrides=[Parameter('distance', value=30.0)]))
+    probe = ros.add(Probe(distance_topic='/my_custom_distance'))
+    assert sensor_node.get_parameter('topic').value == '~/distance'
+
+    assert sensor_node.set_parameters([Parameter('topic', value='/my_custom_distance')])[0].successful
+
+    assert spin_until([sensor_node, probe], lambda: probe.distances and probe.distances[-1] == 30.0)
+    assert sensor_node.count_publishers('/sensors/front/distance') == 0
+
+
+def test_sensor_rejects_an_invalid_topic_name(ros):
+    sensor_node = ros.add(DistanceSensorNode('front'))
+    for bad in ['', 'has space', '/trailing/']:
+        assert not sensor_node.set_parameters([Parameter('topic', value=bad)])[0].successful
+    assert sensor_node.get_parameter('topic').value == '~/distance'
+
+
+def test_motor_topic_can_be_remapped_at_runtime(ros):
+    motor = ros.add(VirtualMotorNode('main'))
+    probe = ros.add(Probe(cmd_vel_topic='/custom/cmd'))
+    assert motor.get_parameter('topic').value == '~/cmd_vel'
+
+    assert motor.set_parameters([Parameter('topic', value='/custom/cmd')])[0].successful
+
+    def moving():
+        msg = Twist()
+        msg.linear.x = 0.3
+        probe.cmd_vel_pub.publish(msg)
+        return motor.linear_x == 0.3
+
+    assert spin_until([motor, probe], moving)
+    assert motor.count_subscribers('/motors/main/cmd_vel') == 0
+    assert not motor.set_parameters([Parameter('topic', value='bad name')])[0].successful
+
+
+def test_remapped_sensor_is_dropped_until_the_controller_listens_to_it(ros):
+    controller = ros.add(SafetyControllerNode())
+    front = sensor(ros, 'front', 80.0)
+    motor = ros.add(MotorProbe('main'))
+    nodes = [controller, front, motor]
+    assert spin_until(nodes, lambda: motor.last() == 0.5)
+
+    assert front.set_parameters([Parameter('topic', value='/my_custom_distance')])[0].successful
+    assert spin_until(nodes, lambda: motor.last() == 0.0), 'the wire is cut: no sensor reaches the controller'
+
+    assert controller.set_parameters(
+        [Parameter('extra_sensor_topics', Parameter.Type.STRING_ARRAY, ['/my_custom_distance'])]
+    )[0].successful
+    assert spin_until(nodes, lambda: motor.last() == 0.5)

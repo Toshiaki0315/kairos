@@ -9,13 +9,23 @@ export function deviceGraph(sensors: string[], motors: string[]): RosGraph {
   const motorTopics = motors.map((m) => `/motors/${m}/cmd_vel`);
   return {
     nodes: [
-      ...motors.map((m, i) => ({ name: `/motors/${m}`, publishing: [], subscribing: [motorTopics[i]] })),
-      { name: '/safety_controller', publishing: motorTopics, subscribing: sensorTopics },
-      ...sensors.map((s, i) => ({ name: `/sensors/${s}`, publishing: [sensorTopics[i]], subscribing: [] })),
+      ...motors.map((m, i) => ({
+        name: `/motors/${m}`,
+        kind: 'device' as const,
+        publishing: [],
+        subscribing: [motorTopics[i]],
+      })),
+      { name: '/safety_controller', kind: 'controller' as const, publishing: motorTopics, subscribing: sensorTopics },
+      ...sensors.map((s, i) => ({
+        name: `/sensors/${s}`,
+        kind: 'device' as const,
+        publishing: [sensorTopics[i]],
+        subscribing: [],
+      })),
     ].sort((a, b) => a.name.localeCompare(b.name)),
     topics: [
-      ...sensorTopics.map((name) => ({ name, type: FLOAT32 })),
-      ...motorTopics.map((name) => ({ name, type: TWIST })),
+      ...sensorTopics.map((name) => ({ name, type: FLOAT32, publishers: 1 })),
+      ...motorTopics.map((name) => ({ name, type: TWIST, publishers: 1 })),
     ].sort((a, b) => a.name.localeCompare(b.name)),
   };
 }

@@ -4,6 +4,8 @@ import { MessageTypes, type Float32Message } from '../ros/graph';
 import type { RosClient } from '../ros/types';
 import { errorMessage } from './errors';
 import { LatestValueSender } from './LatestValueSender';
+import { RemapEditor } from './RemapEditor';
+import { useDeviceTopic } from './useDeviceTopic';
 
 const DEFAULT_DISTANCE = 50;
 
@@ -18,7 +20,7 @@ export interface SensorCardProps {
 /** Slider and reading of one virtual distance sensor (/sensors/<name>). */
 export function SensorCard({ client, name, connected, onError, onRemove }: SensorCardProps) {
   const node = deviceNode('sensor', name);
-  const topic = sensorTopic(name);
+  const [topic, remap] = useDeviceTopic(client, node, sensorTopic(name), connected, onError);
   const [distance, setDistance] = useState(DEFAULT_DISTANCE);
   const [measured, setMeasured] = useState<number | null>(null);
 
@@ -32,10 +34,10 @@ export function SensorCard({ client, name, connected, onError, onRemove }: Senso
   );
 
   // roslib queues subscriptions until connected and restores them after reconnecting.
-  useEffect(
-    () => client.subscribe<Float32Message>(topic, MessageTypes.float32, (message) => setMeasured(message.data)),
-    [client, topic],
-  );
+  useEffect(() => {
+    setMeasured(null);
+    return client.subscribe<Float32Message>(topic, MessageTypes.float32, (message) => setMeasured(message.data));
+  }, [client, topic]);
 
   // Reflect the node's current parameter, which may differ from the default.
   useEffect(() => {
@@ -82,9 +84,10 @@ export function SensorCard({ client, name, connected, onError, onRemove }: Senso
         <span className="value">{distance.toFixed(0)} cm</span>
       </label>
       <p className="reading">
-        受信値 <code>{topic}</code>:{' '}
+        受信値:{' '}
         <strong data-testid={`measured-distance-${name}`}>{measured === null ? '—' : `${measured.toFixed(1)} cm`}</strong>
       </p>
+      <RemapEditor device={`センサー ${name}`} role="出力トピック" topic={topic} connected={connected} onApply={remap} />
     </section>
   );
 }

@@ -54,6 +54,33 @@ describe('buildGraph', () => {
     expect((motorYs[0] + motorYs[1]) / 2).toBe(pos('/safety_controller').y);
   });
 
+  it('carries the node kind and the publisher count of each topic', () => {
+    const graph = deviceGraph(['front'], ['main']);
+    graph.nodes.push({ name: '/rosbridge_websocket', kind: 'gui', publishing: ['/motors/main/cmd_vel'], subscribing: [] });
+    graph.topics.find((t) => t.name === '/motors/main/cmd_vel')!.publishers = 2;
+
+    const { nodes } = buildGraph(graph);
+    const data = new Map(nodes.map((n) => [n.id, n.data]));
+
+    expect(data.get('node:/rosbridge_websocket')).toMatchObject({ kind: 'gui' });
+    expect(data.get('node:/safety_controller')).toMatchObject({ kind: 'controller' });
+    expect(data.get('topic:/motors/main/cmd_vel')).toMatchObject({ publishers: 2 });
+    expect(data.get('topic:/sensors/front/distance')).toMatchObject({ publishers: 1 });
+  });
+
+  it('puts a source right before what it feeds instead of in the first column', () => {
+    const graph = deviceGraph(['front'], ['main']);
+    graph.nodes.push({ name: '/rosbridge_websocket', kind: 'gui', publishing: ['/motors/main/cmd_vel'], subscribing: [] });
+    graph.nodes.find((n) => n.name === '/safety_controller')!.subscribing.push('/emergency_stop');
+    graph.topics.push({ name: '/emergency_stop', type: 'std_msgs/msg/Bool', publishers: 0 });
+
+    const x = new Map(buildGraph(graph).nodes.map((n) => [n.id, n.position.x]));
+
+    expect(x.get('node:/rosbridge_websocket')).toBe(x.get('node:/safety_controller'));
+    expect(x.get('topic:/emergency_stop')).toBe(x.get('topic:/sensors/front/distance'));
+    expect(x.get('node:/sensors/front')).toBe(0);
+  });
+
   it('returns an empty graph for an empty ROS graph', () => {
     expect(buildGraph({ nodes: [], topics: [] })).toEqual({ nodes: [], edges: [] });
   });

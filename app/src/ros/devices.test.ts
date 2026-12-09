@@ -1,6 +1,15 @@
 import { describe, it, expect } from 'vitest';
 import { FakeRosClient } from './testing/FakeRosClient';
-import { addDevice, deviceNode, devicesFromGraph, motorTopic, removeDevice, sensorTopic } from './devices';
+import {
+  addDevice,
+  deviceNode,
+  devicesFromGraph,
+  hasSafetyController,
+  motorTopic,
+  removeDevice,
+  resolveTopic,
+  sensorTopic,
+} from './devices';
 
 describe('device names', () => {
   it('maps devices to their node and topic names', () => {
@@ -41,5 +50,21 @@ describe('addDevice / removeDevice', () => {
     client.services.set('/device_manager/add_device', () => ({ success: false, message: 'sensor "rear" already exists' }));
 
     await expect(addDevice(client, 'sensor', 'rear')).rejects.toThrow('sensor "rear" already exists');
+  });
+});
+
+describe('hasSafetyController', () => {
+  it('tells whether /safety_controller is in the graph', () => {
+    expect(hasSafetyController(['/sensors/front', '/safety_controller'])).toBe(true);
+    expect(hasSafetyController(['/sensors/front'])).toBe(false);
+  });
+});
+
+describe('resolveTopic', () => {
+  it('expands ~ to the node name and relative names to its namespace', () => {
+    expect(resolveTopic('/sensors/front', '~/distance')).toBe('/sensors/front/distance');
+    expect(resolveTopic('/sensors/front', '~')).toBe('/sensors/front');
+    expect(resolveTopic('/sensors/front', 'raw')).toBe('/sensors/raw');
+    expect(resolveTopic('/motors/main', '/custom/cmd')).toBe('/custom/cmd');
   });
 });

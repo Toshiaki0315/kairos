@@ -7,7 +7,9 @@ import { EmulatorPane } from './EmulatorPane';
 
 const TWIST = (x: number) => ({ linear: { x, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } });
 
-function setup(options: { connected?: boolean; devices?: DeviceNames | null; client?: FakeRosClient } = {}) {
+function setup(
+  options: { connected?: boolean; devices?: DeviceNames | null; client?: FakeRosClient; controller?: boolean } = {},
+) {
   const client = options.client ?? new FakeRosClient();
   const connected = options.connected ?? true;
   client.state = connected ? 'connected' : 'disconnected';
@@ -15,18 +17,18 @@ function setup(options: { connected?: boolean; devices?: DeviceNames | null; cli
   client.services.set('/device_manager/remove_device', () => ({ success: true, message: 'removed' }));
   const onDevicesChanged = vi.fn();
   const devices = options.devices === undefined ? { sensors: ['front'], motors: ['main'] } : options.devices;
-  const utils = render(
+  const pane = (next: DeviceNames | null, controller: boolean) => (
     <EmulatorPane
       client={client}
       connectionState={client.state}
-      devices={devices}
+      devices={next}
+      controllerRunning={controller}
       onDevicesChanged={onDevicesChanged}
-    />,
+    />
   );
-  const update = (next: DeviceNames | null) =>
-    utils.rerender(
-      <EmulatorPane client={client} connectionState={client.state} devices={next} onDevicesChanged={onDevicesChanged} />,
-    );
+  const utils = render(pane(devices, options.controller ?? true));
+  const update = (next: DeviceNames | null, controller = options.controller ?? true) =>
+    utils.rerender(pane(next, controller));
   return { client, onDevicesChanged, update, ...utils };
 }
 
@@ -171,5 +173,119 @@ describe('EmulatorPane', () => {
     unmount();
     expect(client.subscriberCount('/sensors/front/distance')).toBe(0);
     expect(client.subscriberCount('/motors/main/cmd_vel')).toBe(0);
+  });
+
+  it('kills and restarts the safety controller', async () => {
+    const { client, onDevicesChanged, update } = setup();
+
+    fireEvent.click(screen.getByRole('button', { name: '安全制御を停止' }));
+
+    await waitFor(() => expect(onDevicesChanged).toHaveBeenCalled());
+    expect(client.callService).toHaveBeenCalledWith(
+      '/device_manager/remove_device',
+      'kairos_interfaces/srv/RemoveDevice',
+      { kind: 'controller', name: 'safety_controller' },
+    );
+
+    update({ sensors: ['front'], motors: ['main'] }, false);
+    expect(screen.queryByRole('checkbox', { name: '安全制御' })).not.toBeInTheDocument();
+    expect(screen.getByText(/停止中/)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '安全制御を起動' }));
+    await waitFor(() =>
+      expect(client.callService).toHaveBeenCalledWith(
+        '/device_manager/add_device',
+        'kairos_interfaces/srv/AddDevice',
+        { kind: 'controller', name: 'safety_controller' },
+      ),
+    );
+  });
+
+  it('changes the stop threshold of the safety controller', async () => {
+    const { client } = setup();
+    client.params.set('safety_controller:threshold', 20);
+    const threshold = await screen.findByRole('slider', { name: 'しきい値' });
+
+    fireEvent.change(threshold, { target: { value: '35' } });
+
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('safety_controller', 'threshold', 35));
+    expect(screen.getByText(/35 cm 以下で全モーター停止/)).toBeInTheDocument();
+  });
+
+  it('wires extra topics into the safety controller', async () => {
+    const { client } = setup();
+    fireEvent.click(screen.getByRole('button', { name: '安全制御の結線を変更' }));
+
+    fireEvent.change(screen.getByRole('textbox', { name: '追加の入力トピック' }), {
+      target: { value: '/my_custom_distance, /other ' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: '追加の出力トピック' }), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: '結線を適用' }));
+
+    await waitFor(() =>
+      expect(client.setParameter).toHaveBeenCalledWith('safety_controller', 'extra_sensor_topics', [
+        '/my_custom_distance',
+        '/other',
+      ]),
+    );
+    expect(client.setParameter).toHaveBeenCalledWith('safety_controller', 'extra_motor_topics', []);
+  });
+
+  it('remaps the output topic of a sensor and follows it', async () => {
+    const { client } = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'センサー front の結線を変更' }));
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'センサー front の出力トピック' }), {
+      target: { value: '/my_custom_distance' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '適用' }));
+
+    await waitFor(() =>
+      expect(client.setParameter).toHaveBeenCalledWith('/sensors/front', 'topic', '/my_custom_distance'),
+    );
+    await waitFor(() => expect(client.subscriberCount('/my_custom_distance')).toBe(1));
+    expect(client.subscriberCount('/sensors/front/distance')).toBe(0);
+    act(() => client.emit('/my_custom_distance', { data: 12 }));
+    expect(screen.getByTestId('measured-distance-front')).toHaveTextContent('12.0 cm');
+  });
+
+  it('shows the remapped topic a device already uses', async () => {
+    const client = new FakeRosClient();
+    client.params.set('/sensors/front:topic', '/custom/distance');
+    client.params.set('/motors/main:topic', '~/cmd_vel');
+
+    setup({ client });
+
+    await waitFor(() => expect(client.subscriberCount('/custom/distance')).toBe(1));
+    expect(client.subscriberCount('/motors/main/cmd_vel')).toBe(1);
+  });
+
+  it('remaps the input topic of a motor', async () => {
+    const { client } = setup();
+    fireEvent.click(screen.getByRole('button', { name: 'モーター main の結線を変更' }));
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'モーター main の入力トピック' }), {
+      target: { value: '/custom/cmd' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: '適用' }));
+
+    await waitFor(() => expect(client.subscriberCount('/custom/cmd')).toBe(1));
+    expect(client.setParameter).toHaveBeenCalledWith('/motors/main', 'topic', '/custom/cmd');
+  });
+
+  it('shows "no signal" when a motor stops receiving commands', () => {
+    vi.useFakeTimers();
+    try {
+      const { client } = setup();
+      act(() => client.emit('/motors/main/cmd_vel', TWIST(0.5)));
+      expect(within(motorCard('main')).getByTestId('motor-motion')).toHaveTextContent('前進');
+
+      act(() => vi.advanceTimersByTime(600));
+
+      expect(within(motorCard('main')).getByTestId('motor-motion')).toHaveTextContent('信号なし');
+      expect(within(motorCard('main')).getByTestId('motor-speed')).toHaveTextContent('linear.x = 0.00');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

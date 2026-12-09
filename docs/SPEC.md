@@ -6,7 +6,7 @@
 | Node Name | Role | Topic | Message Type | Payload Example |
 | :--- | :--- | :--- | :--- | :--- |
 | `/sensors/<name>` | Publisher | `/sensors/<name>/distance` | `std_msgs/msg/Float32` | `{"data": 25.0}` |
-| `/safety_controller` | Sub / Pub | Sub: 全 `/sensors/*/distance`<br>Pub: 全 `/motors/*/cmd_vel` | `Float32` -> `Twist` | 最も近いセンサーの距離 <= 20.0 で `linear.x = 0.0`、それ以外は `0.5`。センサーが 0 台のときは停止 |
+| `/safety_controller` | Sub / Pub | Sub: 全 `/sensors/*/distance`<br>Pub: 全 `/motors/*/cmd_vel` | `Float32` -> `Twist` | 最も近いセンサーの距離 <= 20.0 で `linear.x = 0.0`、それ以外は `0.5`。センサーが 0 台のとき、`/emergency_stop` が `true` のときは停止（4 章） |
 | `/motors/<name>` | Subscriber | `/motors/<name>/cmd_vel` | `geometry_msgs/msg/Twist` | `{"linear": {"x": 0.5, "y": 0, "z": 0}}` |
 | `/device_manager` | Service | — | `kairos_interfaces/srv/*` | センサー・モーターの起動と停止（1.2 参照） |
 | `/graph_inspector` | Service | — | `kairos_interfaces/srv/GetGraph` | GUI が描くグラフを 1 回の呼び出しで返す（1.3 参照） |
@@ -33,7 +33,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | :--- | :--- | :--- | :--- |
 | `/device_manager/add_device` | `kairos_interfaces/srv/AddDevice` | `kind` (`sensor` / `motor`), `name` | `success`, `message` |
 | `/device_manager/remove_device` | `kairos_interfaces/srv/RemoveDevice` | `kind`, `name` | `success`, `message` |
-| `/device_manager/list_devices` | `kairos_interfaces/srv/ListDevices` | — | `sensors[]`, `motors[]` |
+| `/device_manager/list_devices` | `kairos_interfaces/srv/ListDevices` | — | `sensors[]`, `motors[]`, `controllers[]` |
 
 - 名前は英小文字・数字・`_` の 1〜16 文字で、英小文字から始める。同じ種類で同じ名前は使えない。種類ごとに最大 8 台。
 - 失敗時は `success = false` と理由を `message` に返す。
@@ -42,7 +42,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 `/graph_inspector/get_graph`（`kairos_interfaces/srv/GetGraph`）は、全ノードとその Publish / Subscribe トピック、全トピックの型を 1 回で返す。rosapi の `/rosapi/node_details` は削除直後のノードを問い合わせるとクラッシュする（Jazzy）ため、GUI はこちらを使う。収集中に消えたノードは結果から外す。
 
 - パッケージ: `ros2_ws/src/kairos_nodes`（`ament_python`）、`ros2_ws/src/kairos_interfaces`（`ament_cmake`、サービス・メッセージ定義）
-- 起動: `ros2 launch kairos_nodes kairos.launch.py`（rosbridge_websocket :9090、rosapi、`/safety_controller`、`/device_manager`、`/graph_inspector`）
+- 起動: `ros2 launch kairos_nodes kairos.launch.py`（rosbridge_websocket :9090、rosapi、`/device_manager`（センサー・モーター・`/safety_controller` を同じプロセスで動かす）、`/graph_inspector`）
 - `/motors/<name>` は最新の `linear.x` を保持しログ出力する。GUI のモーターアニメーションは `/motors/<name>/cmd_vel` を直接購読して描画する。
 
 ## 2. GUI Layout
@@ -67,3 +67,42 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 ## 3. Packaging (macOS 27)
 - ROS 2 ノードは Docker イメージに組み込む（ビルドコンテキストはリポジトリルート、パッケージ版では `Resources/`）。そのため `docker/`・`ros2_ws/src/`・`.dockerignore` を `extraResources` に同梱する。Colima のマウント設定に依存しないよう、bind mount は使わない。
 - `electron-builder` を使用し、`productName: "KaiRos"`, `appId: "com.local.kairos"`, `mac.identity: null`, `mac.hardenedRuntime: false` を設定してアドホック署名で `KaiRos.app` を生成する。
+
+## 4. Sandbox (v0.2)
+追加仕様「自由な操作・実験機能」のうち、今回（v0.2）は次の範囲を実装する。名前のルールは v0.1 のものを引き継ぐ（センサーは `/sensors/<name>/distance`、モーターは `/motors/<name>/cmd_vel`。追加仕様の例にある `/sensor/distance` や `/cmd_vel` は、この名前に読み替える）。
+
+### 4.1 今回実装する機能
+| 機能 | 内容 | 学べること |
+| :--- | :--- | :--- |
+| トピック送信ツール | ワークベンチの「トピック送信」タブから、任意のトピックへメッセージを送る。型は `std_msgs/msg/Float32`・`std_msgs/msg/Bool`・`geometry_msgs/msg/Twist` を入力欄（スライダー・チェック）で、その他の型を JSON で入力する。単発送信と連続送信（1/5/10/20 Hz）、送信ログ（直近 20 件） | 制御ノードなしでモーターを動かす、偽のセンサー値を送り込む、同じトピックに Publisher が 2 つあると指令が混ざる |
+| 手動送信ノードの表示 | GUI からの送信は rosbridge（`/rosbridge_websocket`）が Publish する。Visualizer はこのノードを「GUI 手動送信」として、Publish しているトピックだけを線で結ぶ（購読はグラフ表示用なので描かない）。送信をやめて 2 秒たつと GUI が Publisher を手放し、rosbridge の仕様でさらに約 10 秒後に消える | ROS 2 では誰が送ったかではなくトピック名で繋がる |
+| 複数 Publisher の警告 | Publisher が 2 つ以上あるトピックに「⚠ Publisher ×N」を表示する | 通信設計のルール（1 トピック 1 Publisher）の必要性 |
+| 外部ノードの表示 | KaiRos が管理していないノード（`ros2 run` で起動したものなど）に「外部」バッジを付けて表示する（グラフは v0.1 から実際の ROS グラフを描いている） | DDS の自動発見 |
+| 安全制御の停止・再起動（Kill） | `/safety_controller` も `/device_manager` 上で動かし、`kind: controller` で停止（削除）・起動（追加）できるようにする | 制御ノードが消えたときのフェイルセーフ |
+| フェイルセーフ | 安全制御は `sensor_timeout`（既定 1.0 秒）より古いセンサー値を使わない。GUI のモーター表示は 0.5 秒以上指令が来なければ「信号なし（停止）」と表示する | 送信元が急に消えたときの安全側の動作 |
+| 非常停止 | 安全制御は `/emergency_stop`（`std_msgs/msg/Bool`）を購読し、`true` の間は `enabled` に関係なく全モーターを止める | 外付けのスイッチ（ESP32 など）でブレーキをかける仕組み |
+| 結線変更（リマップ） | センサーの出力トピック・モーターの入力トピックを実行中に変えられる（パラメータ `topic`）。安全制御は自動で見つけたトピックに加えて、`extra_sensor_topics`・`extra_motor_topics`（string[]）に書いたトピックも使う | トピック名を合わせれば、相手のプログラムを知らなくても繋ぎ変えられる（疎結合） |
+| しきい値の変更 | Emulator の安全制御カードで `threshold` をスライダーで変える | パラメータの動的変更 |
+| ダークテーマ | 想定画像に合わせた配色と、ヘッダーのノード数・トピック数の表示 | — |
+
+### 4.2 パラメータの追加
+| Node | Parameter | Type | Default | 説明 |
+| :--- | :--- | :--- | :--- | :--- |
+| `/sensors/<name>` | `topic` | string | `~/distance` | 出力トピック。`~` はノード名に展開される（`/sensors/<name>/distance`）。不正な名前は拒否する |
+| `/motors/<name>` | `topic` | string | `~/cmd_vel` | 入力トピック |
+| `/safety_controller` | `sensor_timeout` | double | `1.0` | この秒数より古いセンサー値は使わない |
+| `/safety_controller` | `extra_sensor_topics` | string[] | `[]` | 自動で見つけるもの以外に購読する距離トピック |
+| `/safety_controller` | `extra_motor_topics` | string[] | `[]` | 自動で見つけるもの以外に指令を送るトピック |
+| `/device_manager` | `start_safety_controller` | bool | `true` | 起動時に安全制御を動かすか |
+
+- `/device_manager/add_device`・`remove_device` は `kind: controller`（名前は `safety_controller` のみ、1 台まで）も受け付ける。`list_devices` の応答に `controllers[]` を加える。
+- モーターとして自動で見つけるのは、v0.1 と同じくノード `/motors/<name>` が `/motors/<name>/cmd_vel` を購読しているときだけ。トピックを変えたモーターは `extra_motor_topics` に書くと再び繋がる。
+
+### 4.3 今回は実装しないもの（次の段階）
+| 機能 | 理由 |
+| :--- | :--- |
+| プリセットの追加（温度・照度・スイッチ・サーボ・LED・ブザー・変換ノード） | 種類ごとにノードと GUI カードが必要。今回はトピック送信ツールで Bool や Float32 を直接送れば同じ実験ができるため、次の段階でまとめて追加する |
+| 簡易コードエディタで自作 Python ノードを起動 | 任意のコードをコンテナ内で実行する仕組み（プロセス管理・停止・エラー表示）の設計が別途必要 |
+| サービス呼び出し・アクション・tf2・Launch タイムラインのタブ | 対応するノード（アクションサーバーや座標系）がまだない。ワークベンチはタブ構成にしてあるので後から足せる |
+| QoS の選択 | rosbridge 経由の送信では QoS を細かく指定できないため |
+| GUI 上でエッジを引いて結線する（Create Edge） | 結線はトピック名で決まるため、今回はトピック名の変更（リマップ）で体験する |

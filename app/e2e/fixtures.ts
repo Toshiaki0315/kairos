@@ -57,6 +57,27 @@ export class KaiRos {
     return this.page.getByRole('tabpanel', { name, exact: true });
   }
 
+  /** The mission panel shown in mission mode. */
+  get missions(): Locator {
+    return this.page.getByRole('region', { name: 'ミッション', exact: true });
+  }
+
+  /** The mission being shown in the mission panel. */
+  get mission(): Locator {
+    return this.missions.getByRole('region', { name: '選択中のミッション' });
+  }
+
+  /** Switches to mission mode with no missions completed. */
+  async openMissions(): Promise<void> {
+    await this.page.evaluate(() => localStorage.clear());
+    await this.button('Sandbox / 自由実験モード').click();
+    await expect(this.missions).toContainText('達成 0 / 5');
+  }
+
+  async selectMission(title: string): Promise<void> {
+    await this.missions.getByRole('button', { name: new RegExp(`^\\d+\\. ${title}`) }).click();
+  }
+
   /** Waits for the launch configuration: rosbridge connected and the motor cruising. */
   async waitUntilReady(): Promise<void> {
     await expect(this.motorMotion('main')).toHaveText('前進', { timeout: 30_000 });

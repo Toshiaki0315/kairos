@@ -1,0 +1,128 @@
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { FakeRosClient } from '../ros/testing/FakeRosClient';
+import { deviceGraph } from '../test/rosGraphFixtures';
+import { MISSION_STORAGE_KEY, MissionPanel } from './MissionPanel';
+import { EMERGENCY_STOP_TOPIC } from './missions';
+
+// @vitest-environment jsdom
+
+const ONE_SENSOR = deviceGraph(['front'], ['main']);
+const TWO_SENSORS = deviceGraph(['front', 'rear'], ['main']);
+const twist = (x: number) => ({ linear: { x, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } });
+
+function setup(graph = ONE_SENSOR) {
+  const client = new FakeRosClient();
+  const utils = render(<MissionPanel client={client} graph={graph} />);
+  const rerender = (next: typeof graph) => utils.rerender(<MissionPanel client={client} graph={next} />);
+  return { ...utils, client, rerender };
+}
+
+const tick = () => act(() => vi.advanceTimersByTime(500));
+const missionButton = (name: RegExp) => within(screen.getByRole('list', { name: 'ミッション一覧' })).getByRole('button', { name });
+const detail = () => screen.getByRole('region', { name: '選択中のミッション' });
+
+describe('MissionPanel', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    localStorage.clear();
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it('lists the five missions with no progress, and shows the first one', () => {
+    setup();
+    expect(within(screen.getByRole('list', { name: 'ミッション一覧' })).getAllByRole('button')).toHaveLength(5);
+    expect(screen.getByText('達成 0 / 5')).toBeInTheDocument();
+    expect(missionButton(/センサーを増やす/)).toHaveAttribute('aria-pressed', 'true');
+    expect(within(detail()).getByText(/2 台目の距離センサーを追加/)).toBeInTheDocument();
+    expect(within(detail()).getByText('挑戦中')).toBeInTheDocument();
+  });
+
+  it('reveals the hints one at a time', async () => {
+    setup();
+    expect(within(detail()).queryByRole('listitem')).not.toBeInTheDocument();
+
+    fireEvent.click(within(detail()).getByRole('button', { name: 'ヒントを見る (1/2)' }));
+    expect(within(detail()).getAllByRole('listitem')).toHaveLength(1);
+
+    fireEvent.click(within(detail()).getByRole('button', { name: 'ヒントを見る (2/2)' }));
+    expect(within(detail()).getAllByRole('listitem')).toHaveLength(2);
+    expect(within(detail()).queryByRole('button', { name: /ヒントを見る/ })).not.toBeInTheDocument();
+  });
+
+  it('completes a mission when the graph meets its goal, and reveals what it teaches', async () => {
+    const { rerender } = setup();
+    expect(within(detail()).queryByText(/DDS の自動発見/)).not.toBeInTheDocument();
+
+    rerender(TWO_SENSORS);
+    await tick();
+
+    expect(within(detail()).getByText('達成！')).toBeInTheDocument();
+    expect(within(detail()).getByText(/DDS の自動発見/)).toBeInTheDocument();
+    expect(missionButton(/センサーを増やす.*達成/)).toBeInTheDocument();
+    expect(screen.getByText('達成 1 / 5')).toBeInTheDocument();
+  });
+
+  it('completes a mission from the messages on the devices\' topics', async () => {
+    const { client } = setup();
+    fireEvent.click(missionButton(/障害物の前で止める/));
+
+    act(() => {
+      client.emit('/sensors/front/distance', { data: 12 });
+      client.emit('/motors/main/cmd_vel', twist(0));
+    });
+    await tick();
+
+    expect(within(detail()).getByText('達成！')).toBeInTheDocument();
+  });
+
+  it('subscribes to the watched topics and lets them go when unmounted', () => {
+    const { client, unmount } = setup();
+    for (const topic of [EMERGENCY_STOP_TOPIC, '/sensors/front/distance', '/motors/main/cmd_vel']) {
+      expect(client.subscriberCount(topic)).toBe(1);
+    }
+    unmount();
+    expect(client.subscriberCount('/sensors/front/distance')).toBe(0);
+  });
+
+  it('keeps a completed mission, also after the goal is undone and the panel is opened again', async () => {
+    const { rerender, unmount } = setup();
+    rerender(TWO_SENSORS);
+    await tick();
+    rerender(ONE_SENSOR);
+    await tick();
+    expect(screen.getByText('達成 1 / 5')).toBeInTheDocument();
+    expect(JSON.parse(localStorage.getItem(MISSION_STORAGE_KEY) ?? '[]')).toEqual(['add-sensor']);
+
+    unmount();
+    setup();
+    expect(screen.getByText('達成 1 / 5')).toBeInTheDocument();
+  });
+
+  it('moves on to the next unfinished mission', async () => {
+    const { rerender } = setup();
+    rerender(TWO_SENSORS);
+    await tick();
+
+    fireEvent.click(within(detail()).getByRole('button', { name: '次のミッションへ' }));
+
+    expect(missionButton(/障害物の前で止める/)).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('clears the record', async () => {
+    localStorage.setItem(MISSION_STORAGE_KEY, JSON.stringify(['add-sensor', 'rewire']));
+    setup();
+    expect(screen.getByText('達成 2 / 5')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: '記録を消す' }));
+
+    expect(screen.getByText('達成 0 / 5')).toBeInTheDocument();
+    expect(localStorage.getItem(MISSION_STORAGE_KEY)).toBeNull();
+  });
+
+  it('ignores a broken record', () => {
+    localStorage.setItem(MISSION_STORAGE_KEY, '{not json');
+    setup();
+    expect(screen.getByText('達成 0 / 5')).toBeInTheDocument();
+  });
+});

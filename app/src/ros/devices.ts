@@ -1,7 +1,7 @@
 import type { RosClient } from './types';
 
 /** What /device_manager can start and stop at runtime. */
-export type DeviceKind = 'sensor' | 'motor' | 'controller';
+export type DeviceKind = 'sensor' | 'motor' | 'switch' | 'led' | 'controller';
 export type HardwareKind = Exclude<DeviceKind, 'controller'>;
 
 export const SAFETY_CONTROLLER_DEVICE = 'safety_controller';
@@ -9,6 +9,8 @@ export const SAFETY_CONTROLLER_DEVICE = 'safety_controller';
 export interface DeviceNames {
   sensors: string[];
   motors: string[];
+  switches: string[];
+  leds: string[];
 }
 
 interface DeviceResponse {
@@ -16,7 +18,12 @@ interface DeviceResponse {
   message: string;
 }
 
-const NAMESPACES: Record<HardwareKind, string> = { sensor: '/sensors', motor: '/motors' };
+const NAMESPACES: Record<HardwareKind, string> = {
+  sensor: '/sensors',
+  motor: '/motors',
+  switch: '/switches',
+  led: '/leds',
+};
 
 export function deviceNode(kind: HardwareKind, name: string): string {
   return `${NAMESPACES[kind]}/${name}`;
@@ -35,14 +42,24 @@ export function motorSpeedTopic(name: string): string {
   return `/motors/${name}/speed`;
 }
 
-/** Picks /sensors/<name> and /motors/<name> out of the node names in the ROS graph. */
+/** Where a switch publishes whether it is pressed (std_msgs/Bool). */
+export function switchTopic(name: string): string {
+  return `/switches/${name}/pressed`;
+}
+
+/** What an LED listens to (std_msgs/Bool): lit while true. */
+export function ledTopic(name: string): string {
+  return `/leds/${name}/on`;
+}
+
+/** Picks /sensors/<name>, /motors/<name>, /switches/<name> and /leds/<name> out of the node names in the ROS graph. */
 export function devicesFromGraph(nodeNames: string[]): DeviceNames {
   const pick = (prefix: string) =>
     nodeNames
       .map((node) => new RegExp(`^${prefix}/([^/]+)$`).exec(node)?.[1])
       .filter((name): name is string => name !== undefined)
       .sort();
-  return { sensors: pick('/sensors'), motors: pick('/motors') };
+  return { sensors: pick('/sensors'), motors: pick('/motors'), switches: pick('/switches'), leds: pick('/leds') };
 }
 
 export function hasSafetyController(nodeNames: string[]): boolean {

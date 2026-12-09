@@ -3,3 +3,5 @@
 string[] sensors
 string[] motors
 string[] controllers
+string[] switches
+string[] leds

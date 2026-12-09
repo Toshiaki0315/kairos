@@ -35,6 +35,12 @@ def test_remove_requires_an_existing_device():
     assert 'no sensor' in check_remove('sensor', 'rear', existing=['front'])
 
 
+@pytest.mark.parametrize('kind', ['switch', 'led'])
+def test_switches_and_leds_are_device_kinds_with_the_usual_names(kind):
+    assert check_add(kind, 'door', existing=[]) is None
+    assert 'name' in check_add(kind, 'Door', existing=[])
+
+
 def test_the_safety_controller_is_a_device_of_kind_controller():
     assert check_add('controller', 'safety_controller', existing=[]) is None
     assert check_remove('controller', 'safety_controller', existing=['safety_controller']) is None

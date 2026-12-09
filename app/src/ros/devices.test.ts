@@ -5,10 +5,12 @@ import {
   deviceNode,
   devicesFromGraph,
   hasSafetyController,
+  ledTopic,
   motorTopic,
   removeDevice,
   resolveTopic,
   sensorTopic,
+  switchTopic,
 } from './devices';
 
 describe('device names', () => {
@@ -17,11 +19,25 @@ describe('device names', () => {
     expect(deviceNode('motor', 'left')).toBe('/motors/left');
     expect(sensorTopic('front')).toBe('/sensors/front/distance');
     expect(motorTopic('left')).toBe('/motors/left/cmd_vel');
+    expect(deviceNode('switch', 'door')).toBe('/switches/door');
+    expect(deviceNode('led', 'desk')).toBe('/leds/desk');
+    expect(switchTopic('door')).toBe('/switches/door/pressed');
+    expect(ledTopic('desk')).toBe('/leds/desk/on');
   });
 
   it('finds sensors and motors among the node names of the graph', () => {
     const nodes = ['/safety_controller', '/sensors/rear', '/motors/right', '/sensors/front', '/motors/left', '/x/y'];
-    expect(devicesFromGraph(nodes)).toEqual({ sensors: ['front', 'rear'], motors: ['left', 'right'] });
+    expect(devicesFromGraph(nodes)).toEqual({
+      sensors: ['front', 'rear'],
+      motors: ['left', 'right'],
+      switches: [],
+      leds: [],
+    });
+  });
+
+  it('finds switches and LEDs among the node names of the graph', () => {
+    const nodes = ['/switches/door', '/leds/desk', '/leds/alarm', '/switches/a/b'];
+    expect(devicesFromGraph(nodes)).toEqual({ sensors: [], motors: [], switches: ['door'], leds: ['alarm', 'desk'] });
   });
 });
 

@@ -4,11 +4,7 @@ import { expect, test } from './fixtures';
 // launch configuration: sensor front at 50 cm, motor main, /safety_controller with threshold 20 cm.
 
 test('adding and removing devices updates the cards and the graph', async ({ kairos }) => {
-  const addDevice = async (kind: 'sensor' | 'motor', name: string) => {
-    await kairos.label('種類').selectOption(kind);
-    await kairos.label('名前').fill(name);
-    await kairos.button('追加').click();
-  };
+  const addDevice = kairos.addDevice.bind(kairos);
 
   await addDevice('sensor', 'rear');
   await expect(kairos.sensor('rear')).toBeVisible();

@@ -3,7 +3,7 @@ from collections.abc import Collection
 import re
 from typing import Optional
 
-KINDS = ('sensor', 'motor', 'controller')
+KINDS = ('sensor', 'motor', 'switch', 'led', 'controller')
 MAX_DEVICES_PER_KIND = 8
 CONTROLLER_NAME = 'safety_controller'
 _LIMITS = {'controller': 1}

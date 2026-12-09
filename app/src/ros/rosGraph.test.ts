@@ -95,13 +95,17 @@ describe('fetchRosGraph', () => {
     const client = clientWithGraph({
       '/my_listener': { publishing: [], subscribing: ['/sensors/front/distance'] },
       '/sensors/front': { publishing: ['/sensors/front/distance'], subscribing: [] },
+      '/switches/door': { publishing: ['/switches/door/pressed'], subscribing: [] },
+      '/leds/desk': { publishing: [], subscribing: ['/leds/desk/on'] },
     });
 
     const graph = await fetchRosGraph(client);
 
     expect(graph.nodes.map((n) => [n.name, n.kind])).toEqual([
+      ['/leds/desk', 'device'],
       ['/my_listener', 'external'],
       ['/sensors/front', 'device'],
+      ['/switches/door', 'device'],
     ]);
   });
 

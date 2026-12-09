@@ -101,12 +101,13 @@ npm install
 
 ### アプリを起動する
 
-開発モード（Vite の開発サーバーと Electron が起動し、コードを変更すると反映されます）:
+開発モード（Vite の開発サーバーと Electron が起動し、コードを変更すると反映されます）。リポジトリのルートで実行します:
 
 ```bash
-cd app
-npm run dev
+make dev
 ```
+
+依存パッケージが入っていないとき（`package-lock.json` が変わったときも）は、先に `npm ci` を自動で実行します。
 
 ビルドしたアプリを使う場合は、[ビルド](#ビルド) で作った `app/release/mac-arm64/KaiRos.app` を開きます。
 
@@ -172,18 +173,33 @@ GitHub Actions でも、`main` への push と pull request のたびに両方�
 
 ## ビルド
 
-Apple Developer ID は不要です。アドホック署名で `KaiRos.app` を作ります。
+Apple Developer ID は不要です。アドホック署名で `KaiRos.app` を作ります。リポジトリのルートで実行します。
 
 ```bash
-cd app
-npm run build:mac
+make app
 ```
 
 `app/release/mac-arm64/KaiRos.app` ができます。アプリには ROS 2 の Docker 設定とノードのソースが含まれていて、初回の「起動」でイメージをビルドします。
 
+配布用のディスクイメージ（DMG）を作るには、次を実行します。アプリをビルドしてから、署名済みの `KaiRos.app` をそのまま DMG に収めます。
+
+```bash
+make dmg
+```
+
+`app/release/KaiRos-<バージョン>-arm64.dmg` ができます。開いて `KaiRos.app` を「アプリケーション」フォルダにドラッグすると、インストールできます。
+
+| コマンド | 内容 |
+| :--- | :--- |
+| `make dev` | 開発モードで起動する（`npm run dev`） |
+| `make app` | アドホック署名の `KaiRos.app` を作る（`npm run build:mac`） |
+| `make dmg` | `make app` のあと、DMG を作る（`npm run dist:dmg`） |
+
+`make` だけを実行すると、この一覧を表示します。
+
 ### 別の Mac で開くとき
 
-アドホック署名のアプリをコピーして開くと、Gatekeeper にブロックされることがあります。その場合は次を実行してください。
+アドホック署名のアプリをコピーしたり、DMG からインストールしたりして開くと、Gatekeeper にブロックされることがあります。その場合は次を実行してください（DMG からインストールしたときは `/Applications/KaiRos.app` を指定します）。
 
 ```bash
 xattr -cr KaiRos.app
@@ -205,7 +221,8 @@ kairos/
 ├── ros2_ws/src/
 │   ├── kairos_nodes/         # ROS 2 ノード（Python）とテスト
 │   └── kairos_interfaces/    # デバイス管理・グラフ取得のサービス定義
-└── docs/                     # 仕様書と README の画像
+├── docs/                     # 仕様書と README の画像
+└── Makefile                  # make dev / make app / make dmg
 ```
 
 ## トラブルシューティング

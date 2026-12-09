@@ -13,7 +13,8 @@
     "test:watch": "vitest",
     "build": "tsc && vite build",
     "build:mac": "npm run build && electron-builder --mac --arm64 && npm run sign:adhoc",
-    "sign:adhoc": "codesign --force --deep --sign - release/mac-arm64/KaiRos.app"
+    "sign:adhoc": "codesign --force --deep --sign - release/mac-arm64/KaiRos.app",
+    "dist:dmg": "electron-builder --mac dmg --arm64 --prepackaged release/mac-arm64/KaiRos.app --publish never"
   },
   "dependencies": {
     "@xyflow/react": "^12.4.0",

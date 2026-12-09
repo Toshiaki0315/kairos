@@ -19,7 +19,7 @@ ROS 2 は Colima 上の Docker コンテナで動き、アプリは rosbridge �
 ## 仕組み
 
 ```mermaid
-flowchart LR
+flowchart TB
   subgraph App["KaiRos.app (Electron)"]
     UI["Renderer (React)<br/>Emulator / Visualizer"]
     Main["Main プロセス<br/>ContainerManager"]

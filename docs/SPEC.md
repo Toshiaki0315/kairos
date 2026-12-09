@@ -43,7 +43,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 
 - パッケージ: `ros2_ws/src/kairos_nodes`（`ament_python`）、`ros2_ws/src/kairos_interfaces`（`ament_cmake`、サービス・メッセージ定義）
 - 起動: `ros2 launch kairos_nodes kairos.launch.py`（rosbridge_websocket :9090、rosapi、`/device_manager`（センサー・モーター・`/safety_controller` を同じプロセスで動かす）、`/graph_inspector`）
-- `/motors/<name>` は最新の `linear.x` を保持しログ出力する。GUI のモーターアニメーションは `/motors/<name>/cmd_vel` を直接購読して描画する。
+- `/motors/<name>` は最新の `linear.x` を保持しログ出力する。`cmd_timeout`（既定 0.5 秒）のあいだ指令が来なければ、自分で `linear.x` を 0 にして警告をログに出す（4.2 参照）。GUI のモーターアニメーションは `/motors/<name>/cmd_vel` を直接購読して描画する。
 
 ## 2. GUI Layout
 - **Header**: Colima / ROS 2 の接続ステータス表示、起動・停止コントロール
@@ -79,7 +79,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | 複数 Publisher の警告 | Publisher が 2 つ以上あるトピックに「⚠ Publisher ×N」を表示する | 通信設計のルール（1 トピック 1 Publisher）の必要性 |
 | 外部ノードの表示 | KaiRos が管理していないノード（`ros2 run` で起動したものなど）に「外部」バッジを付けて表示する（グラフは v0.1 から実際の ROS グラフを描いている） | DDS の自動発見 |
 | 安全制御の停止・再起動（Kill） | `/safety_controller` も `/device_manager` 上で動かし、`kind: controller` で停止（削除）・起動（追加）できるようにする | 制御ノードが消えたときのフェイルセーフ |
-| フェイルセーフ | 安全制御は `sensor_timeout`（既定 1.0 秒）より古いセンサー値を使わない。GUI のモーター表示は 0.5 秒以上指令が来なければ「信号なし（停止）」と表示する | 送信元が急に消えたときの安全側の動作 |
+| フェイルセーフ | 安全制御は `sensor_timeout`（既定 1.0 秒）より古いセンサー値を使わない。モーターノードは `cmd_timeout`（既定 0.5 秒）のあいだ指令が来なければ自分で停止し、GUI のモーター表示は同じく 0.5 秒で「信号なし（停止）」と表示する | 送信元が急に消えたときの安全側の動作 |
 | 非常停止 | 安全制御は `/emergency_stop`（`std_msgs/msg/Bool`）を購読し、`true` の間は `enabled` に関係なく全モーターを止める | 外付けのスイッチ（ESP32 など）でブレーキをかける仕組み |
 | 結線変更（リマップ） | センサーの出力トピック・モーターの入力トピックを実行中に変えられる（パラメータ `topic`）。安全制御は自動で見つけたトピックに加えて、`extra_sensor_topics`・`extra_motor_topics`（string[]）に書いたトピックも使う | トピック名を合わせれば、相手のプログラムを知らなくても繋ぎ変えられる（疎結合） |
 | しきい値の変更 | Emulator の安全制御カードで `threshold` をスライダーで変える | パラメータの動的変更 |
@@ -92,6 +92,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | :--- | :--- | :--- | :--- | :--- |
 | `/sensors/<name>` | `topic` | string | `~/distance` | 出力トピック。`~` はノード名に展開される（`/sensors/<name>/distance`）。不正な名前は拒否する |
 | `/motors/<name>` | `topic` | string | `~/cmd_vel` | 入力トピック |
+| `/motors/<name>` | `cmd_timeout` | double | `0.5` | この秒数のあいだ指令が来なければ停止する（ウォッチドッグ）。`0` で無効。負の値は拒否する |
 | `/safety_controller` | `sensor_timeout` | double | `1.0` | この秒数より古いセンサー値は使わない |
 | `/safety_controller` | `extra_sensor_topics` | string[] | `[]` | 自動で見つけるもの以外に購読する距離トピック |
 | `/safety_controller` | `extra_motor_topics` | string[] | `[]` | 自動で見つけるもの以外に指令を送るトピック |

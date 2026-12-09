@@ -1,3 +1,5 @@
+import time
+
 from geometry_msgs.msg import Twist
 from rclpy.node import Node
 from rclpy.parameter import Parameter
@@ -282,6 +284,55 @@ def test_motor_tracks_latest_cmd_vel(ros):
         return motor.linear_x == 0.5
 
     assert spin_until([motor, probe], motor_moving)
+
+
+def twist(x):
+    msg = Twist()
+    msg.linear.x = x
+    return msg
+
+
+def test_motor_stops_by_itself_when_commands_stop(ros):
+    motor = ros.add(VirtualMotorNode('main', parameter_overrides=[Parameter('cmd_timeout', value=0.3)]))
+    probe = ros.add(Probe())
+    assert spin_until([motor, probe], lambda: probe.cmd_vel_pub.publish(twist(0.5)) or motor.linear_x == 0.5)
+    last_command = time.monotonic()
+
+    assert spin_until([motor, probe], lambda: motor.linear_x == 0.0, timeout=2.0)
+    assert time.monotonic() - last_command >= 0.25, 'it must wait for cmd_timeout before stopping'
+
+
+def test_motor_keeps_running_while_commands_keep_coming(ros):
+    motor = ros.add(VirtualMotorNode('main', parameter_overrides=[Parameter('cmd_timeout', value=0.3)]))
+    probe = ros.add(Probe())
+    probe.create_timer(0.1, lambda: probe.cmd_vel_pub.publish(twist(0.5)))
+    assert spin_until([motor, probe], lambda: motor.linear_x == 0.5)
+
+    speeds = []
+    spin_until([motor, probe], lambda: speeds.append(motor.linear_x) and False, timeout=1.0)
+
+    assert set(speeds) == {0.5}
+
+
+def test_motor_watchdog_waits_half_a_second_by_default_and_can_be_turned_off(ros):
+    motor = ros.add(VirtualMotorNode('main'))
+    assert motor.get_parameter('cmd_timeout').value == 0.5
+
+    assert motor.set_parameters([Parameter('cmd_timeout', value=0.0)])[0].successful
+    probe = ros.add(Probe())
+    assert spin_until([motor, probe], lambda: probe.cmd_vel_pub.publish(twist(0.5)) or motor.linear_x == 0.5)
+    spin_until([motor, probe], lambda: False, timeout=1.0)
+
+    assert motor.linear_x == 0.5
+
+
+def test_motor_rejects_a_negative_cmd_timeout(ros):
+    motor = ros.add(VirtualMotorNode('main'))
+    result = motor.set_parameters([Parameter('cmd_timeout', value=-1.0)])[0]
+
+    assert not result.successful
+    assert 'cmd_timeout' in result.reason
+    assert motor.get_parameter('cmd_timeout').value == 0.5
 
 
 def test_sensor_topic_can_be_remapped_at_runtime(ros):

@@ -15,7 +15,16 @@ export function useRosGraph(client: RosClient, connectionState: RosConnectionSta
   const signature = useRef('');
   const connected = connectionState === 'connected';
   const connectedRef = useRef(connected);
-  connectedRef.current = connected;
+  useEffect(() => {
+    connectedRef.current = connected;
+  }, [connected]);
+
+  // Drop the graph as soon as the connection goes (adjusting state while rendering, not in an effect).
+  const [wasConnected, setWasConnected] = useState(connected);
+  if (connected !== wasConnected) {
+    setWasConnected(connected);
+    if (!connected) setGraph(null);
+  }
 
   const refresh = useCallback(async () => {
     try {
@@ -35,9 +44,10 @@ export function useRosGraph(client: RosClient, connectionState: RosConnectionSta
   useEffect(() => {
     if (!connected) {
       signature.current = '';
-      setGraph(null);
       return;
     }
+    // refresh() only sets state after awaiting the reply, which the rule cannot see.
+    // eslint-disable-next-line react-hooks/set-state-in-effect
     void refresh();
     const timer = setInterval(() => void refresh(), intervalMs);
     return () => clearInterval(timer);

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Background, ReactFlow, useNodesState, type EdgeTypes, type NodeTypes } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import type { RosGraph } from '../ros/rosGraph';
@@ -27,7 +27,9 @@ export interface VisualizerPaneProps {
 export function VisualizerPane({ client, graph, connected = graph !== null }: VisualizerPaneProps) {
   const model = useMemo(() => (graph ? buildGraph(graph) : EMPTY_MODEL), [graph]);
   const modelRef = useRef(model);
-  modelRef.current = model;
+  useLayoutEffect(() => {
+    modelRef.current = model;
+  }, [model]);
   const monitor = useMemo(() => new TopicMonitor(), []);
   const nextPacketId = useRef(0);
   const [packets, setPackets] = useState<Record<string, Packet[]>>({});
@@ -52,9 +54,13 @@ export function VisualizerPane({ client, graph, connected = graph !== null }: Vi
 
   // Subscribe to the topics in the graph, adding and dropping subscriptions as devices come and go.
   const subscriptions = useRef(new Map<string, () => void>());
+  // A key rather than graph.topics, so a re-fetched but unchanged graph does not resubscribe.
+  // Topic and type names never contain "|" or ",".
   const topicsKey = graph?.topics.map((t) => `${t.name}|${t.type}`).join(',') ?? '';
   useEffect(() => {
-    const wanted = new Map(graph?.topics.map((t) => [t.name, t.type]) ?? []);
+    const wanted = new Map(
+      topicsKey === '' ? [] : topicsKey.split(',').map((entry) => entry.split('|') as [string, string]),
+    );
     for (const [topic, unsubscribe] of subscriptions.current) {
       if (!wanted.has(topic)) {
         unsubscribe();
@@ -81,7 +87,6 @@ export function VisualizerPane({ client, graph, connected = graph !== null }: Vi
       });
       subscriptions.current.set(topic, unsubscribe);
     }
-    // topicsKey stands in for graph.topics so a re-fetched but unchanged graph does not resubscribe.
   }, [client, monitor, topicsKey]);
 
   useEffect(() => {

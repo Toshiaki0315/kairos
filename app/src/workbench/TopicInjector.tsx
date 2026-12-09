@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState } from 'react';
 import { MessageTypes, type TwistMessage } from '../ros/graph';
 import type { RosClient } from '../ros/types';
 import {
@@ -51,8 +51,12 @@ export function TopicInjector({ client, connected, topics, preset }: TopicInject
 
   const form = hasForm(messageType);
   const parsed = form ? ({ ok: true, message } as const) : parseMessageJson(json);
+  // The streamer reads the message being edited at every tick, so keep the latest valid one at hand.
   const latest = useRef<Message>(message);
-  if (parsed.ok) latest.current = parsed.message;
+  const latestValid = parsed.ok ? parsed.message : null;
+  useEffect(() => {
+    if (latestValid) latest.current = latestValid;
+  }, [latestValid]);
 
   const topicError = topic === '' ? null : validateTopicName(topic);
   const error = topicError ?? (parsed.ok ? null : parsed.error);
@@ -81,13 +85,19 @@ export function TopicInjector({ client, connected, topics, preset }: TopicInject
   };
 
   // Only a new request (a new seq) retargets, not every render.
-  const presetSeq = preset?.seq;
-  useEffect(() => {
+  const applyPreset = useEffectEvent(() => {
     if (preset) retarget(preset.topic, preset.type);
-  }, [presetSeq]);
+  });
+  const presetSeq = preset?.seq;
+  // Both effects must also stop the streamer, an external system, so they cannot be done while
+  // rendering; the state updates that come with it are the point.
+  // eslint-disable-next-line react-hooks/set-state-in-effect
+  useEffect(() => applyPreset(), [presetSeq]);
 
+  const onDisconnected = useEffectEvent(() => stopStreaming());
   useEffect(() => {
-    if (!connected) stopStreaming();
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    if (!connected) onDisconnected();
   }, [connected]);
 
   const sendOnce = () => {

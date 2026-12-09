@@ -166,6 +166,9 @@ npm test
 
 # 変更を監視して自動で再実行
 npm run test:watch
+
+# ESLint（TypeScript と React のフックの規則）。警告も 0 件でなければ失敗します。CI でも実行します
+npm run lint
 ```
 
 ```bash
@@ -228,6 +231,7 @@ make dmg
 | `make app` | アドホック署名の `KaiRos.app` を作る（`npm run build:mac`） |
 | `make dmg` | `make app` のあと、DMG を作る（`npm run dist:dmg`） |
 | `make e2e` | アプリをビルドして E2E テストを実行する（`npm run test:e2e`） |
+| `make lint` | ESLint でアプリのコードを確かめる（`npm run lint`） |
 
 `make` だけを実行すると、この一覧を表示します。
 

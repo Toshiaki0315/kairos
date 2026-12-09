@@ -30,6 +30,7 @@ Repository: `git@github.com:Toshiaki0315/kairos.git`
 ## Commands
 - Dev Mode: `make dev` (Vite + Electron; runs `npm ci` first when dependencies are missing or stale)
 - Frontend Unit Test: `cd app && npm test` (Vitest)
+- Lint: `make lint` (= `cd app && npm run lint`; ESLint with React hook rules, zero warnings allowed; CI runs it)
 - Frontend Build (Ad-hoc): `make app` (= `cd app && npm run build:mac`)
 - Disk Image: `make dmg` (builds the app, then packages the signed `KaiRos.app` into `app/release/KaiRos-<version>-arm64.dmg`)
 - Release: push a tag `v<version>` matching `app/package.json` → `.github/workflows/release.yml` runs the tests, `make dmg`, `app/scripts/verify-dmg.sh`, and attaches the DMG to a GitHub Release

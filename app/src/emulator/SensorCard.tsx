@@ -22,7 +22,9 @@ export function SensorCard({ client, name, connected, onError, onRemove }: Senso
   const node = deviceNode('sensor', name);
   const [topic, remap] = useDeviceTopic(client, node, sensorTopic(name), connected, onError);
   const [distance, setDistance] = useState(DEFAULT_DISTANCE);
-  const [measured, setMeasured] = useState<number | null>(null);
+  // A reading belongs to the topic it came from, so remapping shows "—" until the new topic speaks.
+  const [reading, setReading] = useState<{ topic: string; value: number } | null>(null);
+  const measured = reading?.topic === topic ? reading.value : null;
 
   const sender = useMemo(
     () =>
@@ -34,10 +36,13 @@ export function SensorCard({ client, name, connected, onError, onRemove }: Senso
   );
 
   // roslib queues subscriptions until connected and restores them after reconnecting.
-  useEffect(() => {
-    setMeasured(null);
-    return client.subscribe<Float32Message>(topic, MessageTypes.float32, (message) => setMeasured(message.data));
-  }, [client, topic]);
+  useEffect(
+    () =>
+      client.subscribe<Float32Message>(topic, MessageTypes.float32, (message) =>
+        setReading({ topic, value: message.data }),
+      ),
+    [client, topic],
+  );
 
   // Reflect the node's current parameter, which may differ from the default.
   useEffect(() => {

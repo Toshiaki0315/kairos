@@ -19,6 +19,7 @@ export default async function globalSetup(): Promise<void> {
     throw new Error(
       `The ROS 2 stack is not reachable at ${ROSBRIDGE_URL} (${(error as Error).message}). ` +
         'Start it with: docker compose -f docker/docker-compose.yml up -d --build',
+      { cause: error },
     );
   } finally {
     rosbridge?.close();

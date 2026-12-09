@@ -8,6 +8,14 @@ import { useDeviceTopic } from './useDeviceTopic';
 
 const DEFAULT_THRESHOLD = 30;
 
+/** above: true at or above the threshold (hot). below: true at or below it (too close). */
+type Mode = 'above' | 'below';
+const MODES: { value: Mode; label: string; operator: string }[] = [
+  { value: 'above', label: '以上で true（>=）', operator: '>=' },
+  { value: 'below', label: '以下で true（<=）', operator: '<=' },
+];
+const isMode = (value: unknown): value is Mode => MODES.some((m) => m.value === value);
+
 export interface ConverterCardProps {
   client: RosClient;
   name: string;
@@ -30,6 +38,7 @@ export function ConverterCard({ client, name, connected, onError, onRemove }: Co
     'output_topic',
   );
   const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
+  const [mode, setMode] = useState<Mode>('above');
   const [draft, setDraft] = useState(String(DEFAULT_THRESHOLD));
   // Values are tagged with their topic, so a remap shows "—" until the new topic speaks.
   const [input, setInput] = useState<{ topic: string; value: number } | null>(null);
@@ -56,13 +65,14 @@ export function ConverterCard({ client, name, connected, onError, onRemove }: Co
   useEffect(() => {
     if (!connected) return;
     let cancelled = false;
-    client
-      .getParameter(node, 'threshold')
-      .then((value) => {
-        if (!cancelled && typeof value === 'number') {
-          setThreshold(value);
-          setDraft(String(value));
+    Promise.all([client.getParameter(node, 'threshold'), client.getParameter(node, 'mode')])
+      .then(([thresholdValue, modeValue]) => {
+        if (cancelled) return;
+        if (typeof thresholdValue === 'number') {
+          setThreshold(thresholdValue);
+          setDraft(String(thresholdValue));
         }
+        if (isMode(modeValue)) setMode(modeValue);
       })
       .catch((e: unknown) => {
         if (!cancelled) onError(errorMessage(e));
@@ -71,6 +81,17 @@ export function ConverterCard({ client, name, connected, onError, onRemove }: Co
       cancelled = true;
     };
   }, [client, connected, node, onError]);
+
+  const changeMode = async (next: Mode) => {
+    try {
+      await client.setParameter(node, 'mode', next);
+      setMode(next);
+    } catch (error) {
+      onError(errorMessage(error));
+    }
+  };
+
+  const operator = MODES.find((m) => m.value === mode)!.operator;
 
   const draftValue = Number(draft);
   const draftValid = draft.trim() !== '' && Number.isFinite(draftValue);
@@ -97,9 +118,21 @@ export function ConverterCard({ client, name, connected, onError, onRemove }: Co
         </button>
       </div>
       <p className="logic" data-testid="converter-rule">
-        入力 &gt;= {threshold} → true、それ以外 → false
+        入力 {operator} {threshold} → true、それ以外 → false
       </p>
       <form className="threshold-row" onSubmit={applyThreshold}>
+        <select
+          aria-label={`${device} の条件`}
+          value={mode}
+          disabled={!connected}
+          onChange={(e) => void changeMode(e.target.value as Mode)}
+        >
+          {MODES.map((m) => (
+            <option key={m.value} value={m.value}>
+              {m.label}
+            </option>
+          ))}
+        </select>
         <input
           type="number"
           step="any"

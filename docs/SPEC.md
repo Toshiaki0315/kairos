@@ -11,7 +11,7 @@
 | `/switches/<name>` | Publisher | `/switches/<name>/pressed` | `std_msgs/msg/Bool` | パラメータ `pressed` を 10 Hz で送る（`{"data": true}`）。GUI のボタンで押す・離す |
 | `/leds/<name>` | Subscriber | `/leds/<name>/on` | `std_msgs/msg/Bool` | `true` を受けている間だけ点灯する。点灯・消灯が変わるとログに出す |
 | `/thermometers/<name>` | Publisher | `/thermometers/<name>/temperature` | `std_msgs/msg/Float32` | パラメータ `temperature`（-20〜60 °C、既定 20）を 10 Hz で送る |
-| `/converters/<name>` | Sub / Pub | Sub: `/converters/<name>/input`<br>Pub: `/converters/<name>/output` | `Float32` -> `Bool` | 入力を受けるたびに、しきい値以上なら `true`、未満なら `false` を送る（変換ノード） |
+| `/converters/<name>` | Sub / Pub | Sub: `/converters/<name>/input`<br>Pub: `/converters/<name>/output` | `Float32` -> `Bool` | 入力を受けるたびに、しきい値以上（`mode: below` のときは以下）なら `true`、それ以外なら `false` を送る（変換ノード） |
 | `/servos/<name>` | Subscriber | `/servos/<name>/angle` | `std_msgs/msg/Float32` | 受けた角度に腕を回す。0〜180° の外は端で止め、範囲を出るたびに 1 回警告する。起動時は 90° |
 | `/buzzers/<name>` | Subscriber | `/buzzers/<name>/on` | `std_msgs/msg/Bool` | `true` を受けている間だけ鳴る。鳴る・止まるが変わるとログに出す。GUI では音を出さず、カードの表示で示す |
 | `/device_manager` | Service | — | `kairos_interfaces/srv/*` | センサー・モーター・スイッチ・LED・温度センサー・変換ノード・サーボ・ブザーの起動と停止（1.2 参照） |
@@ -102,7 +102,8 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | `/switches/<name>` | `topic` | string | `~/pressed` | 出力トピック。`/emergency_stop` にすると非常停止ボタンになる |
 | `/thermometers/<name>` | `temperature` | double | `20.0` | 温度（°C）。-20〜60 の外は拒否する |
 | `/thermometers/<name>` | `topic` | string | `~/temperature` | 出力トピック |
-| `/converters/<name>` | `threshold` | double | `30.0` | この値以上の入力を `true` にする |
+| `/converters/<name>` | `threshold` | double | `30.0` | 入力と比べる値 |
+| `/converters/<name>` | `mode` | string | `above` | `above`: しきい値以上で `true`（暑い）。`below`: しきい値以下で `true`（近い・暗い）。ほかの値は拒否する |
 | `/converters/<name>` | `topic` | string | `~/input` | 入力トピック（`Float32`）。温度センサーやセンサーの出力にする |
 | `/converters/<name>` | `output_topic` | string | `~/output` | 出力トピック（`Bool`）。LED の入力や `/emergency_stop` にする |
 | `/servos/<name>` | `topic` | string | `~/angle` | 入力トピック（`Float32`）。距離センサーの出力にすると、距離に合わせて腕が動く |

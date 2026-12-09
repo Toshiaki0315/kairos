@@ -60,6 +60,32 @@ def test_converter_turns_values_at_or_above_its_threshold_into_true(ros):
     assert spin_until(nodes, lambda: probe.send(35.0) or last() is False)
 
 
+def test_converter_in_below_mode_turns_values_at_or_below_its_threshold_into_true(ros):
+    converter = ros.add(ThresholdConverterNode('hot', parameter_overrides=[
+        Parameter('mode', value='below'),
+        Parameter('threshold', value=20.0),
+    ]))
+    probe = ros.add(Probe())
+    nodes = [converter, probe]
+
+    def last():
+        return probe.bools[-1] if probe.bools else None
+
+    assert spin_until(nodes, lambda: probe.send(25.0) or last() is False)
+    assert spin_until(nodes, lambda: probe.send(20.0) or last() is True)
+    assert spin_until(nodes, lambda: probe.send(5.0) or last() is True)
+
+
+def test_converter_mode_defaults_to_above_and_rejects_unknown_modes(ros):
+    converter = ros.add(ThresholdConverterNode('hot'))
+    assert converter.get_parameter('mode').value == 'above'
+
+    result = converter.set_parameters([Parameter('mode', value='sideways')])[0]
+    assert not result.successful
+    assert 'above' in result.reason and 'below' in result.reason
+    assert converter.set_parameters([Parameter('mode', value='below')])[0].successful
+
+
 def test_converter_input_and_output_can_be_remapped_separately(ros):
     converter = ros.add(ThresholdConverterNode('hot'))
     probe = ros.add(Probe(bools='/alarm', send='/my_temperature'))

@@ -1,16 +1,20 @@
-"""/virtual_motor: a motor that follows /cmd_vel."""
+"""Virtual motor: follows the speed commands sent to it."""
 import rclpy
 from geometry_msgs.msg import Twist
 from rclpy.node import Node
 
+MOTOR_NAMESPACE = '/motors'
+DEFAULT_MOTOR_NAME = 'main'
+
 
 class VirtualMotorNode(Node):
-    """Subscribes to /cmd_vel and keeps the latest commanded linear.x."""
+    """Node /motors/<name>: subscribes to /motors/<name>/cmd_vel and keeps the latest linear.x."""
 
-    def __init__(self, **kwargs):
-        super().__init__('virtual_motor', **kwargs)
+    def __init__(self, name: str = DEFAULT_MOTOR_NAME, **kwargs):
+        super().__init__(name, namespace=MOTOR_NAMESPACE, **kwargs)
         self.linear_x = 0.0
-        self.create_subscription(Twist, '/cmd_vel', self._on_cmd_vel, 10)
+        # "~/cmd_vel" expands to /motors/<name>/cmd_vel.
+        self.create_subscription(Twist, '~/cmd_vel', self._on_cmd_vel, 10)
 
     def _on_cmd_vel(self, msg: Twist):
         if msg.linear.x != self.linear_x:

@@ -1,48 +1,68 @@
 import { describe, expect, it } from 'vitest';
+import { deviceGraph } from '../test/rosGraphFixtures';
 import { buildGraph, edgeIdsForTopic } from './graphModel';
 
 describe('buildGraph', () => {
-  const { nodes, edges } = buildGraph();
-  const byId = new Map(nodes.map((n) => [n.id, n]));
+  it('turns every ROS node and topic into a graph node', () => {
+    const { nodes } = buildGraph(deviceGraph(['front'], ['main']));
 
-  it('contains the three ROS nodes and two topics from the spec', () => {
-    const rosNodes = nodes.filter((n) => n.type === 'rosNode').map((n) => n.data.label);
-    const topics = nodes.filter((n) => n.type === 'topic').map((n) => n.data.label);
-    expect(rosNodes).toEqual(['/virtual_distance_sensor', '/safety_controller', '/virtual_motor']);
-    expect(topics).toEqual(['/sensor/distance', '/cmd_vel']);
-  });
-
-  it('connects publishers to topics and topics to subscribers', () => {
-    const links = edges.map((e) => `${byId.get(e.source)!.data.label} -> ${byId.get(e.target)!.data.label}`);
-    expect(links).toEqual([
-      '/virtual_distance_sensor -> /sensor/distance',
-      '/sensor/distance -> /safety_controller',
-      '/safety_controller -> /cmd_vel',
-      '/cmd_vel -> /virtual_motor',
+    expect(nodes.filter((n) => n.type === 'rosNode').map((n) => n.data.label)).toEqual([
+      '/motors/main',
+      '/safety_controller',
+      '/sensors/front',
+    ]);
+    expect(
+      nodes.filter((n) => n.type === 'topic').map((n) => n.type === 'topic' && [n.data.label, n.data.messageType]),
+    ).toEqual([
+      ['/motors/main/cmd_vel', 'geometry_msgs/msg/Twist'],
+      ['/sensors/front/distance', 'std_msgs/msg/Float32'],
     ]);
   });
 
-  it('tags each edge with the topic its messages travel on', () => {
-    expect(edges.map((e) => e.data?.topic)).toEqual([
-      '/sensor/distance',
-      '/sensor/distance',
-      '/cmd_vel',
-      '/cmd_vel',
+  it('connects publishers to topics and topics to subscribers, tagged with the topic', () => {
+    const { nodes, edges } = buildGraph(deviceGraph(['front'], ['main']));
+    const label = new Map(nodes.map((n) => [n.id, n.data.label]));
+
+    expect(edges.map((e) => `${label.get(e.source)} -> ${label.get(e.target)} [${e.data?.topic}]`).sort()).toEqual([
+      '/motors/main/cmd_vel -> /motors/main [/motors/main/cmd_vel]',
+      '/safety_controller -> /motors/main/cmd_vel [/motors/main/cmd_vel]',
+      '/sensors/front -> /sensors/front/distance [/sensors/front/distance]',
+      '/sensors/front/distance -> /safety_controller [/sensors/front/distance]',
     ]);
   });
 
   it('lays the graph out left to right in data-flow order', () => {
-    const xs = ['virtual_distance_sensor', 'topic_sensor_distance', 'safety_controller', 'topic_cmd_vel', 'virtual_motor'].map(
-      (id) => byId.get(id)!.position.x,
-    );
+    const { nodes } = buildGraph(deviceGraph(['front'], ['main']));
+    const x = (label: string) => nodes.find((n) => n.data.label === label)!.position.x;
+
+    const order = ['/sensors/front', '/sensors/front/distance', '/safety_controller', '/motors/main/cmd_vel', '/motors/main'];
+    const xs = order.map(x);
+    expect(new Set(xs).size).toBe(order.length);
     expect([...xs].sort((a, b) => a - b)).toEqual(xs);
+  });
+
+  it('stacks the devices of one column without overlap, centred on the controller', () => {
+    const { nodes } = buildGraph(deviceGraph(['front', 'rear', 'side'], ['left', 'right']));
+    const pos = (label: string) => nodes.find((n) => n.data.label === label)!.position;
+
+    const sensorYs = ['/sensors/front', '/sensors/rear', '/sensors/side'].map((l) => pos(l).y);
+    expect(new Set(['/sensors/front', '/sensors/rear', '/sensors/side'].map((l) => pos(l).x)).size).toBe(1);
+    expect(sensorYs[0]).toBeLessThan(sensorYs[1]);
+    expect(sensorYs[1]).toBeLessThan(sensorYs[2]);
+    expect(sensorYs[1]).toBe(pos('/safety_controller').y);
+    const motorYs = ['/motors/left', '/motors/right'].map((l) => pos(l).y);
+    expect((motorYs[0] + motorYs[1]) / 2).toBe(pos('/safety_controller').y);
+  });
+
+  it('returns an empty graph for an empty ROS graph', () => {
+    expect(buildGraph({ nodes: [], topics: [] })).toEqual({ nodes: [], edges: [] });
   });
 });
 
 describe('edgeIdsForTopic', () => {
   it('returns the publish and subscribe edges of a topic', () => {
-    const { edges } = buildGraph();
-    expect(edgeIdsForTopic(edges, '/cmd_vel')).toHaveLength(2);
+    const { edges } = buildGraph(deviceGraph(['front'], ['left', 'right']));
+    expect(edgeIdsForTopic(edges, '/motors/left/cmd_vel')).toHaveLength(2);
     expect(edgeIdsForTopic(edges, '/unknown')).toEqual([]);
   });
 });

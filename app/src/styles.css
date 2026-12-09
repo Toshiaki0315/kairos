@@ -62,3 +62,13 @@ body { margin: 0; }
 .stats dt { color: #656d76; }
 .stats dd { margin: 0; font-variant-numeric: tabular-nums; }
 .payload { margin: 0; padding: 8px; background: #f6f8fa; border-radius: 6px; font-size: 12px; }
+/* Devices that can be added and removed at runtime */
+.panes { min-height: 0; }
+.add-device { display: flex; gap: 6px; }
+.add-device input { flex: 1; min-width: 0; }
+.device-header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.device-header h3 { margin-bottom: 8px; }
+.remove { font-size: 12px; padding: 2px 8px; color: #cf222e; background: #fff; border: 1px solid #d0d7de; border-radius: 6px; cursor: pointer; }
+.remove:disabled { color: #8c959f; cursor: default; }
+.emulator .error-message { white-space: normal; }
+.graph-empty { color: #656d76; font-size: 13px; padding: 16px; margin: 0; }

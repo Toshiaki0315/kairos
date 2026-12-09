@@ -1,9 +1,11 @@
-"""/virtual_distance_sensor: publishes the distance set from the GUI slider."""
+"""Virtual distance sensor: publishes the distance set from the GUI slider."""
 import rclpy
 from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor
 from rclpy.node import Node
 from std_msgs.msg import Float32
 
+SENSOR_NAMESPACE = '/sensors'
+DEFAULT_SENSOR_NAME = 'front'
 MIN_DISTANCE_CM = 0.0
 MAX_DISTANCE_CM = 100.0
 DEFAULT_DISTANCE_CM = 50.0
@@ -11,14 +13,14 @@ PUBLISH_RATE_HZ = 10.0
 
 
 class DistanceSensorNode(Node):
-    """Publishes the `distance` parameter on /sensor/distance at a fixed rate.
+    """Node /sensors/<name>: publishes its `distance` parameter on /sensors/<name>/distance.
 
     The GUI changes the reading by setting the parameter through
-    /virtual_distance_sensor/set_parameters; values outside 0-100 cm are rejected.
+    /sensors/<name>/set_parameters; values outside 0-100 cm are rejected.
     """
 
-    def __init__(self, **kwargs):
-        super().__init__('virtual_distance_sensor', **kwargs)
+    def __init__(self, name: str = DEFAULT_SENSOR_NAME, **kwargs):
+        super().__init__(name, namespace=SENSOR_NAMESPACE, **kwargs)
         self.declare_parameter(
             'distance',
             DEFAULT_DISTANCE_CM,
@@ -29,7 +31,8 @@ class DistanceSensorNode(Node):
                 ],
             ),
         )
-        self._publisher = self.create_publisher(Float32, '/sensor/distance', 10)
+        # "~/distance" expands to /sensors/<name>/distance.
+        self._publisher = self.create_publisher(Float32, '~/distance', 10)
         self.create_timer(1.0 / PUBLISH_RATE_HZ, self._publish)
 
     def _publish(self):

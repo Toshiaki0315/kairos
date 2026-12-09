@@ -1,115 +1,94 @@
-import { useEffect, useMemo, useState } from 'react';
-import { RosNodes, RosTopics, type Float32Message, type TwistMessage } from '../ros/graph';
+import { useCallback, useEffect, useState } from 'react';
+import { addDevice, removeDevice, type DeviceKind, type DeviceNames } from '../ros/devices';
+import { SAFETY_CONTROLLER_NODE } from '../ros/graph';
 import type { RosClient, RosConnectionState } from '../ros/types';
-import { LatestValueSender } from './LatestValueSender';
-import { MotorWheel } from './MotorWheel';
-import { describeMotion } from './motor';
+import { AddDeviceForm } from './AddDeviceForm';
+import { errorMessage } from './errors';
+import { MotorCard } from './MotorCard';
+import { SensorCard } from './SensorCard';
 
 export interface EmulatorPaneProps {
   client: RosClient;
   connectionState: RosConnectionState;
+  /** Sensors and motors currently in the ROS graph, or null until it has been read. */
+  devices: DeviceNames | null;
+  /** Called after a device was added or removed, so the graph can be re-read right away. */
+  onDevicesChanged: () => void;
 }
 
-const DEFAULT_DISTANCE = 50;
-
-export function EmulatorPane({ client, connectionState }: EmulatorPaneProps) {
+export function EmulatorPane({ client, connectionState, devices, onDevicesChanged }: EmulatorPaneProps) {
   const connected = connectionState === 'connected';
-  const [distance, setDistance] = useState(DEFAULT_DISTANCE);
   const [safetyEnabled, setSafetyEnabled] = useState(true);
-  const [measuredDistance, setMeasuredDistance] = useState<number | null>(null);
-  const [linearX, setLinearX] = useState(0);
   const [error, setError] = useState<string | null>(null);
 
-  const distanceSender = useMemo(
-    () =>
-      new LatestValueSender<number>(
-        (value) => client.setParameter(RosNodes.distanceSensor, 'distance', value),
-        (e) => setError(e.message),
-      ),
-    [client],
-  );
-
-  // roslib queues subscriptions until connected and restores them after reconnecting.
-  useEffect(() => {
-    const unsubscribeDistance = client.subscribe<Float32Message>(
-      RosTopics.distance.name,
-      RosTopics.distance.type,
-      (message) => setMeasuredDistance(message.data),
-    );
-    const unsubscribeCmdVel = client.subscribe<TwistMessage>(
-      RosTopics.cmdVel.name,
-      RosTopics.cmdVel.type,
-      (message) => setLinearX(message.linear.x),
-    );
-    return () => {
-      unsubscribeDistance();
-      unsubscribeCmdVel();
-    };
-  }, [client]);
-
-  // Reflect the nodes' current parameters, which may differ from the defaults.
+  // Reflect the controller's current parameter, which may differ from the default.
   useEffect(() => {
     if (!connected) return;
     let cancelled = false;
-    void Promise.all([
-      client.getParameter(RosNodes.distanceSensor, 'distance'),
-      client.getParameter(RosNodes.safetyController, 'enabled'),
-    ])
-      .then(([currentDistance, enabled]) => {
-        if (cancelled) return;
-        if (typeof currentDistance === 'number') setDistance(currentDistance);
-        if (typeof enabled === 'boolean') setSafetyEnabled(enabled);
+    client
+      .getParameter(SAFETY_CONTROLLER_NODE, 'enabled')
+      .then((enabled) => {
+        if (!cancelled && typeof enabled === 'boolean') setSafetyEnabled(enabled);
       })
       .catch((e: unknown) => {
-        if (!cancelled) setError(e instanceof Error ? e.message : String(e));
+        if (!cancelled) setError(errorMessage(e));
       });
     return () => {
       cancelled = true;
     };
   }, [client, connected]);
 
-  const onDistanceChange = (value: number) => {
-    setError(null);
-    setDistance(value);
-    distanceSender.push(value);
-  };
-
   const onSafetyChange = (enabled: boolean) => {
     setError(null);
     setSafetyEnabled(enabled);
-    client.setParameter(RosNodes.safetyController, 'enabled', enabled).catch((e: unknown) => {
+    client.setParameter(SAFETY_CONTROLLER_NODE, 'enabled', enabled).catch((e: unknown) => {
       setSafetyEnabled(!enabled);
-      setError(e instanceof Error ? e.message : String(e));
+      setError(errorMessage(e));
     });
   };
 
+  const onAdd = async (kind: DeviceKind, name: string) => {
+    setError(null);
+    try {
+      await addDevice(client, kind, name);
+      onDevicesChanged();
+      return true;
+    } catch (e) {
+      setError(errorMessage(e));
+      return false;
+    }
+  };
+
+  const onRemove = (kind: DeviceKind, name: string) => {
+    setError(null);
+    removeDevice(client, kind, name)
+      .then(onDevicesChanged)
+      .catch((e: unknown) => setError(errorMessage(e)));
+  };
+
+  const onDeviceError = useCallback((message: string) => setError(message), []);
+
   return (
     <div className="emulator">
-      <section className="device">
-        <h3>距離センサー <code>/virtual_distance_sensor</code></h3>
-        <label className="slider-row">
-          <input
-            type="range"
-            min={0}
-            max={100}
-            step={1}
-            value={distance}
-            disabled={!connected}
-            aria-label="距離センサー"
-            onChange={(e) => onDistanceChange(Number(e.target.value))}
-          />
-          <span className="value">{distance.toFixed(0)} cm</span>
-        </label>
-        <p className="reading">
-          受信値 <code>/sensor/distance</code>:{' '}
-          <strong data-testid="measured-distance">
-            {measuredDistance === null ? '—' : `${measuredDistance.toFixed(1)} cm`}
-          </strong>
-        </p>
-      </section>
+      <AddDeviceForm connected={connected} onAdd={onAdd} />
+
+      {devices === null && <p className="placeholder">デバイスを読み込んでいます…（ROS 2 への接続を待っています）</p>}
+
+      {devices?.sensors.map((name) => (
+        <SensorCard
+          key={name}
+          client={client}
+          name={name}
+          connected={connected}
+          onError={onDeviceError}
+          onRemove={() => onRemove('sensor', name)}
+        />
+      ))}
 
       <section className="device">
-        <h3>安全制御 <code>/safety_controller</code></h3>
+        <h3>
+          安全制御 <code>/{SAFETY_CONTROLLER_NODE}</code>
+        </h3>
         <label className="toggle-row">
           <input
             type="checkbox"
@@ -118,24 +97,13 @@ export function EmulatorPane({ client, connectionState }: EmulatorPaneProps) {
             aria-label="安全制御"
             onChange={(e) => onSafetyChange(e.target.checked)}
           />
-          {safetyEnabled ? '有効（20 cm 以下で停止）' : '無効（障害物を無視）'}
+          {safetyEnabled ? '有効（最も近いセンサーが 20 cm 以下で全モーター停止）' : '無効（障害物を無視）'}
         </label>
       </section>
 
-      <section className="device">
-        <h3>モーター <code>/virtual_motor</code></h3>
-        <div className="motor">
-          <MotorWheel linearX={linearX} />
-          <div>
-            <p data-testid="motor-motion" className={`motion motion-${describeMotion(linearX)}`}>
-              {describeMotion(linearX)}
-            </p>
-            <p data-testid="motor-speed" className="reading">
-              linear.x = {linearX.toFixed(2)}
-            </p>
-          </div>
-        </div>
-      </section>
+      {devices?.motors.map((name) => (
+        <MotorCard key={name} client={client} name={name} connected={connected} onRemove={() => onRemove('motor', name)} />
+      ))}
 
       {error && (
         <p role="alert" className="error-message">

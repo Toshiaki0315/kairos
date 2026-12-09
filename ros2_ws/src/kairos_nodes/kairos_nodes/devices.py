@@ -1,0 +1,40 @@
+"""Validation rules for adding and removing virtual devices, kept free of rclpy."""
+import re
+from collections.abc import Collection
+from typing import Optional
+
+KINDS = ('sensor', 'motor')
+MAX_DEVICES_PER_KIND = 8
+_NAME = re.compile(r'^[a-z][a-z0-9_]{0,15}$')
+
+
+def _check_kind(kind: str) -> Optional[str]:
+    if kind not in KINDS:
+        return f'unknown kind "{kind}" (expected one of: {", ".join(KINDS)})'
+    return None
+
+
+def check_add(kind: str, name: str, existing: Collection[str]) -> Optional[str]:
+    """Return why a device cannot be added, or None when it can."""
+    error = _check_kind(kind)
+    if error:
+        return error
+    if not _NAME.match(name):
+        return (
+            f'invalid name "{name}": use 1-16 lowercase letters, digits or "_", starting with a letter'
+        )
+    if name in existing:
+        return f'{kind} "{name}" already exists'
+    if len(existing) >= MAX_DEVICES_PER_KIND:
+        return f'cannot add more than {MAX_DEVICES_PER_KIND} {kind}s (limit reached)'
+    return None
+
+
+def check_remove(kind: str, name: str, existing: Collection[str]) -> Optional[str]:
+    """Return why a device cannot be removed, or None when it can."""
+    error = _check_kind(kind)
+    if error:
+        return error
+    if name not in existing:
+        return f'no {kind} named "{name}"'
+    return None

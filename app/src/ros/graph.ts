@@ -1,13 +1,9 @@
-/** Node, topic and message type names from docs/SPEC.md. */
-export const RosNodes = {
-  distanceSensor: 'virtual_distance_sensor',
-  safetyController: 'safety_controller',
-  motor: 'virtual_motor',
-} as const;
+/** Fixed node and message type names from docs/SPEC.md. Device names come from the ROS graph. */
+export const SAFETY_CONTROLLER_NODE = 'safety_controller';
 
-export const RosTopics = {
-  distance: { name: '/sensor/distance', type: 'std_msgs/msg/Float32' },
-  cmdVel: { name: '/cmd_vel', type: 'geometry_msgs/msg/Twist' },
+export const MessageTypes = {
+  float32: 'std_msgs/msg/Float32',
+  twist: 'geometry_msgs/msg/Twist',
 } as const;
 
 export interface Float32Message {

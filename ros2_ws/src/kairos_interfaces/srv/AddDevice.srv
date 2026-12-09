@@ -1,0 +1,8 @@
+# Start a virtual device node inside /device_manager.
+# kind: "sensor" (publishes /sensors/<name>/distance) or "motor" (subscribes /motors/<name>/cmd_vel)
+# name: lowercase letters, digits and "_", starting with a letter (max 16 chars)
+string kind
+string name
+---
+bool success
+string message

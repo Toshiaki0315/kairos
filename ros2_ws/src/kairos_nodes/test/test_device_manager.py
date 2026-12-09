@@ -1,0 +1,123 @@
+import time
+
+import pytest
+from rclpy.executors import SingleThreadedExecutor
+from rclpy.node import Node
+from rclpy.parameter import Parameter
+from std_msgs.msg import Float32
+
+from kairos_interfaces.srv import AddDevice, ListDevices, RemoveDevice
+from kairos_nodes.device_manager import DeviceManagerNode
+
+
+class Harness:
+    """Runs a DeviceManagerNode the way main() does: devices are hosted on the same executor."""
+
+    def __init__(self, ros, sensors=('front',), motors=('main',)):
+        self.executor = SingleThreadedExecutor()
+        self.manager = ros.add(
+            DeviceManagerNode(
+                add_node=self.executor.add_node,
+                remove_node=self.executor.remove_node,
+                parameter_overrides=[
+                    Parameter('initial_sensors', value=list(sensors)),
+                    Parameter('initial_motors', value=list(motors)),
+                ],
+            )
+        )
+        self.client = ros.add(Node('test_client'))
+        self.executor.add_node(self.manager)
+        self.executor.add_node(self.client)
+        self.add = self.client.create_client(AddDevice, '/device_manager/add_device')
+        self.remove = self.client.create_client(RemoveDevice, '/device_manager/remove_device')
+        self.list = self.client.create_client(ListDevices, '/device_manager/list_devices')
+
+    def spin_until(self, condition, timeout=5.0):
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            if condition():
+                return True
+            self.executor.spin_once(timeout_sec=0.05)
+        return condition()
+
+    def call(self, client, request):
+        assert self.spin_until(lambda: client.service_is_ready()), 'service not available'
+        future = client.call_async(request)
+        assert self.spin_until(future.done)
+        return future.result()
+
+    def add_device(self, kind, name):
+        return self.call(self.add, AddDevice.Request(kind=kind, name=name))
+
+    def remove_device(self, kind, name):
+        return self.call(self.remove, RemoveDevice.Request(kind=kind, name=name))
+
+    def devices(self):
+        response = self.call(self.list, ListDevices.Request())
+        return list(response.sensors), list(response.motors)
+
+    def hosted_names(self):
+        return sorted(
+            n.get_fully_qualified_name() for n in self.executor.get_nodes() if n not in (self.manager, self.client)
+        )
+
+    def shutdown(self):
+        self.executor.shutdown()
+
+
+@pytest.fixture
+def harness(ros):
+    h = Harness(ros, sensors=('front',), motors=('left', 'right'))
+    yield h
+    h.shutdown()
+
+
+def test_starts_initial_devices_from_parameters(harness):
+    assert harness.devices() == (['front'], ['left', 'right'])
+    assert harness.hosted_names() == ['/motors/left', '/motors/right', '/sensors/front']
+
+
+def test_added_sensor_runs_and_publishes(harness):
+    response = harness.add_device('sensor', 'rear')
+
+    assert response.success, response.message
+    assert harness.devices() == (['front', 'rear'], ['left', 'right'])
+    readings = []
+    harness.client.create_subscription(Float32, '/sensors/rear/distance', lambda m: readings.append(m.data), 10)
+    assert harness.spin_until(lambda: len(readings) >= 2)
+
+
+def test_added_motor_is_listed_and_hosted(harness):
+    assert harness.add_device('motor', 'center').success
+    assert harness.devices() == (['front'], ['center', 'left', 'right'])
+    assert '/motors/center' in harness.hosted_names()
+
+
+def test_removed_device_stops(harness):
+    response = harness.remove_device('sensor', 'front')
+
+    assert response.success, response.message
+    assert harness.devices() == ([], ['left', 'right'])
+    assert '/sensors/front' not in harness.hosted_names()
+    # The executor keeps spinning without touching the destroyed node.
+    assert harness.add_device('sensor', 'front').success
+    assert harness.devices() == (['front'], ['left', 'right'])
+
+
+@pytest.mark.parametrize(
+    ('kind', 'name', 'reason'),
+    [('sensor', 'front', 'already'), ('sensor', 'Bad-Name', 'name'), ('camera', 'cam', 'kind')],
+)
+def test_rejected_add_reports_why(harness, kind, name, reason):
+    response = harness.add_device(kind, name)
+
+    assert not response.success
+    assert reason in response.message
+    assert harness.devices() == (['front'], ['left', 'right'])
+
+
+def test_rejected_remove_reports_why(harness):
+    response = harness.remove_device('motor', 'nothing')
+
+    assert not response.success
+    assert 'no motor' in response.message

@@ -76,8 +76,7 @@ export class RoslibRosClient implements RosClient {
 
   async setParameter(node: string, name: string, value: ParameterValue): Promise<void> {
     const response = await this.callService<SetParametersResponse>(
-      node,
-      'set_parameters',
+      nodeService(node, 'set_parameters'),
       'rcl_interfaces/srv/SetParameters',
       { parameters: [{ name, value: toParameterValue(value) }] },
     );
@@ -89,16 +88,14 @@ export class RoslibRosClient implements RosClient {
 
   async getParameter(node: string, name: string): Promise<ParameterValue | undefined> {
     const response = await this.callService<GetParametersResponse>(
-      node,
-      'get_parameters',
+      nodeService(node, 'get_parameters'),
       'rcl_interfaces/srv/GetParameters',
       { names: [name] },
     );
     return fromParameterValue(response.values[0]);
   }
 
-  private callService<T>(node: string, service: string, serviceType: string, request: Record<string, unknown>) {
-    const name = `/${node.replace(/^\/+/, '')}/${service}`;
+  callService<T>(name: string, serviceType: string, request: Record<string, unknown>): Promise<T> {
     const handle = new this.lib.Service({ ros: this.ros, name, serviceType });
     return new Promise<T>((resolve, reject) => {
       handle.callService(
@@ -114,4 +111,9 @@ export class RoslibRosClient implements RosClient {
     this.state = next;
     for (const listener of this.listeners) listener(next);
   }
+}
+
+/** '/sensors/front' or 'sensors/front' + 'set_parameters' -> '/sensors/front/set_parameters'. */
+function nodeService(node: string, service: string): string {
+  return `/${node.replace(/^\/+/, '')}/${service}`;
 }

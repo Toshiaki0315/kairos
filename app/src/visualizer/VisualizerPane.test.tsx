@@ -1,31 +1,56 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeAll, describe, expect, it } from 'vitest';
+import type { RosGraph } from '../ros/rosGraph';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
 import { mockReactFlow } from '../test/reactFlowMocks';
+import { deviceGraph } from '../test/rosGraphFixtures';
 import { VisualizerPane } from './VisualizerPane';
 
 beforeAll(() => mockReactFlow());
 
-function setup() {
+const DISTANCE = '/sensors/front/distance';
+const CMD_VEL = '/motors/main/cmd_vel';
+
+function setup(graph: RosGraph | null = deviceGraph(['front'], ['main'])) {
   const client = new FakeRosClient();
   client.state = 'connected';
-  const utils = render(<VisualizerPane client={client} />);
-  return { client, ...utils };
+  const utils = render(<VisualizerPane client={client} graph={graph} />);
+  const update = (next: RosGraph | null) => utils.rerender(<VisualizerPane client={client} graph={next} />);
+  return { client, update, ...utils };
 }
 
 describe('VisualizerPane', () => {
-  it('draws the ROS nodes and topics as a graph', () => {
+  it('explains that the graph appears once ROS 2 is reachable', () => {
+    setup(null);
+    expect(screen.getByText(/接続すると/)).toBeInTheDocument();
+  });
+
+  it('draws the ROS nodes and topics of the graph', () => {
     setup();
-    for (const label of [
-      '/virtual_distance_sensor',
-      '/sensor/distance',
-      '/safety_controller',
-      '/cmd_vel',
-      '/virtual_motor',
-    ]) {
+    for (const label of ['/sensors/front', DISTANCE, '/safety_controller', CMD_VEL, '/motors/main']) {
       expect(screen.getByText(label)).toBeInTheDocument();
     }
+  });
+
+  it('subscribes to every topic with its message type', () => {
+    const { client } = setup();
+    expect(client.subscriberCount(DISTANCE)).toBe(1);
+    expect(client.subscriberCount(CMD_VEL)).toBe(1);
+  });
+
+  it('follows the graph when devices are added and removed', () => {
+    const { client, update } = setup();
+
+    update(deviceGraph(['front', 'rear'], ['main']));
+    expect(screen.getByText('/sensors/rear')).toBeInTheDocument();
+    expect(client.subscriberCount('/sensors/rear/distance')).toBe(1);
+    expect(client.subscriberCount(DISTANCE)).toBe(1);
+
+    update(deviceGraph(['rear'], ['main']));
+    expect(screen.queryByText('/sensors/front')).not.toBeInTheDocument();
+    expect(client.subscriberCount(DISTANCE)).toBe(0);
+    expect(client.subscriberCount('/sensors/rear/distance')).toBe(1);
   });
 
   it('starts with an empty inspector', () => {
@@ -36,38 +61,47 @@ describe('VisualizerPane', () => {
   it('shows the latest payload of a topic after clicking its node', () => {
     const { client } = setup();
     act(() => {
-      client.emit('/sensor/distance', { data: 12 });
-      client.emit('/sensor/distance', { data: 34 });
+      client.emit(DISTANCE, { data: 12 });
+      client.emit(DISTANCE, { data: 34 });
     });
 
-    fireEvent.click(screen.getByText('/sensor/distance'));
+    fireEvent.click(screen.getByText(DISTANCE));
 
-    expect(screen.getByRole('heading', { name: '/sensor/distance' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: DISTANCE })).toBeInTheDocument();
     expect(screen.getByTestId('topic-payload').textContent).toBe(JSON.stringify({ data: 34 }, null, 2));
     expect(screen.getByTestId('topic-count')).toHaveTextContent('2');
   });
 
   it('updates the inspector when new messages arrive on the selected topic', () => {
     const { client } = setup();
-    fireEvent.click(screen.getByText('/cmd_vel'));
+    fireEvent.click(screen.getByText(CMD_VEL));
     expect(screen.getByTestId('topic-payload')).toHaveTextContent('未受信');
 
-    act(() => client.emit('/cmd_vel', { linear: { x: 0.5, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } }));
+    act(() => client.emit(CMD_VEL, { linear: { x: 0.5, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } }));
 
     expect(screen.getByTestId('topic-payload')).toHaveTextContent('"x": 0.5');
+  });
+
+  it('clears the inspector when the selected topic leaves the graph', () => {
+    const { update } = setup();
+    fireEvent.click(screen.getByText(DISTANCE));
+
+    update(deviceGraph([], ['main']));
+
+    expect(screen.queryByRole('heading', { name: DISTANCE })).not.toBeInTheDocument();
   });
 
   it('keeps drawing the selected topic while messages keep arriving', async () => {
     const { client, container } = setup();
     const edgeCount = () => container.querySelectorAll('.react-flow__edge').length;
-    const topicNode = () => container.querySelector<HTMLElement>('.react-flow__node[data-id="topic_sensor_distance"]')!;
+    const topicNode = () => container.querySelector<HTMLElement>(`.react-flow__node[data-id="topic:${DISTANCE}"]`)!;
     await waitFor(() => expect(edgeCount()).toBe(4));
 
-    fireEvent.click(screen.getByText('/sensor/distance'));
+    fireEvent.click(screen.getByText(DISTANCE));
     await act(() => new Promise((r) => setTimeout(r, 20)));
     for (let i = 0; i < 3; i++) {
       await act(async () => {
-        client.emit('/sensor/distance', { data: i });
+        client.emit(DISTANCE, { data: i });
         await new Promise((r) => setTimeout(r, 20));
       });
     }
@@ -78,12 +112,10 @@ describe('VisualizerPane', () => {
 
   it('unsubscribes from topics when unmounted', () => {
     const { client, unmount } = setup();
-    expect(client.subscriberCount('/sensor/distance')).toBe(1);
-    expect(client.subscriberCount('/cmd_vel')).toBe(1);
 
     unmount();
 
-    expect(client.subscriberCount('/sensor/distance')).toBe(0);
-    expect(client.subscriberCount('/cmd_vel')).toBe(0);
+    expect(client.subscriberCount(DISTANCE)).toBe(0);
+    expect(client.subscriberCount(CMD_VEL)).toBe(0);
   });
 });

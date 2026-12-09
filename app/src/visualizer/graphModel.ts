@@ -1,29 +1,19 @@
 import { MarkerType, type Edge, type Node } from '@xyflow/react';
-import { RosNodes, RosTopics } from '../ros/graph';
+import type { RosGraph } from '../ros/rosGraph';
 
 export type RosNodeData = { label: string };
 export type TopicNodeData = { label: string; messageType: string };
-export type RosGraphNode = Node<RosNodeData, 'rosNode'> | Node<TopicNodeData, 'topic'>;
+export type FlowNode = Node<RosNodeData, 'rosNode'> | Node<TopicNodeData, 'topic'>;
 export type PacketEdgeData = { topic: string };
-export type RosGraphEdge = Edge<PacketEdgeData, 'packet'>;
+export type FlowEdge = Edge<PacketEdgeData, 'packet'>;
 
 const COLUMN_WIDTH = 340;
-const ROW_Y = 80;
+const ROW_HEIGHT = 110;
 
-function rosNode(id: string, column: number): RosGraphNode {
-  return { id, type: 'rosNode', position: { x: column * COLUMN_WIDTH, y: ROW_Y }, data: { label: `/${id}` } };
-}
+const nodeId = (name: string) => `node:${name}`;
+const topicId = (name: string) => `topic:${name}`;
 
-function topicNode(id: string, topic: { name: string; type: string }, column: number): RosGraphNode {
-  return {
-    id,
-    type: 'topic',
-    position: { x: column * COLUMN_WIDTH, y: ROW_Y },
-    data: { label: topic.name, messageType: topic.type },
-  };
-}
-
-function edge(source: string, target: string, topic: string): RosGraphEdge {
+function edge(source: string, target: string, topic: string): FlowEdge {
   return {
     id: `${source}->${target}`,
     source,
@@ -34,26 +24,69 @@ function edge(source: string, target: string, topic: string): RosGraphEdge {
   };
 }
 
-/** Node/topic graph from docs/SPEC.md, laid out left to right in data-flow order. */
-export function buildGraph(): { nodes: RosGraphNode[]; edges: RosGraphEdge[] } {
-  const distanceTopic = 'topic_sensor_distance';
-  const cmdVelTopic = 'topic_cmd_vel';
-  const nodes = [
-    rosNode(RosNodes.distanceSensor, 0),
-    topicNode(distanceTopic, RosTopics.distance, 1),
-    rosNode(RosNodes.safetyController, 2),
-    topicNode(cmdVelTopic, RosTopics.cmdVel, 3),
-    rosNode(RosNodes.motor, 4),
-  ];
-  const edges = [
-    edge(RosNodes.distanceSensor, distanceTopic, RosTopics.distance.name),
-    edge(distanceTopic, RosNodes.safetyController, RosTopics.distance.name),
-    edge(RosNodes.safetyController, cmdVelTopic, RosTopics.cmdVel.name),
-    edge(cmdVelTopic, RosNodes.motor, RosTopics.cmdVel.name),
-  ];
-  return { nodes, edges };
+/**
+ * Column of every vertex: the length of the longest path reaching it, so data
+ * flows left to right (sensor -> topic -> controller -> topic -> motor).
+ */
+function columns(ids: string[], edges: FlowEdge[]): Map<string, number> {
+  const column = new Map(ids.map((id) => [id, 0]));
+  // At most |V| rounds of relaxation; the bound also stops on accidental cycles.
+  for (let round = 0; round < ids.length; round++) {
+    let changed = false;
+    for (const e of edges) {
+      const next = column.get(e.source)! + 1;
+      if (next > column.get(e.target)!) {
+        column.set(e.target, next);
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  return column;
 }
 
-export function edgeIdsForTopic(edges: RosGraphEdge[], topic: string): string[] {
+/** Graph for React Flow: ROS nodes and topics as cards, edges from publishers to subscribers through topics. */
+export function buildGraph(graph: RosGraph): { nodes: FlowNode[]; edges: FlowEdge[] } {
+  const edges = graph.nodes.flatMap((node) => [
+    ...node.publishing.map((topic) => edge(nodeId(node.name), topicId(topic), topic)),
+    ...node.subscribing.map((topic) => edge(topicId(topic), nodeId(node.name), topic)),
+  ]);
+
+  const flowNodes: FlowNode[] = [
+    ...graph.nodes.map((n): FlowNode => ({
+      id: nodeId(n.name),
+      type: 'rosNode',
+      position: { x: 0, y: 0 },
+      data: { label: n.name },
+    })),
+    ...graph.topics.map((t): FlowNode => ({
+      id: topicId(t.name),
+      type: 'topic',
+      position: { x: 0, y: 0 },
+      data: { label: t.name, messageType: t.type },
+    })),
+  ];
+
+  const column = columns(
+    flowNodes.map((n) => n.id),
+    edges,
+  );
+  const byColumn = new Map<number, FlowNode[]>();
+  for (const node of flowNodes) {
+    const c = column.get(node.id)!;
+    byColumn.set(c, [...(byColumn.get(c) ?? []), node]);
+  }
+  // Each column is sorted by name and centred on y = 0.
+  for (const [c, members] of byColumn) {
+    members.sort((a, b) => a.data.label.localeCompare(b.data.label));
+    members.forEach((node, row) => {
+      node.position = { x: c * COLUMN_WIDTH, y: (row - (members.length - 1) / 2) * ROW_HEIGHT };
+    });
+  }
+
+  return { nodes: flowNodes, edges };
+}
+
+export function edgeIdsForTopic(edges: FlowEdge[], topic: string): string[] {
   return edges.filter((e) => e.data?.topic === topic).map((e) => e.id);
 }

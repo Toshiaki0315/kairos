@@ -1,4 +1,4 @@
-import { vi } from 'vitest';
+import { vi, type Mock } from 'vitest';
 import type { ParameterValue, RosClient, RosConnectionState } from '../types';
 
 /** In-memory RosClient for unit tests. */
@@ -19,6 +19,18 @@ export class FakeRosClient implements RosClient {
   });
 
   getParameter = vi.fn(async (node: string, name: string) => this.params.get(`${node}:${name}`));
+
+  /** Service handlers by full service name; a handler may throw to simulate a failed call. */
+  readonly services = new Map<string, (request: Record<string, unknown>) => unknown>();
+
+  // vi.fn() drops the generic signature, so the mock is typed as both.
+  callService: RosClient['callService'] & Mock = vi.fn(
+    async (service: string, _serviceType: string, request: Record<string, unknown>) => {
+      const handler = this.services.get(service);
+      if (!handler) throw new Error(`${service} failed: no handler in FakeRosClient`);
+      return handler(request);
+    },
+  ) as RosClient['callService'] & Mock;
 
   getConnectionState(): RosConnectionState {
     return this.state;

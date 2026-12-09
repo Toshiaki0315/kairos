@@ -3,7 +3,7 @@
 <package format="3">
   <name>kairos_nodes</name>
   <version>0.1.0</version>
-  <description>Virtual distance sensor, safety controller and motor nodes for KaiRos.</description>
+  <description>Virtual sensors, motors, a safety controller and a device manager for KaiRos.</description>
   <maintainer email="noreply@example.com">KaiRos</maintainer>
   <license>MIT</license>
 
@@ -11,6 +11,7 @@
   <exec_depend>std_msgs</exec_depend>
   <exec_depend>geometry_msgs</exec_depend>
   <exec_depend>rcl_interfaces</exec_depend>
+  <exec_depend>kairos_interfaces</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>rosbridge_server</exec_depend>

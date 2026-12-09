@@ -1,0 +1,110 @@
+"""/device_manager: starts and stops virtual sensors and motors at runtime."""
+from collections.abc import Callable
+
+import rclpy
+from rcl_interfaces.msg import ParameterDescriptor
+from rclpy.executors import SingleThreadedExecutor
+from rclpy.node import Node
+
+from kairos_interfaces.srv import AddDevice, ListDevices, RemoveDevice
+from kairos_nodes.devices import check_add, check_remove
+from kairos_nodes.distance_sensor import DistanceSensorNode
+from kairos_nodes.virtual_motor import VirtualMotorNode
+
+DEVICE_FACTORIES = {'sensor': DistanceSensorNode, 'motor': VirtualMotorNode}
+
+
+class DeviceManagerNode(Node):
+    """Hosts sensor and motor nodes in its own process and adds/removes them on request.
+
+    rclpy has no component container, so the manager plays that role: every device
+    is a regular Node handed to the same executor through `add_node`, and taken off
+    it through `remove_node` before it is destroyed.
+
+    Services:
+      ~/add_device (kairos_interfaces/srv/AddDevice)
+      ~/remove_device (kairos_interfaces/srv/RemoveDevice)
+      ~/list_devices (kairos_interfaces/srv/ListDevices)
+
+    Parameters (read once at startup):
+      initial_sensors (string[]): sensors to start with.
+      initial_motors (string[]): motors to start with.
+    """
+
+    def __init__(self, add_node: Callable[[Node], object], remove_node: Callable[[Node], object], **kwargs):
+        super().__init__('device_manager', **kwargs)
+        self._add_node = add_node
+        self._remove_node = remove_node
+        self._devices = {kind: {} for kind in DEVICE_FACTORIES}
+
+        self.declare_parameter('initial_sensors', ['front'], ParameterDescriptor(description='Sensors at startup'))
+        self.declare_parameter('initial_motors', ['main'], ParameterDescriptor(description='Motors at startup'))
+        for kind, parameter in (('sensor', 'initial_sensors'), ('motor', 'initial_motors')):
+            for name in self.get_parameter(parameter).value:
+                error = self.add_device(kind, name)
+                if error:
+                    self.get_logger().error(f'skipping initial {kind}: {error}')
+
+        self.create_service(AddDevice, '~/add_device', self._on_add)
+        self.create_service(RemoveDevice, '~/remove_device', self._on_remove)
+        self.create_service(ListDevices, '~/list_devices', self._on_list)
+
+    def add_device(self, kind: str, name: str):
+        """Start a device; return an error message, or None on success."""
+        error = check_add(kind, name, self._devices.get(kind, {}))
+        if error:
+            return error
+        node = DEVICE_FACTORIES[kind](name)
+        self._devices[kind][name] = node
+        self._add_node(node)
+        self.get_logger().info(f'{kind} added: {node.get_fully_qualified_name()}')
+        return None
+
+    def remove_device(self, kind: str, name: str):
+        """Stop a device; return an error message, or None on success."""
+        error = check_remove(kind, name, self._devices.get(kind, {}))
+        if error:
+            return error
+        node = self._devices[kind].pop(name)
+        self._remove_node(node)
+        node.destroy_node()
+        self.get_logger().info(f'{kind} removed: /{kind}s/{name}')
+        return None
+
+    def _on_add(self, request, response):
+        error = self.add_device(request.kind, request.name)
+        response.success = error is None
+        response.message = error or f'{request.kind} "{request.name}" added'
+        return response
+
+    def _on_remove(self, request, response):
+        error = self.remove_device(request.kind, request.name)
+        response.success = error is None
+        response.message = error or f'{request.kind} "{request.name}" removed'
+        return response
+
+    def _on_list(self, _request, response):
+        response.sensors = sorted(self._devices['sensor'])
+        response.motors = sorted(self._devices['motor'])
+        return response
+
+    def destroy_node(self):
+        for kind, devices in self._devices.items():
+            for name in list(devices):
+                self.remove_device(kind, name)
+        return super().destroy_node()
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    executor = SingleThreadedExecutor()
+    manager = DeviceManagerNode(add_node=executor.add_node, remove_node=executor.remove_node)
+    executor.add_node(manager)
+    try:
+        executor.spin()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        manager.destroy_node()
+        executor.shutdown()
+        rclpy.try_shutdown()

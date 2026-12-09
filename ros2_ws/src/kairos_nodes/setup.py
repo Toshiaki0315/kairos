@@ -15,13 +15,15 @@ setup(
     ],
     install_requires=['setuptools'],
     zip_safe=True,
-    description='Virtual distance sensor, safety controller and motor nodes for KaiRos.',
+    description='Virtual sensors, motors, a safety controller and a device manager for KaiRos.',
     license='MIT',
     entry_points={
         'console_scripts': [
             'virtual_distance_sensor = kairos_nodes.distance_sensor:main',
             'safety_controller = kairos_nodes.safety_controller:main',
             'virtual_motor = kairos_nodes.virtual_motor:main',
+            'device_manager = kairos_nodes.device_manager:main',
+            'graph_inspector = kairos_nodes.graph_inspector:main',
         ],
     },
 )

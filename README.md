@@ -7,11 +7,12 @@ ROS 2 は Colima 上の Docker コンテナで動き、アプリは rosbridge �
 
 - **ヘッダー**: ボタン1つで Colima と ROS 2 コンテナを起動・停止できます。コンテナと rosbridge の接続状態を表示します。
 - **Emulator（左ペイン）**
-  - 距離センサーのスライダー（0〜100 cm）
+  - センサーとモーターを、実行中に名前を付けて追加・削除できます。
+  - センサーごとの距離スライダー（0〜100 cm）
   - 安全制御ノードの有効/無効トグル
-  - `linear.x` に合わせて回るモーター
+  - `linear.x` に合わせて回るモーター（モーターごと）
 - **Visualizer（右ペイン）**
-  - ノードとトピックの関係を React Flow のグラフで表示します。
+  - 実際の ROS グラフから、ノードとトピックの関係を React Flow のグラフで表示します。デバイスを増やしたり減らしたりすると、グラフも変わります。
   - メッセージが届くたびに、エッジの上をパケットが流れます。
   - エッジかトピックをクリックすると、最新のメッセージの中身と受信レート（Hz）をインスペクタに表示します。
 
@@ -27,24 +28,35 @@ flowchart LR
     Docker["Docker Engine"]
     subgraph C["ROS 2 Jazzy コンテナ（Docker Engine 上で動作）"]
       RB["rosbridge<br/>:9090"]
-      S["/virtual_distance_sensor"]
+      DM["/device_manager<br/>/graph_inspector"]
+      S1["/sensors/front"]
+      S2["/sensors/rear"]
       SC["/safety_controller"]
-      M["/virtual_motor"]
+      M1["/motors/left"]
+      M2["/motors/right"]
     end
   end
   UI -- "WebSocket (roslibjs)" --> RB
+  RB -. "追加・削除 / グラフ取得" .-> DM
   Main -- "colima start<br/>docker compose up / down" --> Docker
-  S -- "/sensor/distance" --> SC
-  SC -- "/cmd_vel" --> M
+  S1 -- "/sensors/front/distance" --> SC
+  S2 -- "/sensors/rear/distance" --> SC
+  SC -- "/motors/left/cmd_vel" --> M1
+  SC -- "/motors/right/cmd_vel" --> M2
 ```
+
+図はセンサー2台・モーター2台の例です（起動直後はセンサー `front` とモーター `main` が1台ずつ）。
 
 | ノード | 役割 | 動き |
 | :--- | :--- | :--- |
-| `/virtual_distance_sensor` | Publisher | パラメータ `distance` の値を `/sensor/distance` に 10 Hz で送る |
-| `/safety_controller` | Sub / Pub | 距離が 20 cm 以下なら `/cmd_vel` の `linear.x = 0.0`、それ以外は `0.5` を送る |
-| `/virtual_motor` | Subscriber | `/cmd_vel` を受け取り、速度が変わるとログに出す |
+| `/sensors/<name>` | Publisher | パラメータ `distance` の値を `/sensors/<name>/distance` に 10 Hz で送る |
+| `/safety_controller` | Sub / Pub | 全センサーを購読し（ファンイン）、最も近い距離が 20 cm 以下なら `linear.x = 0.0`、それ以外は `0.5` をモーターごとのトピックに送る（ファンアウト）。センサーが1台もないときは止める |
+| `/motors/<name>` | Subscriber | `/motors/<name>/cmd_vel` を受け取り、速度が変わるとログに出す |
+| `/device_manager` | Service | センサーとモーターのノードを自分のプロセス内で起動・停止する |
+| `/graph_inspector` | Service | GUI が描く ROS グラフを1回の呼び出しで返す |
 
-GUI のスライダーやトグルは、各ノードの ROS 2 パラメータを `set_parameters` サービスで書き換えます。詳しくは [docs/SPEC.md](docs/SPEC.md) を参照してください。
+安全制御は 0.5 秒ごとに ROS グラフを調べて、増えたセンサー・モーターを自動で見つけます。
+GUI のスライダーやトグルは、各ノードの ROS 2 パラメータを `set_parameters` サービスで書き換えます。デバイスの追加・削除は `/device_manager` のサービスを呼びます。詳しくは [docs/SPEC.md](docs/SPEC.md) を参照してください。
 
 ## 前提環境
 
@@ -94,9 +106,11 @@ npm run dev
    - 初回はイメージのビルドに数分かかります。2回目以降は数秒です。
    - ROS 2 が動いていてもヘッダーの rosbridge 表示が「接続済み」になるまでは、Emulator を操作できません。
 2. 距離スライダーを 20 cm 以下にすると、モーターが止まります。
-3. 安全制御のトグルを外すと、障害物があってもモーターは回り続けます。
-4. Visualizer のエッジかトピックをクリックすると、流れているメッセージと受信レートを確認できます。
-5. 「停止」を押すと ROS 2 コンテナを止めます。他の作業に影響しないよう、Colima 自体は止めません。
+3. Emulator 上部のフォームで種類と名前（例: センサー `rear`、モーター `left`）を選んで「追加」を押すと、デバイスが増えます。どれか1台のセンサーが 20 cm 以下になると、全モーターが止まります。各カードの「削除」で減らせます。
+   - 名前は英小文字・数字・`_` の 1〜16 文字で、英小文字から始めます。種類ごとに最大 8 台です。
+4. 安全制御のトグルを外すと、障害物があってもモーターは回り続けます。
+5. Visualizer のエッジかトピックをクリックすると、流れているメッセージと受信レートを確認できます。
+6. 「停止」を押すと ROS 2 コンテナを止めます。追加したデバイスは残らず、次の起動では最初の構成に戻ります。他の作業に影響しないよう、Colima 自体は止めません。
 
 ### ROS 2 バックエンドだけを使う
 
@@ -108,6 +122,16 @@ docker compose -f docker/docker-compose.yml up -d --build
 
 # 停止
 docker compose -f docker/docker-compose.yml down
+```
+
+コンテナの中から、デバイスをコマンドで追加・削除することもできます。
+
+```bash
+docker compose -f docker/docker-compose.yml exec ros2 bash -lc 'source /ros2_ws/install/setup.bash && ros2 service call /device_manager/add_device kairos_interfaces/srv/AddDevice "{kind: sensor, name: rear}"'
+```
+
+```bash
+docker compose -f docker/docker-compose.yml exec ros2 bash -lc 'source /ros2_ws/install/setup.bash && ros2 service call /device_manager/remove_device kairos_interfaces/srv/RemoveDevice "{kind: sensor, name: rear}"'
 ```
 
 ## テスト
@@ -161,7 +185,9 @@ kairos/
 │       ├── ros/              # roslibjs を包んだ通信層（RosClient）
 │       └── visualizer/       # Visualizer ペイン（グラフ、パケット、インスペクタ）
 ├── docker/                   # ROS 2 コンテナの Dockerfile と compose ファイル
-├── ros2_ws/src/kairos_nodes/ # ROS 2 ノード（Python）とテスト
+├── ros2_ws/src/
+│   ├── kairos_nodes/         # ROS 2 ノード（Python）とテスト
+│   └── kairos_interfaces/    # デバイス管理・グラフ取得のサービス定義
 └── docs/                     # 仕様書
 ```
 

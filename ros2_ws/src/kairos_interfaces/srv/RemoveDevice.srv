@@ -1,0 +1,6 @@
+# Stop a virtual device node that /device_manager started.
+string kind
+string name
+---
+bool success
+string message

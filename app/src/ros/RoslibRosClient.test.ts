@@ -170,4 +170,33 @@ describe('RoslibRosClient', () => {
     service.respond({ values: [{ type: 1, bool_value: false }] });
     await expect(pending).resolves.toBe(false);
   });
+
+  it('calls any service by name and resolves with its response', async () => {
+    const fake = createFakeRoslib();
+    const client = new RoslibRosClient(fake.lib);
+
+    const pending = client.callService('/device_manager/add_device', 'kairos_interfaces/srv/AddDevice', {
+      kind: 'sensor',
+      name: 'rear',
+    });
+    const service = fake.services[0];
+
+    expect(service.options).toMatchObject({
+      name: '/device_manager/add_device',
+      serviceType: 'kairos_interfaces/srv/AddDevice',
+    });
+    expect(service.lastRequest()).toEqual({ kind: 'sensor', name: 'rear' });
+    service.respond({ success: true, message: 'ok' });
+    await expect(pending).resolves.toEqual({ success: true, message: 'ok' });
+  });
+
+  it('rejects with the service name when a call fails', async () => {
+    const fake = createFakeRoslib();
+    const client = new RoslibRosClient(fake.lib);
+
+    const pending = client.callService('/rosapi/nodes', 'rosapi_msgs/srv/Nodes', {});
+    fake.services[0].fail('timeout');
+
+    await expect(pending).rejects.toThrow('/rosapi/nodes failed: timeout');
+  });
 });

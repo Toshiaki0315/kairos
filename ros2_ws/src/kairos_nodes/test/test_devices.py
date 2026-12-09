@@ -1,0 +1,33 @@
+import pytest
+
+from kairos_nodes.devices import MAX_DEVICES_PER_KIND, check_add, check_remove
+
+
+@pytest.mark.parametrize('name', ['front', 'rear_2', 'a', 'x' * 16])
+def test_accepts_valid_names(name):
+    assert check_add('sensor', name, existing=[]) is None
+
+
+@pytest.mark.parametrize('name', ['', 'Front', '2front', 'front-left', 'x' * 17, '/front', 'front/left', ' front'])
+def test_rejects_invalid_names(name):
+    assert 'name' in check_add('sensor', name, existing=[])
+
+
+@pytest.mark.parametrize('kind', ['', 'sensors', 'camera', 'Motor'])
+def test_rejects_unknown_kinds(kind):
+    assert 'kind' in check_add(kind, 'front', existing=[])
+    assert 'kind' in check_remove(kind, 'front', existing=['front'])
+
+
+def test_rejects_duplicate_names_of_the_same_kind():
+    assert 'already' in check_add('motor', 'left', existing=['left'])
+
+
+def test_rejects_more_than_the_limit():
+    existing = [f'm{i}' for i in range(MAX_DEVICES_PER_KIND)]
+    assert 'limit' in check_add('motor', 'extra', existing=existing)
+
+
+def test_remove_requires_an_existing_device():
+    assert check_remove('sensor', 'front', existing=['front']) is None
+    assert 'no sensor' in check_remove('sensor', 'rear', existing=['front'])

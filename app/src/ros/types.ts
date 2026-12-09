@@ -16,4 +16,6 @@ export interface RosClient {
   subscribe<T>(topic: string, messageType: string, callback: (message: T) => void): () => void;
   setParameter(node: string, name: string, value: ParameterValue): Promise<void>;
   getParameter(node: string, name: string): Promise<ParameterValue | undefined>;
+  /** Calls a ROS service by its full name, e.g. /device_manager/add_device. */
+  callService<T>(service: string, serviceType: string, request: Record<string, unknown>): Promise<T>;
 }

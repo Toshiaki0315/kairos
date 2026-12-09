@@ -1,23 +1,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Background, ReactFlow, useNodesState, type EdgeTypes, type NodeTypes } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { RosTopics } from '../ros/graph';
+import type { RosGraph } from '../ros/rosGraph';
 import type { RosClient } from '../ros/types';
 import { RosNodeCard, TopicNodeCard } from './GraphNodes';
 import { Inspector } from './Inspector';
 import { PACKET_TRAVEL_MS, PacketEdge } from './PacketEdge';
-import { buildGraph, edgeIdsForTopic, type RosGraphNode } from './graphModel';
+import { buildGraph, edgeIdsForTopic, type FlowEdge, type FlowNode } from './graphModel';
 import { addPacket, prunePackets, type Packet } from './packets';
 import { TopicMonitor } from './TopicMonitor';
 
 const nodeTypes: NodeTypes = { rosNode: RosNodeCard, topic: TopicNodeCard };
 const edgeTypes: EdgeTypes = { packet: PacketEdge };
-const TOPICS = [RosTopics.distance, RosTopics.cmdVel];
 const MAX_PACKETS_PER_EDGE = 10;
 const REFRESH_MS = 250;
+const EMPTY_MODEL: { nodes: FlowNode[]; edges: FlowEdge[] } = { nodes: [], edges: [] };
 
-export function VisualizerPane({ client }: { client: RosClient }) {
-  const graph = useMemo(buildGraph, []);
+export interface VisualizerPaneProps {
+  client: RosClient;
+  /** The current ROS graph, or null while ROS 2 is not reachable. */
+  graph: RosGraph | null;
+}
+
+export function VisualizerPane({ client, graph }: VisualizerPaneProps) {
+  const model = useMemo(() => (graph ? buildGraph(graph) : EMPTY_MODEL), [graph]);
+  const modelRef = useRef(model);
+  modelRef.current = model;
   const monitor = useMemo(() => new TopicMonitor(), []);
   const nextPacketId = useRef(0);
   const [packets, setPackets] = useState<Record<string, Packet[]>>({});
@@ -25,7 +33,11 @@ export function VisualizerPane({ client }: { client: RosClient }) {
   const [now, setNow] = useState(() => performance.now());
   // React Flow writes measured sizes back through onNodesChange; recreating node
   // objects on every render would discard them and hide the node and its edges.
-  const [nodes, setNodes, onNodesChange] = useNodesState<RosGraphNode>(graph.nodes);
+  const [nodes, setNodes, onNodesChange] = useNodesState<FlowNode>(model.nodes);
+
+  useEffect(() => {
+    setNodes(model.nodes);
+  }, [model, setNodes]);
 
   useEffect(() => {
     setNodes((prev) =>
@@ -34,17 +46,28 @@ export function VisualizerPane({ client }: { client: RosClient }) {
         return node.className === className ? node : { ...node, className };
       }),
     );
-  }, [selectedTopic, setNodes]);
+  }, [model, selectedTopic, setNodes]);
 
+  // Subscribe to the topics in the graph, adding and dropping subscriptions as devices come and go.
+  const subscriptions = useRef(new Map<string, () => void>());
+  const topicsKey = graph?.topics.map((t) => `${t.name}|${t.type}`).join(',') ?? '';
   useEffect(() => {
-    const unsubscribes = TOPICS.map((topic) =>
-      client.subscribe(topic.name, topic.type, (message) => {
+    const wanted = new Map(graph?.topics.map((t) => [t.name, t.type]) ?? []);
+    for (const [topic, unsubscribe] of subscriptions.current) {
+      if (!wanted.has(topic)) {
+        unsubscribe();
+        subscriptions.current.delete(topic);
+      }
+    }
+    for (const [topic, type] of wanted) {
+      if (subscriptions.current.has(topic)) continue;
+      const unsubscribe = client.subscribe(topic, type, (message) => {
         const receivedAt = performance.now();
-        monitor.record(topic.name, message, receivedAt);
+        monitor.record(topic, message, receivedAt);
         setNow(receivedAt);
         setPackets((prev) => {
           const next = { ...prev };
-          for (const edgeId of edgeIdsForTopic(graph.edges, topic.name)) {
+          for (const edgeId of edgeIdsForTopic(modelRef.current.edges, topic)) {
             const packet = { id: nextPacketId.current++, createdAt: receivedAt };
             next[edgeId] = addPacket(prev[edgeId] ?? [], packet, {
               ttlMs: PACKET_TRAVEL_MS,
@@ -53,10 +76,19 @@ export function VisualizerPane({ client }: { client: RosClient }) {
           }
           return next;
         });
-      }),
-    );
-    return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
-  }, [client, graph, monitor]);
+      });
+      subscriptions.current.set(topic, unsubscribe);
+    }
+    // topicsKey stands in for graph.topics so a re-fetched but unchanged graph does not resubscribe.
+  }, [client, monitor, topicsKey]);
+
+  useEffect(() => {
+    const current = subscriptions.current;
+    return () => {
+      for (const unsubscribe of current.values()) unsubscribe();
+      current.clear();
+    };
+  }, [client]);
 
   // Refresh the rate display and clear finished packets when messages stop.
   useEffect(() => {
@@ -76,7 +108,7 @@ export function VisualizerPane({ client }: { client: RosClient }) {
     return () => clearInterval(timer);
   }, []);
 
-  const edges = graph.edges.map((edge) => ({
+  const edges = model.edges.map((edge) => ({
     ...edge,
     data: {
       topic: edge.data!.topic,
@@ -85,29 +117,36 @@ export function VisualizerPane({ client }: { client: RosClient }) {
     },
   }));
 
-  const selected = TOPICS.find((topic) => topic.name === selectedTopic) ?? null;
+  const selected = graph?.topics.find((topic) => topic.name === selectedTopic) ?? null;
+  // Remounting React Flow when the shape of the graph changes re-runs fitView for the new layout.
+  const layoutKey = model.nodes.map((n) => n.id).join(',');
 
   return (
     <div className="visualizer">
       <div className="graph">
-        <ReactFlow
-          nodes={nodes}
-          edges={edges}
-          onNodesChange={onNodesChange}
-          nodeTypes={nodeTypes}
-          edgeTypes={edgeTypes}
-          fitView
-          nodesDraggable={false}
-          nodesConnectable={false}
-          elementsSelectable={false}
-          onNodeClick={(_, node) => {
-            if (node.type === 'topic') setSelectedTopic(node.data.label);
-          }}
-          onEdgeClick={(_, edge) => setSelectedTopic(edge.data?.topic ?? null)}
-          onPaneClick={() => setSelectedTopic(null)}
-        >
-          <Background />
-        </ReactFlow>
+        {graph ? (
+          <ReactFlow
+            key={layoutKey}
+            nodes={nodes}
+            edges={edges}
+            onNodesChange={onNodesChange}
+            nodeTypes={nodeTypes}
+            edgeTypes={edgeTypes}
+            fitView
+            nodesDraggable={false}
+            nodesConnectable={false}
+            elementsSelectable={false}
+            onNodeClick={(_, node) => {
+              if (node.type === 'topic') setSelectedTopic(node.data.label);
+            }}
+            onEdgeClick={(_, edge) => setSelectedTopic(edge.data?.topic ?? null)}
+            onPaneClick={() => setSelectedTopic(null)}
+          >
+            <Background />
+          </ReactFlow>
+        ) : (
+          <p className="graph-empty">ROS 2 に接続すると、ノードとトピックのグラフを表示します。</p>
+        )}
       </div>
       <Inspector topic={selected} stats={selected ? monitor.getStats(selected.name, now) : null} />
     </div>

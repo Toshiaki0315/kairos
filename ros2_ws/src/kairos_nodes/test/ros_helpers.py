@@ -37,6 +37,11 @@ class RosContext:
         self.nodes.append(node)
         return node
 
+    def destroy(self, node):
+        """Destroy a node before the test ends, e.g. to simulate a device being removed."""
+        self.nodes.remove(node)
+        node.destroy_node()
+
     def __exit__(self, *exc):
         for node in self.nodes:
             node.destroy_node()

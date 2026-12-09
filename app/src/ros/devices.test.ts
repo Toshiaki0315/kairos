@@ -1,0 +1,45 @@
+import { describe, it, expect } from 'vitest';
+import { FakeRosClient } from './testing/FakeRosClient';
+import { addDevice, deviceNode, devicesFromGraph, motorTopic, removeDevice, sensorTopic } from './devices';
+
+describe('device names', () => {
+  it('maps devices to their node and topic names', () => {
+    expect(deviceNode('sensor', 'front')).toBe('/sensors/front');
+    expect(deviceNode('motor', 'left')).toBe('/motors/left');
+    expect(sensorTopic('front')).toBe('/sensors/front/distance');
+    expect(motorTopic('left')).toBe('/motors/left/cmd_vel');
+  });
+
+  it('finds sensors and motors among the node names of the graph', () => {
+    const nodes = ['/safety_controller', '/sensors/rear', '/motors/right', '/sensors/front', '/motors/left', '/x/y'];
+    expect(devicesFromGraph(nodes)).toEqual({ sensors: ['front', 'rear'], motors: ['left', 'right'] });
+  });
+});
+
+describe('addDevice / removeDevice', () => {
+  it('calls the device manager services', async () => {
+    const client = new FakeRosClient();
+    client.services.set('/device_manager/add_device', () => ({ success: true, message: 'added' }));
+    client.services.set('/device_manager/remove_device', () => ({ success: true, message: 'removed' }));
+
+    await addDevice(client, 'sensor', 'rear');
+    await removeDevice(client, 'motor', 'left');
+
+    expect(client.callService).toHaveBeenCalledWith('/device_manager/add_device', 'kairos_interfaces/srv/AddDevice', {
+      kind: 'sensor',
+      name: 'rear',
+    });
+    expect(client.callService).toHaveBeenCalledWith(
+      '/device_manager/remove_device',
+      'kairos_interfaces/srv/RemoveDevice',
+      { kind: 'motor', name: 'left' },
+    );
+  });
+
+  it('rejects with the reason the device manager gives', async () => {
+    const client = new FakeRosClient();
+    client.services.set('/device_manager/add_device', () => ({ success: false, message: 'sensor "rear" already exists' }));
+
+    await expect(addDevice(client, 'sensor', 'rear')).rejects.toThrow('sensor "rear" already exists');
+  });
+});

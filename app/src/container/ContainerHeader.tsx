@@ -6,8 +6,16 @@ import type { RosConnectionState } from '../ros/types';
 import { describeRosConnection } from '../ros/rosStatus';
 import type { RosGraph } from '../ros/rosGraph';
 import { GraphSummary } from './GraphSummary';
+import { ModeSwitch, type AppMode } from './ModeSwitch';
 
-export function ContainerHeader({ rosState, graph }: { rosState: RosConnectionState; graph: RosGraph | null }) {
+export interface ContainerHeaderProps {
+  rosState: RosConnectionState;
+  graph: RosGraph | null;
+  mode: AppMode;
+  onModeChange: (mode: AppMode) => void;
+}
+
+export function ContainerHeader({ rosState, graph, mode, onModeChange }: ContainerHeaderProps) {
   const [state, setState] = useState<ContainerState>('idle');
   const [error, setError] = useState<string | null>(null);
 
@@ -28,7 +36,7 @@ export function ContainerHeader({ rosState, graph }: { rosState: RosConnectionSt
   return (
     <header className="header">
       <h1>KaiRos</h1>
-      <span className="mode">Sandbox / 自由実験モード</span>
+      <ModeSwitch mode={mode} onChange={onModeChange} />
       <span className={`status status-${state}`} aria-live="polite">
         {view.label}
       </span>

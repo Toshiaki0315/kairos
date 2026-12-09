@@ -46,7 +46,8 @@ input[type='range'], input[type='checkbox'] { accent-color: var(--accent); paddi
   padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--border);
 }
 .header h1 { font-size: 18px; margin: 0; }
-.mode { font-size: 12px; color: var(--purple); background: var(--purple-soft); border: 1px solid var(--purple); border-radius: 6px; padding: 2px 8px; }
+button.mode { font-size: 12px; color: var(--purple); background: var(--purple-soft); border: 1px solid var(--purple); border-radius: 6px; padding: 2px 8px; }
+button.mode-mission { color: var(--orange); background: var(--orange-soft); border-color: var(--orange); }
 .header button.start:not(:disabled) { background: var(--green); border-color: var(--green); color: #fff; }
 .spacer { flex: 1; }
 .status { padding: 2px 10px; border-radius: 999px; font-size: 13px; background: var(--surface-2); border: 1px solid var(--border); }
@@ -175,3 +176,23 @@ input[type='range'], input[type='checkbox'] { accent-color: var(--accent); paddi
 .parameter-edit { display: flex; gap: 6px; }
 .parameter-edit input { flex: 1; font-family: var(--mono); }
 .parameter-table td:nth-child(3) { width: 55%; }
+
+/* Learning missions (shown under the header in mission mode) */
+.missions { border-bottom: 1px solid var(--border); background: var(--surface); padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; }
+.mission-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.mission-list { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; }
+.mission-list button { display: inline-flex; align-items: center; gap: 6px; }
+.mission-list button[aria-pressed='true'] { border-color: var(--orange); background: var(--orange-soft); }
+.mission-list button.done { color: var(--green); }
+.mission-number { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; background: var(--surface); border: 1px solid currentColor; }
+.mission-progress { margin-left: auto; color: var(--muted); font-size: 13px; }
+.mission-detail { border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); padding: 10px 14px; }
+.mission-detail.done { border-color: var(--green); }
+.mission-heading { display: flex; align-items: center; gap: 10px; }
+.mission-heading h3 { margin: 0; font-size: 15px; }
+.mission-status { font-size: 12px; border-radius: 6px; padding: 1px 8px; color: var(--orange); background: var(--orange-soft); }
+.mission-detail.done .mission-status { color: var(--green); background: var(--green-soft); }
+.mission-goal { margin: 6px 0; }
+.mission-hints { margin: 4px 0 8px; padding-left: 20px; color: var(--muted); font-size: 13px; }
+.mission-actions { display: flex; gap: 8px; }
+.mission-learn { margin: 8px 0 0; font-size: 13px; color: var(--green); }

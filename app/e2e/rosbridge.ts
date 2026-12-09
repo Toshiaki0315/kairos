@@ -19,6 +19,8 @@ interface DeviceList {
   leds: string[];
   thermometers: string[];
   converters: string[];
+  servos: string[];
+  buzzers: string[];
 }
 
 interface DeviceResponse {
@@ -113,6 +115,8 @@ export class Rosbridge {
       ['led', current.leds],
       ['thermometer', current.thermometers],
       ['converter', current.converters],
+      ['servo', current.servos],
+      ['buzzer', current.buzzers],
       ['controller', current.controllers],
     ] as const;
     for (const [kind, names] of groups) {

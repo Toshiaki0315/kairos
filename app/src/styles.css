@@ -113,6 +113,17 @@ button.mode-mission { color: var(--orange); background: var(--orange-soft); bord
 .led-state.on { color: var(--orange); }
 .threshold-row { display: flex; align-items: center; gap: 6px; margin: 6px 0; }
 .threshold-row input { width: 90px; }
+.servo { display: flex; align-items: center; gap: 12px; }
+.servo-dial { fill: var(--surface-2); stroke: var(--border); stroke-width: 2; }
+.servo-arm { stroke: var(--accent); stroke-width: 6; stroke-linecap: round; }
+.servo-hub { fill: var(--text); }
+.buzzer { display: flex; align-items: center; gap: 12px; }
+.buzzer-icon { font-size: 26px; filter: grayscale(1); opacity: 0.5; display: inline-block; }
+.buzzer-icon.on { filter: none; opacity: 1; animation: buzz 0.15s linear infinite alternate; }
+.buzzer-state { font-size: 18px; font-weight: bold; margin: 0; color: var(--muted); }
+.buzzer-state.on { color: var(--red); }
+@keyframes buzz { from { transform: rotate(-12deg); } to { transform: rotate(12deg); } }
+@media (prefers-reduced-motion: reduce) { .buzzer-icon.on { animation: none; } }
 
 /* Visualizer */
 .visualizer-pane { display: flex; flex-direction: column; overflow: hidden; }

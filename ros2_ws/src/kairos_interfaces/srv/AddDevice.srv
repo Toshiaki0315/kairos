@@ -2,7 +2,8 @@
 # kind: "sensor" (publishes /sensors/<name>/distance), "motor" (subscribes /motors/<name>/cmd_vel),
 #       "switch" (publishes /switches/<name>/pressed), "led" (subscribes /leds/<name>/on),
 #       "thermometer" (publishes /thermometers/<name>/temperature),
-#       "converter" (/converters/<name>/input Float32 -> /converters/<name>/output Bool)
+#       "converter" (/converters/<name>/input Float32 -> /converters/<name>/output Bool),
+#       "servo" (subscribes /servos/<name>/angle), "buzzer" (subscribes /buzzers/<name>/on)
 #       or "controller" (the name must be safety_controller)
 # name: lowercase letters, digits and "_", starting with a letter (max 16 chars)
 string kind

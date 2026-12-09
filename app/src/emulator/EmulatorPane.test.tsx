@@ -23,7 +23,7 @@ function setup(
     <EmulatorPane
       client={client}
       connectionState={client.state}
-      devices={next && { switches: [], leds: [], thermometers: [], converters: [], ...next }}
+      devices={next && { switches: [], leds: [], thermometers: [], converters: [], servos: [], buzzers: [], ...next }}
       controllerRunning={controller}
       onDevicesChanged={onDevicesChanged}
     />
@@ -41,6 +41,8 @@ const switchCard = (name: string) => screen.getByRole('region', { name: `スイ�
 const ledCard = (name: string) => screen.getByRole('region', { name: `LED ${name}` });
 const thermometerCard = (name: string) => screen.getByRole('region', { name: `温度センサー ${name}` });
 const converterCard = (name: string) => screen.getByRole('region', { name: `変換ノード ${name}` });
+const servoCard = (name: string) => screen.getByRole('region', { name: `サーボ ${name}` });
+const buzzerCard = (name: string) => screen.getByRole('region', { name: `ブザー ${name}` });
 
 describe('EmulatorPane', () => {
   it('disables the controls while ROS is not connected', () => {
@@ -252,11 +254,51 @@ describe('EmulatorPane', () => {
     expect(client.subscriberCount('/converters/hot/output')).toBe(0);
   });
 
+  it('turns a servo arm to the angle on its input topic, within 0 to 180 degrees', () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], servos: ['arm'] } });
+    const card = within(servoCard('arm'));
+    expect(card.getByTestId('servo-angle')).toHaveTextContent('角度: — （待機中は 90°）');
+
+    act(() => client.emit('/servos/arm/angle', { data: 30 }));
+    expect(card.getByTestId('servo-angle')).toHaveTextContent('角度: 30°');
+    expect(card.getByTestId('servo-arm')).toHaveAttribute('transform', 'rotate(-30 60 60)');
+
+    act(() => client.emit('/servos/arm/angle', { data: 250 }));
+    expect(card.getByTestId('servo-angle')).toHaveTextContent('角度: 180°（250.0 を受信、範囲外）');
+  });
+
+  it('remaps a servo onto a sensor output', async () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], servos: ['arm'] } });
+    const card = within(servoCard('arm'));
+    fireEvent.click(card.getByRole('button', { name: 'サーボ arm の結線を変更' }));
+    fireEvent.change(card.getByRole('textbox', { name: 'サーボ arm の入力トピック' }), {
+      target: { value: '/sensors/front/distance' },
+    });
+    fireEvent.click(card.getByRole('button', { name: '適用' }));
+
+    await waitFor(() => expect(client.subscriberCount('/sensors/front/distance')).toBe(1));
+    expect(client.setParameter).toHaveBeenCalledWith('/servos/arm', 'topic', '/sensors/front/distance');
+  });
+
+  it('sounds a buzzer while its input topic says true', () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], buzzers: ['alarm'] } });
+    const state = within(buzzerCard('alarm')).getByTestId('buzzer-state');
+    expect(state).toHaveTextContent('静か');
+
+    act(() => client.emit('/buzzers/alarm/on', { data: true }));
+    expect(state).toHaveTextContent('鳴っている');
+
+    act(() => client.emit('/buzzers/alarm/on', { data: false }));
+    expect(state).toHaveTextContent('静か');
+  });
+
   it.each([
     ['switch', 'スイッチ'],
     ['led', 'LED'],
     ['thermometer', '温度センサー'],
     ['converter', '変換ノード'],
+    ['servo', 'サーボ'],
+    ['buzzer', 'ブザー'],
   ])('adds a %s and removes it through the device manager', async (kind, label) => {
     const { client, onDevicesChanged, update } = setup({ devices: { sensors: [], motors: [] } });
 
@@ -269,7 +311,14 @@ describe('EmulatorPane', () => {
       name: 'x1',
     });
 
-    const group = { switch: 'switches', led: 'leds', thermometer: 'thermometers', converter: 'converters' }[kind];
+    const group = {
+      switch: 'switches',
+      led: 'leds',
+      thermometer: 'thermometers',
+      converter: 'converters',
+      servo: 'servos',
+      buzzer: 'buzzers',
+    }[kind];
     update({ sensors: [], motors: [], [group!]: ['x1'] });
     fireEvent.click(screen.getByRole('button', { name: `${label} x1 を削除` }));
     await waitFor(() => expect(onDevicesChanged).toHaveBeenCalledTimes(2));

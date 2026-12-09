@@ -7,11 +7,13 @@ from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 
 from kairos_interfaces.srv import AddDevice, ListDevices, RemoveDevice
+from kairos_nodes.buzzer import VirtualBuzzerNode
 from kairos_nodes.converter import ThresholdConverterNode
 from kairos_nodes.devices import check_add, check_remove, CONTROLLER_NAME
 from kairos_nodes.distance_sensor import DistanceSensorNode
 from kairos_nodes.led import VirtualLedNode
 from kairos_nodes.safety_controller import SafetyControllerNode
+from kairos_nodes.servo import VirtualServoNode
 from kairos_nodes.switch import VirtualSwitchNode
 from kairos_nodes.thermometer import VirtualThermometerNode
 from kairos_nodes.virtual_motor import VirtualMotorNode
@@ -23,6 +25,8 @@ DEVICE_FACTORIES = {
     'led': VirtualLedNode,
     'thermometer': VirtualThermometerNode,
     'converter': ThresholdConverterNode,
+    'servo': VirtualServoNode,
+    'buzzer': VirtualBuzzerNode,
     # The controller has a fixed name, checked by check_add.
     'controller': lambda _name: SafetyControllerNode(),
 }
@@ -126,6 +130,8 @@ class DeviceManagerNode(Node):
         response.leds = sorted(self._devices['led'])
         response.thermometers = sorted(self._devices['thermometer'])
         response.converters = sorted(self._devices['converter'])
+        response.servos = sorted(self._devices['servo'])
+        response.buzzers = sorted(self._devices['buzzer'])
         response.controllers = sorted(self._devices['controller'])
         return response
 

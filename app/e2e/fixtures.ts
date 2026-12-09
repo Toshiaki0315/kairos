@@ -41,6 +41,14 @@ export class KaiRos {
     return this.page.getByRole('region', { name: `変換ノード ${name}`, exact: true });
   }
 
+  servo(name: string): Locator {
+    return this.page.getByRole('region', { name: `サーボ ${name}`, exact: true });
+  }
+
+  buzzer(name: string): Locator {
+    return this.page.getByRole('region', { name: `ブザー ${name}`, exact: true });
+  }
+
   /** Changes one topic of a device with its remap editor. */
   async remap(device: Locator, changeButton: string, topicLabel: string, topic: string): Promise<void> {
     await device.getByRole('button', { name: changeButton, exact: true }).click();
@@ -51,7 +59,7 @@ export class KaiRos {
 
   /** Adds a device through the form at the top of the emulator. */
   async addDevice(
-    kind: 'sensor' | 'motor' | 'switch' | 'led' | 'thermometer' | 'converter',
+    kind: 'sensor' | 'motor' | 'switch' | 'led' | 'thermometer' | 'converter' | 'servo' | 'buzzer',
     name: string,
   ): Promise<void> {
     await this.label('種類').selectOption(kind);

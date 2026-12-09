@@ -2,6 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { FakeRosClient } from './testing/FakeRosClient';
 import {
   addDevice,
+  buzzerTopic,
   converterInputTopic,
   converterOutputTopic,
   deviceNode,
@@ -11,6 +12,7 @@ import {
   motorTopic,
   removeDevice,
   resolveTopic,
+  servoTopic,
   sensorTopic,
   switchTopic,
   thermometerTopic,
@@ -31,6 +33,10 @@ describe('device names', () => {
     expect(thermometerTopic('room')).toBe('/thermometers/room/temperature');
     expect(converterInputTopic('hot')).toBe('/converters/hot/input');
     expect(converterOutputTopic('hot')).toBe('/converters/hot/output');
+    expect(deviceNode('servo', 'arm')).toBe('/servos/arm');
+    expect(deviceNode('buzzer', 'alarm')).toBe('/buzzers/alarm');
+    expect(servoTopic('arm')).toBe('/servos/arm/angle');
+    expect(buzzerTopic('alarm')).toBe('/buzzers/alarm/on');
   });
 
   it('finds sensors and motors among the node names of the graph', () => {
@@ -42,6 +48,8 @@ describe('device names', () => {
       leds: [],
       thermometers: [],
       converters: [],
+      servos: [],
+      buzzers: [],
     });
   });
 
@@ -54,12 +62,19 @@ describe('device names', () => {
       leds: ['alarm', 'desk'],
       thermometers: [],
       converters: [],
+      servos: [],
+      buzzers: [],
     });
   });
 
   it('finds thermometers and converters among the node names of the graph', () => {
     const nodes = ['/thermometers/room', '/converters/hot', '/converters/cold'];
     expect(devicesFromGraph(nodes)).toMatchObject({ thermometers: ['room'], converters: ['cold', 'hot'] });
+  });
+
+  it('finds servos and buzzers among the node names of the graph', () => {
+    const nodes = ['/servos/arm', '/buzzers/alarm', '/buzzers/bell'];
+    expect(devicesFromGraph(nodes)).toMatchObject({ servos: ['arm'], buzzers: ['alarm', 'bell'] });
   });
 });
 

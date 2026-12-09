@@ -2,12 +2,14 @@ import { useCallback, useState } from 'react';
 import { SAFETY_CONTROLLER_DEVICE, addDevice, removeDevice, type DeviceKind, type DeviceNames } from '../ros/devices';
 import type { RosClient, RosConnectionState } from '../ros/types';
 import { AddDeviceForm } from './AddDeviceForm';
+import { BuzzerCard } from './BuzzerCard';
 import { ConverterCard } from './ConverterCard';
 import { errorMessage } from './errors';
 import { LedCard } from './LedCard';
 import { MotorCard } from './MotorCard';
 import { SafetyControllerCard } from './SafetyControllerCard';
 import { SensorCard } from './SensorCard';
+import { ServoCard } from './ServoCard';
 import { SwitchCard } from './SwitchCard';
 import { ThermometerCard } from './ThermometerCard';
 
@@ -133,6 +135,28 @@ export function EmulatorPane({
           connected={connected}
           onError={onDeviceError}
           onRemove={() => onRemove('converter', name)}
+        />
+      ))}
+
+      {devices?.servos.map((name) => (
+        <ServoCard
+          key={name}
+          client={client}
+          name={name}
+          connected={connected}
+          onError={onDeviceError}
+          onRemove={() => onRemove('servo', name)}
+        />
+      ))}
+
+      {devices?.buzzers.map((name) => (
+        <BuzzerCard
+          key={name}
+          client={client}
+          name={name}
+          connected={connected}
+          onError={onDeviceError}
+          onRemove={() => onRemove('buzzer', name)}
         />
       ))}
 

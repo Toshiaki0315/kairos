@@ -1,17 +1,20 @@
 import { useState } from 'react';
+import type { ConsoleApi } from '../../electron/ipc';
 import type { RosClient } from '../ros/types';
 import { Inspector } from '../visualizer/Inspector';
 import type { TopicStats } from '../visualizer/TopicMonitor';
+import { ConsolePanel } from './ConsolePanel';
 import { ParameterPanel } from './ParameterPanel';
 import { ServiceCaller } from './ServiceCaller';
 import { TopicInjector, type InjectorPreset } from './TopicInjector';
 
-type Tab = 'inspector' | 'injector' | 'service' | 'parameters';
+type Tab = 'inspector' | 'injector' | 'service' | 'parameters' | 'console';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'inspector', label: 'インスペクタ' },
   { id: 'injector', label: 'トピック送信' },
   { id: 'service', label: 'サービス呼び出し' },
   { id: 'parameters', label: 'パラメータ' },
+  { id: 'console', label: 'コンソール' },
 ];
 
 export interface WorkbenchProps {
@@ -22,10 +25,21 @@ export interface WorkbenchProps {
   parameterNodes: readonly string[];
   selectedTopic: { name: string; type: string } | null;
   stats: TopicStats | null;
+  /** Runs commands in the ROS 2 container; defaults to the one the KaiRos app provides. */
+  consoleApi?: ConsoleApi;
 }
 
-/** Tabs under the graph: the inspector, the topic injector, service calls and parameters. */
-export function Workbench({ client, connected, topics, services, parameterNodes, selectedTopic, stats }: WorkbenchProps) {
+/** Tabs under the graph: the inspector, the topic injector, service calls, parameters and a console. */
+export function Workbench({
+  client,
+  connected,
+  topics,
+  services,
+  parameterNodes,
+  selectedTopic,
+  stats,
+  consoleApi = window.kairos?.console,
+}: WorkbenchProps) {
   const [tab, setTab] = useState<Tab>('inspector');
   const [preset, setPreset] = useState<InjectorPreset | null>(null);
 
@@ -68,6 +82,9 @@ export function Workbench({ client, connected, topics, services, parameterNodes,
         hidden={tab !== 'parameters'}
       >
         <ParameterPanel client={client} connected={connected} nodes={parameterNodes} />
+      </div>
+      <div role="tabpanel" id="workbench-panel-console" aria-labelledby="workbench-tab-console" hidden={tab !== 'console'}>
+        <ConsolePanel api={consoleApi} connected={connected} />
       </div>
     </section>
   );

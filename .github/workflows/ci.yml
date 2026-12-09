@@ -41,6 +41,12 @@ jobs:
           node-version: 22
       - name: Start the ROS 2 stack
         run: docker compose -f docker/docker-compose.yml up -d --build
+      # The app always talks to Docker through Colima's socket, which this runner does not have.
+      # The console tab runs docker itself, so point that path at the runner's Docker.
+      - name: Make Docker reachable at the Colima socket path
+        run: |
+          mkdir -p "$HOME/.colima/default"
+          ln -s /var/run/docker.sock "$HOME/.colima/default/docker.sock"
       - name: Install dependencies and build the app
         working-directory: ./app
         run: |

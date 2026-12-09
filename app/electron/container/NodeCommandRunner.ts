@@ -1,8 +1,8 @@
-import { execFile } from 'node:child_process';
-import type { CommandResult, CommandRunner, RunOptions } from './types';
+import { execFile, spawn } from 'node:child_process';
+import type { CommandResult, CommandRunner, CommandStreamer, RunningCommand, RunOptions } from './types';
 
-/** CommandRunner backed by child_process.execFile (no shell, so arguments are not interpreted). */
-export class NodeCommandRunner implements CommandRunner {
+/** CommandRunner and CommandStreamer backed by child_process (no shell, so arguments are not interpreted). */
+export class NodeCommandRunner implements CommandRunner, CommandStreamer {
   run(command: string, args: string[], env: NodeJS.ProcessEnv, options: RunOptions = {}): Promise<CommandResult> {
     const { timeoutMs = 0 } = options;
     return new Promise((resolve, reject) => {
@@ -16,5 +16,19 @@ export class NodeCommandRunner implements CommandRunner {
         resolve({ stdout, stderr });
       });
     });
+  }
+
+  stream(command: string, args: string[], env: NodeJS.ProcessEnv, onOutput: (chunk: string) => void): RunningCommand {
+    // stdin is closed, so a command that waits for input ends instead of hanging.
+    const child = spawn(command, args, { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    child.stdout.setEncoding('utf8').on('data', onOutput);
+    child.stderr.setEncoding('utf8').on('data', onOutput);
+    const exit = new Promise<number | null>((resolve, reject) => {
+      child.once('error', (error) => {
+        reject(new Error(`${[command, ...args].join(' ')} failed: ${error.message}`, { cause: error }));
+      });
+      child.once('close', (code) => resolve(code));
+    });
+    return { exit, kill: () => void child.kill() };
   }
 }

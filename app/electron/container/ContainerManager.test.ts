@@ -322,6 +322,16 @@ describe('ContainerManager', () => {
     });
   });
 
+  it('hands out the command environment for other docker commands', async () => {
+    const { runner } = createRunner();
+    const manager = createManager(runner, async () => '/custom/bin');
+
+    await expect(manager.commandEnv()).resolves.toEqual({
+      PATH: '/opt/homebrew/bin:/usr/local/bin:/custom/bin:/usr/bin:/bin',
+      DOCKER_HOST: `unix://${HOME}/.colima/default/docker.sock`,
+    });
+  });
+
   it('starts in the idle state', () => {
     const { runner } = createRunner();
     expect(createManager(runner).getState()).toBe('idle');

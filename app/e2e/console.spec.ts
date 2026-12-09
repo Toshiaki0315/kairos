@@ -1,0 +1,46 @@
+import type { Locator } from '@playwright/test';
+import { expect, test } from './fixtures';
+
+// The console tab of the workbench: commands run inside the real ROS 2 container.
+
+async function run(panel: Locator, commandLine: string): Promise<void> {
+  await panel.getByRole('combobox', { name: 'コマンド' }).fill(commandLine);
+  await panel.getByRole('button', { name: '実行', exact: true }).click();
+}
+
+test('a ros2 command runs in the container and shows its output', async ({ kairos }) => {
+  const panel = await kairos.openTab('コンソール');
+  const output = panel.getByRole('log', { name: '出力' });
+
+  await run(panel, 'ros2 topic list');
+
+  await expect(output).toContainText('$ ros2 topic list');
+  await expect(output).toContainText('/sensors/front/distance');
+  await expect(output).toContainText('/motors/main/cmd_vel');
+  await expect(panel.getByRole('button', { name: '実行', exact: true })).toBeVisible();
+});
+
+test('a command that keeps running shows its output as it arrives, until it is stopped', async ({ kairos }) => {
+  const panel = await kairos.openTab('コンソール');
+  const output = panel.getByRole('log', { name: '出力' });
+
+  await run(panel, 'ros2 topic echo /sensors/front/distance');
+  await expect(output).toContainText('data: 50.0');
+
+  await panel.getByRole('button', { name: '停止', exact: true }).click();
+  await expect(output).toContainText('[停止しました]');
+
+  // The command is gone from the container too, not only from the window.
+  await run(panel, 'pgrep -f "topic echo" || echo no-echo-left');
+  await expect(output).toContainText('no-echo-left');
+});
+
+test('a failed command shows its error and exit code, and pipes work', async ({ kairos }) => {
+  const panel = await kairos.openTab('コンソール');
+  const output = panel.getByRole('log', { name: '出力' });
+
+  await run(panel, 'ros2 node list | grep -c safety; echo oops >&2; exit 3');
+
+  await expect(output).toContainText('oops');
+  await expect(output).toContainText('[終了コード 3]');
+});

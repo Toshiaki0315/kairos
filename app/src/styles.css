@@ -209,6 +209,19 @@ button.mode-mission { color: var(--orange); background: var(--orange-soft); bord
 .action-status.succeeded { color: var(--green); border-color: var(--green); }
 .action-status.canceled, .action-status.aborted, .action-status.failed { color: var(--red); border-color: var(--red); }
 .action-caption { font-size: 12px; color: var(--muted); }
+.tf-panel { display: grid; grid-template-columns: 200px 1fr 230px; gap: 16px; height: 100%; min-height: 0; }
+.tf-tree { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
+.tf-tree ul { flex: 1; min-height: 0; overflow: auto; list-style: none; margin: 0; padding: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; font-family: var(--mono); font-size: 12px; line-height: 1.7; }
+.tf-lookup { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.tf-values { display: flex; gap: 18px; font-family: var(--mono); font-size: 15px; font-variant-numeric: tabular-nums; }
+.tf-view { height: 100%; max-height: 230px; aspect-ratio: 1; justify-self: end; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }
+.tf-link { stroke: var(--muted); stroke-width: 1.5; }
+.tf-axis-x { stroke: var(--red); stroke-width: 1.5; }
+.tf-axis-y { stroke: var(--green); stroke-width: 1.5; }
+.tf-frame circle { fill: var(--text); }
+.tf-frame text { fill: var(--muted); font-family: var(--mono); font-size: 8px; }
+.tf-frame.highlighted circle { fill: var(--accent); }
+.tf-frame.highlighted text { fill: var(--text); }
 .action-answers .service-response { max-height: 70px; min-height: 34px; }
 .action-panel .json-editor textarea { height: 70px; }
 .action-panel .injector-log { max-height: 50px; }

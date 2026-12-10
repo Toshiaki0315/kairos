@@ -16,6 +16,15 @@ describe('GraphSummary', () => {
     expect(screen.getByText('⚠ Publisher 重複 1')).toBeInTheDocument();
   });
 
+  it('does not count /tf, which is meant to have several publishers', () => {
+    const graph = deviceGraph(['front'], ['main']);
+    graph.topics.push({ name: '/tf', type: 'tf2_msgs/msg/TFMessage', publishers: 2 });
+
+    render(<GraphSummary graph={graph} />);
+
+    expect(screen.queryByText(/重複/)).not.toBeInTheDocument();
+  });
+
   it('shows nothing until the graph is known', () => {
     const { container } = render(<GraphSummary graph={null} />);
     expect(container).toBeEmptyDOMElement();

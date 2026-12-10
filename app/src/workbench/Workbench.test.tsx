@@ -107,6 +107,16 @@ describe('Workbench', () => {
     expect(client.goals[0]).toMatchObject({ action: '/servos/arm/move', goal: { angle: 30, speed: 30 } });
   });
 
+  it('has a tab for the coordinate frames on /tf', () => {
+    const { client } = setup();
+
+    fireEvent.click(tab('座標系 (tf)'));
+
+    expect(tab('座標系 (tf)')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByText(/座標系はまだ流れていません/)).toBeVisible();
+    expect(client.subscriberCount('/tf')).toBe(1);
+  });
+
   it('has a tab for writing and running a node of one\'s own', () => {
     setup();
 

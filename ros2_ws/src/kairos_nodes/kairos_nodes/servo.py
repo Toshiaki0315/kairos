@@ -1,12 +1,14 @@
 """Virtual servo: turns its arm to the angle it receives, within 0 to 180 degrees."""
 import math
 
+from geometry_msgs.msg import TransformStamped
 from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.node import Node
 from rclpy.task import Future
 from std_msgs.msg import Float32
+from tf2_ros import TransformBroadcaster
 
 from kairos_interfaces.action import MoveServo
 from kairos_nodes.topics import (
@@ -29,6 +31,9 @@ POSITION_PERIOD_S = 0.1
 MOVE_ACTION = '~/move'
 DEFAULT_SPEED = 60.0
 STEP_PERIOD_S = 0.05
+# Coordinate frames: every servo stands on the shared base frame.
+BASE_FRAME = 'base'
+ARM_LENGTH_M = 0.1
 
 
 class VirtualServoNode(Node):
@@ -45,6 +50,10 @@ class VirtualServoNode(Node):
     at a speed instead of at once. It sends feedback while the arm turns, can be cancelled (the
     arm stops where it is), and rejects an angle outside 0-180. A new goal takes over from the
     one in progress, which ends as aborted. Topic commands wait while a goal is in progress.
+
+    It also publishes two coordinate frames on /tf, together with the position: `<name>_arm`,
+    which sits on `base` and is turned by the arm's angle, and `<name>_tip`, the end of the arm,
+    ARM_LENGTH_M along the arm frame's x axis.
     """
 
     def __init__(self, name: str = DEFAULT_SERVO_NAME, **kwargs):
@@ -63,6 +72,7 @@ class VirtualServoNode(Node):
         self._position_publisher = self.create_publisher(
             Float32, full_topic_name(self, POSITION_TOPIC), 10
         )
+        self._tf_broadcaster = TransformBroadcaster(self)
         self.create_timer(POSITION_PERIOD_S, self._publish_position)
         # The goal in progress and the future its execution waits on, or None.
         self._move = None
@@ -158,6 +168,25 @@ class VirtualServoNode(Node):
 
     def _publish_position(self):
         self._position_publisher.publish(Float32(data=float(self.angle)))
+        self._tf_broadcaster.sendTransform(self._frames())
+
+    def _frames(self):
+        name = self.get_name()
+        stamp = self.get_clock().now().to_msg()
+        arm = TransformStamped()
+        arm.header.stamp = stamp
+        arm.header.frame_id = BASE_FRAME
+        arm.child_frame_id = f'{name}_arm'
+        # A turn about the z axis (pointing up, out of the table) by the arm's angle.
+        half = math.radians(self.angle) / 2.0
+        arm.transform.rotation.z = math.sin(half)
+        arm.transform.rotation.w = math.cos(half)
+        tip = TransformStamped()
+        tip.header.stamp = stamp
+        tip.header.frame_id = arm.child_frame_id
+        tip.child_frame_id = f'{name}_tip'
+        tip.transform.translation.x = ARM_LENGTH_M
+        return [arm, tip]
 
 
 def main(args=None):

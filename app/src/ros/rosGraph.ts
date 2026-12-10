@@ -46,6 +46,14 @@ export interface RosGraphAction {
 
 export const GUI_NODE = '/rosbridge_websocket';
 
+/** Topics that are meant to be shared: every node with a coordinate frame publishes on them. */
+const SHARED_TOPICS = new Set(['/tf', '/tf_static']);
+
+/** Whether several nodes publish on a topic whose subscribers would get their messages mixed. */
+export function hasCompetingPublishers(topic: { name: string; publishers: number }): boolean {
+  return topic.publishers > 1 && !SHARED_TOPICS.has(topic.name);
+}
+
 /** Infrastructure nodes that would only clutter the picture. */
 const HIDDEN_NODES = new Set([
   '/rosapi',

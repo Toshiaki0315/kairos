@@ -29,7 +29,7 @@ test('the "receive" template reads what a device publishes', async ({ kairos }) 
   await panel.getByRole('button', { name: '実行', exact: true }).click();
   await expect(output).toContainText('距離: 50 cm', { timeout: 15_000 });
 
-  await kairos.setRange('距離センサー front', 30);
+  await kairos.setRange('距離センサー front の距離', 30);
   await expect(output).toContainText('距離: 30 cm');
 
   await panel.getByRole('button', { name: '停止', exact: true }).click();
@@ -50,7 +50,7 @@ test('the "receive, work on it, send" template drives an LED wired to its topic'
 
   await kairos.remap(kairos.led('desk'), 'LED desk の結線を変更', 'LED desk の入力トピック', '/my_converter/near');
   await expect(kairos.led('desk').getByTestId('led-state')).toHaveText('消灯');
-  await kairos.setRange('距離センサー front', 20);
+  await kairos.setRange('距離センサー front の距離', 20);
   await expect(output).toContainText('距離 20 cm → 近い');
   await expect(kairos.led('desk').getByTestId('led-state')).toHaveText('点灯');
 

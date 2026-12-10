@@ -16,7 +16,7 @@ test('a servo wired to the distance sensor turns with the slider', async ({ kair
   await expect(angle).toHaveText('実際の角度: 50°');
   await expect(kairos.graph).not.toContainText('/servos/arm/angle');
 
-  await kairos.setRange('距離センサー front', 30);
+  await kairos.setRange('距離センサー front の距離', 30);
   await expect(angle).toHaveText('実際の角度: 30°');
 });
 
@@ -71,9 +71,9 @@ test('a converter in "at or below" mode makes a parking sensor out of the distan
   await kairos.remap(converter, '変換ノード near の出力トピックを変更', '変換ノード near の出力トピック', '/buzzers/beep/on');
   await expect(state).toHaveText('静か');
 
-  await kairos.setRange('距離センサー front', 15);
+  await kairos.setRange('距離センサー front の距離', 15);
   await expect(state).toHaveText('鳴っている（ピー）');
 
-  await kairos.setRange('距離センサー front', 50);
+  await kairos.setRange('距離センサー front の距離', 50);
   await expect(state).toHaveText('静か');
 });

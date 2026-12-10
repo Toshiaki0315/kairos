@@ -10,7 +10,7 @@ test('adding and removing devices updates the cards and the graph', async ({ kai
   await expect(kairos.sensor('rear')).toBeVisible();
   await expect(kairos.graph).toContainText('/sensors/rear/distance');
 
-  await kairos.setRange('距離センサー rear', 10);
+  await kairos.setRange('距離センサー rear の距離', 10);
   await expect(kairos.sensor('rear').getByTestId('measured-distance-rear')).toHaveText('10.0 cm');
   await expect(kairos.motorMotion('main')).toHaveText('停止');
 
@@ -18,13 +18,13 @@ test('adding and removing devices updates the cards and the graph', async ({ kai
   await expect(kairos.motorMotion('left')).toHaveText('停止');
   await expect(kairos.graph).toContainText('/motors/left/cmd_vel');
 
-  await kairos.button('センサー rear を削除').click();
+  await kairos.button('距離センサー rear を削除').click();
   await expect(kairos.sensor('rear')).toHaveCount(0);
   await expect(kairos.graph).not.toContainText('/sensors/rear');
   await expect(kairos.motorMotion('main')).toHaveText('前進');
   await expect(kairos.motorMotion('left')).toHaveText('前進');
 
-  await kairos.button('モーター left を削除').click();
+  await kairos.button('DC モーター left を削除').click();
   await expect(kairos.motor('left')).toHaveCount(0);
   await expect(kairos.graph).not.toContainText('/motors/left');
 });
@@ -87,8 +87,8 @@ test('raising the threshold above the measured distance stops the motor', async 
 });
 
 test('remapping the sensor cuts the wire until the controller listens to the new topic', async ({ kairos }) => {
-  await kairos.button('センサー front の結線を変更').click();
-  await kairos.label('センサー front の出力トピック').fill('/my_custom_distance');
+  await kairos.button('距離センサー front の結線を変更').click();
+  await kairos.label('距離センサー front の出力トピック').fill('/my_custom_distance');
   await kairos.sensor('front').getByRole('button', { name: '適用' }).click();
   await expect(kairos.motorMotion('main')).toHaveText('停止');
   await expect(kairos.graph).toContainText('/my_custom_distance');

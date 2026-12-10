@@ -16,7 +16,7 @@ export class KaiRos {
   }
 
   motor(name: string): Locator {
-    return this.page.getByRole('region', { name: `モーター ${name}`, exact: true });
+    return this.page.getByRole('region', { name: `DC モーター ${name}`, exact: true });
   }
 
   motorMotion(name: string): Locator {
@@ -24,7 +24,7 @@ export class KaiRos {
   }
 
   sensor(name: string): Locator {
-    return this.page.getByRole('region', { name: `センサー ${name}`, exact: true });
+    return this.page.getByRole('region', { name: `距離センサー ${name}`, exact: true });
   }
 
   switch(name: string): Locator {

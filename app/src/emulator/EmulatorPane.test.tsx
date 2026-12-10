@@ -35,9 +35,9 @@ function setup(
   return { client, onDevicesChanged, update, ...utils };
 }
 
-const slider = (name: string) => screen.getByRole('slider', { name: `距離センサー ${name}` });
+const slider = (name: string) => screen.getByRole('slider', { name: `距離センサー ${name} の距離` });
 const toggle = () => screen.getByRole('checkbox', { name: '安全制御' });
-const motorCard = (name: string) => screen.getByRole('region', { name: `モーター ${name}` });
+const motorCard = (name: string) => screen.getByRole('region', { name: `DC モーター ${name}` });
 const switchCard = (name: string) => screen.getByRole('region', { name: `スイッチ ${name}` });
 const ledCard = (name: string) => screen.getByRole('region', { name: `LED ${name}` });
 const thermometerCard = (name: string) => screen.getByRole('region', { name: `温度センサー ${name}` });
@@ -52,7 +52,7 @@ describe('EmulatorPane', () => {
     expect(slider('front')).toBeDisabled();
     expect(toggle()).toBeDisabled();
     expect(screen.getByRole('button', { name: '追加' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'センサー front を削除' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '距離センサー front を削除' })).toBeDisabled();
   });
 
   it('follows an input that was rewired from somewhere else, such as a line drawn in the graph', async () => {
@@ -93,9 +93,9 @@ describe('EmulatorPane', () => {
         '加工する',
         '受ける側',
       ]);
-      expect(cardsIn('送る側')).toEqual(['センサー front', '温度センサー room', '照度センサー window', 'スイッチ door']);
+      expect(cardsIn('送る側')).toEqual(['距離センサー front', '温度センサー room', '照度センサー window', 'スイッチ door']);
       expect(cardsIn('加工する')).toEqual(['安全制御', '変換ノード hot']);
-      expect(cardsIn('受ける側')).toEqual(['モーター main', 'サーボ arm', 'LED desk', 'ブザー bell']);
+      expect(cardsIn('受ける側')).toEqual(['DC モーター main', 'サーボ arm', 'LED desk', 'ブザー bell']);
     });
 
     it('says how many cards each group holds', () => {
@@ -487,6 +487,24 @@ describe('EmulatorPane', () => {
     expect(state).toHaveTextContent('静か');
   });
 
+  it('names every kind of device concretely in the add form, in the order of the cards', () => {
+    setup();
+    const options = Array.from(screen.getByRole('combobox', { name: '種類' }).querySelectorAll('option')).map((o) => o.textContent);
+    expect(options).toEqual([
+      '距離センサー',
+      'DC モーター',
+      'スイッチ',
+      'LED',
+      '温度センサー',
+      '照度センサー',
+      '変換ノード',
+      'サーボ',
+      'ブザー',
+    ]);
+    expect(screen.getByText('距離センサー・温度センサー・照度センサー・スイッチ')).toBeInTheDocument();
+    expect(screen.getByText('DC モーター・サーボ・LED・ブザー')).toBeInTheDocument();
+  });
+
   it.each([
     ['switch', 'スイッチ'],
     ['led', 'LED'],
@@ -564,7 +582,7 @@ describe('EmulatorPane', () => {
   it('removes a device through the device manager', async () => {
     const { client, onDevicesChanged } = setup();
 
-    fireEvent.click(screen.getByRole('button', { name: 'モーター main を削除' }));
+    fireEvent.click(screen.getByRole('button', { name: 'DC モーター main を削除' }));
 
     await waitFor(() => expect(onDevicesChanged).toHaveBeenCalled());
     expect(client.callService).toHaveBeenCalledWith(
@@ -654,9 +672,9 @@ describe('EmulatorPane', () => {
 
   it('remaps the output topic of a sensor and follows it', async () => {
     const { client } = setup();
-    fireEvent.click(screen.getByRole('button', { name: 'センサー front の結線を変更' }));
+    fireEvent.click(screen.getByRole('button', { name: '距離センサー front の結線を変更' }));
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'センサー front の出力トピック' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: '距離センサー front の出力トピック' }), {
       target: { value: '/my_custom_distance' },
     });
     fireEvent.click(screen.getByRole('button', { name: '適用' }));
@@ -683,9 +701,9 @@ describe('EmulatorPane', () => {
 
   it('remaps the input topic of a motor', async () => {
     const { client } = setup();
-    fireEvent.click(screen.getByRole('button', { name: 'モーター main の結線を変更' }));
+    fireEvent.click(screen.getByRole('button', { name: 'DC モーター main の結線を変更' }));
 
-    fireEvent.change(screen.getByRole('textbox', { name: 'モーター main の入力トピック' }), {
+    fireEvent.change(screen.getByRole('textbox', { name: 'DC モーター main の入力トピック' }), {
       target: { value: '/custom/cmd' },
     });
     fireEvent.click(screen.getByRole('button', { name: '適用' }));

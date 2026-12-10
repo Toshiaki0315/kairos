@@ -133,7 +133,7 @@ test('a distance sensor, a converter set to "at or below" and a buzzer complete 
   await expect(state).toHaveText('静か');
   await expect(kairos.mission).toContainText('挑戦中');
 
-  await kairos.setRange('距離センサー front', 15);
+  await kairos.setRange('距離センサー front の距離', 15);
   await expect(state).toHaveText('鳴っている（ピー）');
   await expect(kairos.mission).toContainText('達成！');
 });
@@ -190,7 +190,7 @@ test('a node written in the node editor that reads a sensor and drives the motor
   await expect(kairos.mission).toContainText('「受けて、加工して、送る」ノード');
 
   // The node now does the controller's job: an obstacle stops the motor.
-  await kairos.setRange('距離センサー front', 10);
+  await kairos.setRange('距離センサー front の距離', 10);
   await expect(output).toContainText('速さ 0.0');
   await expect(kairos.motorMotion('main')).toHaveText('停止');
 
@@ -241,7 +241,7 @@ test('raising the controller\'s threshold from the console stops the motor farth
   await kairos.selectMission('止まる距離を変える');
 
   // With the default threshold (20 cm), an obstacle at 30 cm does not stop the motor.
-  await kairos.setRange('距離センサー front', 30);
+  await kairos.setRange('距離センサー front の距離', 30);
   await expect(kairos.motorMotion('main')).toHaveText('前進');
   await expect(kairos.mission).toContainText('挑戦中');
 

@@ -67,12 +67,12 @@ export function SensorCard({ client, name, connected, onError, onRemove }: Senso
   }, [client, connected, node, onError]);
 
   return (
-    <section className="device" aria-label={`センサー ${name}`}>
+    <section className="device" aria-label={`距離センサー ${name}`}>
       <div className="device-header">
         <h3>
           距離センサー <code>{node}</code>
         </h3>
-        <button type="button" className="remove" disabled={!connected} aria-label={`センサー ${name} を削除`} onClick={onRemove}>
+        <button type="button" className="remove" disabled={!connected} aria-label={`距離センサー ${name} を削除`} onClick={onRemove}>
           削除
         </button>
       </div>
@@ -84,7 +84,7 @@ export function SensorCard({ client, name, connected, onError, onRemove }: Senso
           step={1}
           value={distance}
           disabled={!connected}
-          aria-label={`距離センサー ${name}`}
+          aria-label={`距離センサー ${name} の距離`}
           onChange={(e) => {
             const value = Number(e.target.value);
             touched.current = true;
@@ -98,7 +98,7 @@ export function SensorCard({ client, name, connected, onError, onRemove }: Senso
         受信値:{' '}
         <strong data-testid={`measured-distance-${name}`}>{measured === null ? '—' : `${measured.toFixed(1)} cm`}</strong>
       </p>
-      <RemapEditor device={`センサー ${name}`} role="出力トピック" topic={topic} connected={connected} onApply={remap} />
+      <RemapEditor device={`距離センサー ${name}`} role="出力トピック" topic={topic} connected={connected} onApply={remap} />
     </section>
   );
 }

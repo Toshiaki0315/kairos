@@ -57,12 +57,12 @@ export function MotorCard({ client, name, connected, onError, onRemove }: MotorC
   const motion = signalLost ? '信号なし' : describeMotion(linearX);
 
   return (
-    <section className="device" aria-label={`モーター ${name}`}>
+    <section className="device" aria-label={`DC モーター ${name}`}>
       <div className="device-header">
         <h3>
-          モーター <code>{node}</code>
+          DC モーター <code>{node}</code>
         </h3>
-        <button type="button" className="remove" disabled={!connected} aria-label={`モーター ${name} を削除`} onClick={onRemove}>
+        <button type="button" className="remove" disabled={!connected} aria-label={`DC モーター ${name} を削除`} onClick={onRemove}>
           削除
         </button>
       </div>
@@ -78,7 +78,7 @@ export function MotorCard({ client, name, connected, onError, onRemove }: MotorC
           <p data-testid="motor-actual-speed" className="reading">
             実際の速度: {actualSpeed === null ? '—' : actualSpeed.toFixed(2)}
           </p>
-          <RemapEditor device={`モーター ${name}`} role="入力トピック" topic={topic} connected={connected} onApply={remap} />
+          <RemapEditor device={`DC モーター ${name}`} role="入力トピック" topic={topic} connected={connected} onApply={remap} />
         </div>
       </div>
     </section>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { deviceNode, servoTopic } from '../ros/devices';
+import { deviceNode, servoPositionTopic, servoTopic } from '../ros/devices';
 import { MessageTypes, type Float32Message } from '../ros/graph';
 import type { RosClient } from '../ros/types';
 import { RemapEditor } from './RemapEditor';
@@ -18,15 +18,20 @@ export interface ServoCardProps {
   onRemove: () => void;
 }
 
-/** Arm of one virtual servo (/servos/<name>), turned to the angle on its input topic. */
+/**
+ * Arm of one virtual servo (/servos/<name>). The arm shows the angle the servo reports on its
+ * position topic; the command on the input topic is shown next to it, so the two can be compared.
+ */
 export function ServoCard({ client, name, connected, onError, onRemove }: ServoCardProps) {
   const node = deviceNode('servo', name);
   const [topic, remap] = useDeviceTopic(client, node, servoTopic(name), connected, onError);
   // Tagged with its topic, so a remap shows "—" until the new topic speaks.
   const [input, setInput] = useState<{ topic: string; value: number } | null>(null);
-  const received = input?.topic === topic ? input.value : null;
-  const angle = received === null ? START_ANGLE : Math.min(Math.max(received, MIN_ANGLE), MAX_ANGLE);
-  const clamped = received !== null && angle !== received;
+  const command = input?.topic === topic ? input.value : null;
+  const outOfRange = command !== null && (command < MIN_ANGLE || command > MAX_ANGLE);
+  const [position, setPosition] = useState<number | null>(null);
+  // Until the servo reports, draw the arm where a servo starts.
+  const angle = position ?? START_ANGLE;
 
   useEffect(
     () =>
@@ -34,6 +39,14 @@ export function ServoCard({ client, name, connected, onError, onRemove }: ServoC
         setInput({ topic, value: message.data }),
       ),
     [client, topic],
+  );
+
+  useEffect(
+    () =>
+      client.subscribe<Float32Message>(servoPositionTopic(name), MessageTypes.float32, (message) =>
+        setPosition(message.data),
+      ),
+    [client, name],
   );
 
   return (
@@ -53,11 +66,14 @@ export function ServoCard({ client, name, connected, onError, onRemove }: ServoC
           <line data-testid="servo-arm" className="servo-arm" x1="60" y1="60" x2="105" y2="60" transform={`rotate(${-angle} 60 60)`} />
           <circle className="servo-hub" cx="60" cy="60" r="5" />
         </svg>
-        <p data-testid="servo-angle" className="reading">
-          {received === null
-            ? `角度: — （待機中は ${START_ANGLE}°）`
-            : `角度: ${angle.toFixed(0)}°${clamped ? `（${received.toFixed(1)} を受信、範囲外）` : ''}`}
-        </p>
+        <div>
+          <p data-testid="servo-command" className="reading">
+            指令: {command === null ? '—' : `${command.toFixed(1)}°${outOfRange ? '（範囲外）' : ''}`}
+          </p>
+          <p data-testid="servo-angle" className="reading">
+            実際の角度: {position === null ? '—' : `${position.toFixed(0)}°`}
+          </p>
+        </div>
       </div>
       <RemapEditor device={`サーボ ${name}`} role="入力トピック" topic={topic} connected={connected} onApply={remap} />
     </section>

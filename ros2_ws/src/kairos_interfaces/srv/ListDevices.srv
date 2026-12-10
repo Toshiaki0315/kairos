@@ -9,3 +9,4 @@ string[] thermometers
 string[] converters
 string[] servos
 string[] buzzers
+string[] light_sensors

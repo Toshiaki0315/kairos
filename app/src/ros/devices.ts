@@ -7,6 +7,7 @@ export type DeviceKind =
   | 'switch'
   | 'led'
   | 'thermometer'
+  | 'light_sensor'
   | 'converter'
   | 'servo'
   | 'buzzer'
@@ -21,6 +22,7 @@ export interface DeviceNames {
   switches: string[];
   leds: string[];
   thermometers: string[];
+  lightSensors: string[];
   converters: string[];
   servos: string[];
   buzzers: string[];
@@ -37,6 +39,7 @@ const NAMESPACES: Record<HardwareKind, string> = {
   switch: '/switches',
   led: '/leds',
   thermometer: '/thermometers',
+  light_sensor: '/light_sensors',
   converter: '/converters',
   servo: '/servos',
   buzzer: '/buzzers',
@@ -72,6 +75,11 @@ export function ledTopic(name: string): string {
 /** Where a thermometer publishes its temperature in °C (std_msgs/Float32). */
 export function thermometerTopic(name: string): string {
   return `/thermometers/${name}/temperature`;
+}
+
+/** Where a light sensor publishes its illuminance in lux (std_msgs/Float32). */
+export function lightSensorTopic(name: string): string {
+  return `/light_sensors/${name}/illuminance`;
 }
 
 /** What a converter reads (std_msgs/Float32) by default. */
@@ -112,6 +120,7 @@ export function devicesFromGraph(nodeNames: string[]): DeviceNames {
     switches: pick('/switches'),
     leds: pick('/leds'),
     thermometers: pick('/thermometers'),
+    lightSensors: pick('/light_sensors'),
     converters: pick('/converters'),
     servos: pick('/servos'),
     buzzers: pick('/buzzers'),

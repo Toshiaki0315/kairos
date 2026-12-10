@@ -4,6 +4,7 @@ import type { RosClient, RosConnectionState } from '../ros/types';
 import { AddDeviceForm } from './AddDeviceForm';
 import { BuzzerCard } from './BuzzerCard';
 import { ConverterCard } from './ConverterCard';
+import { DeviceGroup } from './DeviceGroup';
 import { errorMessage } from './errors';
 import { LedCard } from './LedCard';
 import { MotorCard } from './MotorCard';
@@ -61,104 +62,109 @@ export function EmulatorPane({
 
       {devices === null && <p className="placeholder">デバイスを読み込んでいます…（ROS 2 への接続を待っています）</p>}
 
-      {devices?.sensors.map((name) => (
-        <SensorCard
-          key={name}
-          client={client}
-          name={name}
-          connected={connected}
-          onError={onDeviceError}
-          onRemove={() => onRemove('sensor', name)}
-        />
-      ))}
-
+      {/* In the order the data flows: who sends it, who works on it, who receives it. */}
       {devices && (
-        <SafetyControllerCard
-          client={client}
-          connected={connected}
-          running={controllerRunning}
-          onKill={() => onRemove('controller', SAFETY_CONTROLLER_DEVICE)}
-          onStart={() => void onAdd('controller', SAFETY_CONTROLLER_DEVICE)}
-          onError={onDeviceError}
-        />
+        <DeviceGroup title="送る側" kinds="センサー・温度センサー・スイッチ">
+          {devices.sensors.map((name) => (
+            <SensorCard
+              key={name}
+              client={client}
+              name={name}
+              connected={connected}
+              onError={onDeviceError}
+              onRemove={() => onRemove('sensor', name)}
+            />
+          ))}
+          {devices.thermometers.map((name) => (
+            <ThermometerCard
+              key={name}
+              client={client}
+              name={name}
+              connected={connected}
+              onError={onDeviceError}
+              onRemove={() => onRemove('thermometer', name)}
+            />
+          ))}
+          {devices.switches.map((name) => (
+            <SwitchCard
+              key={name}
+              client={client}
+              name={name}
+              connected={connected}
+              onError={onDeviceError}
+              onRemove={() => onRemove('switch', name)}
+            />
+          ))}
+        </DeviceGroup>
       )}
 
-      {devices?.motors.map((name) => (
-        <MotorCard
-          key={name}
-          client={client}
-          name={name}
-          connected={connected}
-          onError={onDeviceError}
-          onRemove={() => onRemove('motor', name)}
-        />
-      ))}
+      {devices && (
+        <DeviceGroup title="加工する" kinds="安全制御・変換ノード">
+          <SafetyControllerCard
+            client={client}
+            connected={connected}
+            running={controllerRunning}
+            onKill={() => onRemove('controller', SAFETY_CONTROLLER_DEVICE)}
+            onStart={() => void onAdd('controller', SAFETY_CONTROLLER_DEVICE)}
+            onError={onDeviceError}
+          />
+          {devices.converters.map((name) => (
+            <ConverterCard
+              key={name}
+              client={client}
+              name={name}
+              connected={connected}
+              onError={onDeviceError}
+              onRemove={() => onRemove('converter', name)}
+            />
+          ))}
+        </DeviceGroup>
+      )}
 
-      {devices?.switches.map((name) => (
-        <SwitchCard
-          key={name}
-          client={client}
-          name={name}
-          connected={connected}
-          onError={onDeviceError}
-          onRemove={() => onRemove('switch', name)}
-        />
-      ))}
-
-      {devices?.leds.map((name) => (
-        <LedCard
-          key={name}
-          client={client}
-          name={name}
-          connected={connected}
-          onError={onDeviceError}
-          onRemove={() => onRemove('led', name)}
-        />
-      ))}
-
-      {devices?.thermometers.map((name) => (
-        <ThermometerCard
-          key={name}
-          client={client}
-          name={name}
-          connected={connected}
-          onError={onDeviceError}
-          onRemove={() => onRemove('thermometer', name)}
-        />
-      ))}
-
-      {devices?.converters.map((name) => (
-        <ConverterCard
-          key={name}
-          client={client}
-          name={name}
-          connected={connected}
-          onError={onDeviceError}
-          onRemove={() => onRemove('converter', name)}
-        />
-      ))}
-
-      {devices?.servos.map((name) => (
-        <ServoCard
-          key={name}
-          client={client}
-          name={name}
-          connected={connected}
-          onError={onDeviceError}
-          onRemove={() => onRemove('servo', name)}
-        />
-      ))}
-
-      {devices?.buzzers.map((name) => (
-        <BuzzerCard
-          key={name}
-          client={client}
-          name={name}
-          connected={connected}
-          onError={onDeviceError}
-          onRemove={() => onRemove('buzzer', name)}
-        />
-      ))}
+      {devices && (
+        <DeviceGroup title="受ける側" kinds="モーター・サーボ・LED・ブザー">
+          {devices.motors.map((name) => (
+            <MotorCard
+              key={name}
+              client={client}
+              name={name}
+              connected={connected}
+              onError={onDeviceError}
+              onRemove={() => onRemove('motor', name)}
+            />
+          ))}
+          {devices.servos.map((name) => (
+            <ServoCard
+              key={name}
+              client={client}
+              name={name}
+              connected={connected}
+              onError={onDeviceError}
+              onRemove={() => onRemove('servo', name)}
+            />
+          ))}
+          {devices.leds.map((name) => (
+            <LedCard
+              key={name}
+              client={client}
+              name={name}
+              connected={connected}
+              onError={onDeviceError}
+              onRemove={() => onRemove('led', name)}
+            />
+          ))}
+          {devices.buzzers.map((name) => (
+            <BuzzerCard
+              key={name}
+              client={client}
+              name={name}
+              connected={connected}
+              onError={onDeviceError}
+              onRemove={() => onRemove('buzzer', name)}
+            />
+          ))}
+        </DeviceGroup>
+      )}
 
       {error && (
         <p role="alert" className="error-message">

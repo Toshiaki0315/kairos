@@ -28,6 +28,7 @@ function snapshot(
     graph,
     latest: new Map(Object.entries(latest)),
     first: new Map(Object.entries(first)),
+    staticFrames: new Map(),
     parameters: new Map(Object.entries(parameters)),
     now: NOW,
   };
@@ -75,7 +76,7 @@ function withDevices(graph: RosGraph, ...wiring: Wiring[]): RosGraph {
 const on = (data: boolean) => ({ data });
 
 describe('missions', () => {
-  it('are fourteen, each with a goal, what it teaches and at least one hint', () => {
+  it('are fifteen, each with a goal, what it teaches and at least one hint', () => {
     expect(MISSIONS.map((m) => m.id)).toEqual([
       'add-sensor',
       'obstacle-stop',
@@ -91,6 +92,7 @@ describe('missions', () => {
       'farther-stop',
       'action-goal',
       'action-cancel',
+      'static-frame',
     ]);
     for (const mission of MISSIONS) {
       expect(mission.title).not.toBe('');
@@ -293,6 +295,28 @@ describe('missions', () => {
 
     it('watches each servo\'s action status', () => {
       expect(watchedTopics(graph)).toContainEqual({ name: STATUS, type: 'action_msgs/msg/GoalStatusArray' });
+    });
+  });
+
+  describe('static-frame', () => {
+    const graph = withDevices(deviceGraph(['front'], ['main']), { name: '/servos/arm', subscribing: ['/servos/arm/angle'] });
+    /** Fixed frames as /tf_static brought them: child -> parent. */
+    const withFixed = (g: RosGraph, frames: Record<string, string>): MissionSnapshot => ({
+      ...snapshot(g),
+      staticFrames: new Map(
+        Object.entries(frames).map(([child, parent]) => [child, { parent, transform: { x: 0.05, y: 0, yaw: 0 }, seenAt: 0, fixed: true }]),
+      ),
+    });
+
+    it('is complete once a fixed frame hangs from a servo\'s arm or tip', () => {
+      expect(complete('static-frame', withFixed(graph, { gripper: 'arm_tip' }))).toBe(true);
+      expect(complete('static-frame', withFixed(graph, { camera: 'arm_arm' }))).toBe(true);
+    });
+
+    it('is not complete for a fixed frame elsewhere, under a servo that is not there, or with no fixed frame', () => {
+      expect(complete('static-frame', withFixed(graph, { camera: 'base' }))).toBe(false);
+      expect(complete('static-frame', withFixed(graph, { gripper: 'left_tip' }))).toBe(false);
+      expect(complete('static-frame', withFixed(graph, {}))).toBe(false);
     });
   });
 

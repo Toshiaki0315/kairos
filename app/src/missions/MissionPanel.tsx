@@ -1,6 +1,7 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { RosGraph } from '../ros/rosGraph';
 import type { RosClient } from '../ros/types';
+import { TF_MESSAGE_TYPE, TF_STATIC_TOPIC, applyTfMessage, type TfMessage, type TfTree } from '../ros/tf';
 import type { ParameterValue } from '../ros/types';
 import { MISSIONS, parameterKey, watchedParameters, watchedTopics, type Sample } from './missions';
 
@@ -40,6 +41,7 @@ export function MissionPanel({ client, graph }: MissionPanelProps) {
   const [hintsShown, setHintsShown] = useState(0);
   const latest = useRef(new Map<string, Sample>());
   const first = useRef(new Map<string, Sample>());
+  const staticFrames = useRef<TfTree>(new Map());
   const parameters = useRef<ReadonlyMap<string, ParameterValue>>(new Map());
 
   // A key rather than the topic list, so an unchanged graph does not resubscribe.
@@ -57,6 +59,20 @@ export function MissionPanel({ client, graph }: MissionPanelProps) {
     });
     return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
   }, [client, topicsKey]);
+
+  // /tf_static is gathered, not kept as the latest message: each publisher sends its frames once.
+  useEffect(
+    () =>
+      client.subscribe<TfMessage>(
+        TF_STATIC_TOPIC,
+        TF_MESSAGE_TYPE,
+        (message) => {
+          staticFrames.current = applyTfMessage(staticFrames.current, message, Date.now(), true);
+        },
+        { latched: true },
+      ),
+    [client],
+  );
 
   // Same key idea as the topics. Only the values of the parameters watched now are kept.
   const parametersKey = graph ? watchedParameters(graph).map(parameterKey).join(',') : '';
@@ -96,7 +112,14 @@ export function MissionPanel({ client, graph }: MissionPanelProps) {
 
   const check = useEffectEvent(() => {
     if (!graph) return;
-    const snapshot = { graph, latest: latest.current, first: first.current, parameters: parameters.current, now: Date.now() };
+    const snapshot = {
+      graph,
+      latest: latest.current,
+      first: first.current,
+      staticFrames: staticFrames.current,
+      parameters: parameters.current,
+      now: Date.now(),
+    };
     const newlyDone = MISSIONS.filter((m) => !completed.has(m.id) && m.isComplete(snapshot));
     if (newlyDone.length === 0) return;
     const next = new Set([...completed, ...newlyDone.map((m) => m.id)]);

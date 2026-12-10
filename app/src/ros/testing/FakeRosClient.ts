@@ -1,5 +1,13 @@
 import { vi, type Mock } from 'vitest';
-import type { ActionGoal, ActionOutcome, ParameterValue, RosClient, RosConnectionState, RosPublisher } from '../types';
+import type {
+  ActionGoal,
+  ActionOutcome,
+  ParameterValue,
+  RosClient,
+  RosConnectionState,
+  RosPublisher,
+  SubscribeOptions,
+} from '../types';
 
 /** In-memory RosClient for unit tests. */
 export class FakeRosClient implements RosClient {
@@ -98,7 +106,11 @@ export class FakeRosClient implements RosClient {
     };
   }
 
-  subscribe<T>(topic: string, _messageType: string, callback: (message: T) => void): () => void {
+  /** Topics subscribed with { latched: true }. */
+  readonly latchedTopics = new Set<string>();
+
+  subscribe<T>(topic: string, _messageType: string, callback: (message: T) => void, options?: SubscribeOptions): () => void {
+    if (options?.latched) this.latchedTopics.add(topic);
     const set = this.subscriptions.get(topic) ?? new Set();
     const handler = callback as (message: unknown) => void;
     set.add(handler);

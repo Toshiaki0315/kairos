@@ -299,3 +299,36 @@ test('cancelling a slow goal in the action tab completes that mission', async ({
   await expect(panel.getByTestId('action-status')).toHaveText('キャンセル (CANCELED)');
   await expect(kairos.mission).toContainText('達成！');
 });
+
+test('a fixed frame added under the servo\'s tip from the console completes that mission and shows in the tf tab', async ({
+  kairos,
+}) => {
+  await kairos.addDevice('servo', 'arm');
+  await kairos.openMissions();
+  await kairos.selectMission('座標系を足す');
+
+  const consolePanel = await kairos.openTab('コンソール');
+  await consolePanel
+    .getByRole('combobox', { name: 'コマンド' })
+    .fill('ros2 run tf2_ros static_transform_publisher --x 0.05 --frame-id arm_tip --child-frame-id gripper');
+  await consolePanel.getByRole('button', { name: '実行', exact: true }).click();
+
+  await expect(kairos.mission).toContainText('達成！', { timeout: 15_000 });
+  await expect(kairos.mission).toContainText('/tf_static に一度だけ');
+
+  // The tf tab shows it under the tip; with the arm at 90 degrees, it is 15 cm up from the base.
+  const tf = await kairos.openTab('座標系 (tf)');
+  await expect(tf.getByRole('list', { name: '座標系の木' }).getByRole('listitem')).toHaveText([
+    'base',
+    'arm_arm',
+    'arm_tip',
+    'gripper（固定）',
+  ]);
+  await tf.getByRole('combobox', { name: '見る座標系' }).selectOption('gripper');
+  await expect(tf.getByTestId('tf-y')).toHaveText('y: 0.150 m');
+
+  // The publisher keeps running until it is stopped: stop it, so that later tests see no gripper.
+  const again = await kairos.openTab('コンソール');
+  await again.getByRole('button', { name: '停止', exact: true }).click();
+  await expect(again.getByRole('log', { name: '出力' })).toContainText('[停止しました]');
+});

@@ -64,6 +64,15 @@ describe('applyTfMessage', () => {
     expect([...before.keys()]).toEqual(['arm_arm', 'arm_tip']);
   });
 
+  it('marks frames from /tf_static as fixed, and keeps them however long they are silent', () => {
+    const withGripper = applyTfMessage(servo(), message(stamped('arm_tip', 'gripper', 0.05, 0, 0)), 0, true);
+    expect(withGripper.get('gripper')).toMatchObject({ parent: 'arm_tip', fixed: true });
+    expect(withGripper.get('arm_tip')).toMatchObject({ fixed: false });
+
+    // A fixed frame is sent once; the servo's frames come ten times a second and stop when it goes.
+    expect([...pruneStale(withGripper, 60_000).keys()]).toEqual(['gripper']);
+  });
+
   it('reads frame names with or without a leading slash as the same frame', () => {
     const tree = applyTfMessage(EMPTY, message(stamped('/base', '/arm_arm', 0, 0, 0)), 0);
     expect(frameNames(tree)).toEqual(['arm_arm', 'base']);

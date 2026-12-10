@@ -4,6 +4,8 @@
  */
 
 export const TF_TOPIC = '/tf';
+/** Frames that never move are sent once, by each node that has some, on this topic. */
+export const TF_STATIC_TOPIC = '/tf_static';
 export const TF_MESSAGE_TYPE = 'tf2_msgs/msg/TFMessage';
 /** Frames are published at 10 Hz; one that has been silent this long is gone. */
 export const STALE_AFTER_MS = 2000;
@@ -20,6 +22,8 @@ export interface TfFrame {
   transform: Transform2D;
   /** When the transform arrived (milliseconds, the caller's clock). */
   seenAt: number;
+  /** From /tf_static: sent once and valid until replaced, so it never goes stale. */
+  fixed: boolean;
 }
 
 /** The newest transform of every frame, by the frame's name. Root frames have no entry. */
@@ -68,20 +72,21 @@ const frameId = (name: string) => name.replace(/^\/+/, '');
 const yawOf = (q: { x: number; y: number; z: number; w: number }) =>
   Math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z));
 
-export function applyTfMessage(tree: TfTree, message: TfMessage, now: number): TfTree {
+export function applyTfMessage(tree: TfTree, message: TfMessage, now: number, fixed = false): TfTree {
   const next = new Map(tree);
   for (const { header, child_frame_id, transform } of message.transforms) {
     next.set(frameId(child_frame_id), {
       parent: frameId(header.frame_id),
       transform: { x: transform.translation.x, y: transform.translation.y, yaw: yawOf(transform.rotation) },
       seenAt: now,
+      fixed,
     });
   }
   return next;
 }
 
 export function pruneStale(tree: TfTree, now: number, maxAgeMs = STALE_AFTER_MS): TfTree {
-  const fresh = [...tree].filter(([, frame]) => now - frame.seenAt <= maxAgeMs);
+  const fresh = [...tree].filter(([, frame]) => frame.fixed || now - frame.seenAt <= maxAgeMs);
   return fresh.length === tree.size ? tree : new Map(fresh);
 }
 

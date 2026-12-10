@@ -123,6 +123,54 @@ describe('RoslibRosClient', () => {
     expect(topic.unsubscribe).toHaveBeenCalledWith(handler);
   });
 
+  it('subscribes for latched messages itself, asking rosbridge for transient local, and again after a reconnect', () => {
+    const fake = createFakeRoslib();
+    const client = new RoslibRosClient(fake.lib);
+    const ros = fake.rosInstances[0];
+    client.connect('ws://localhost:9090');
+    ros.emit('connection');
+    const callback = vi.fn();
+
+    const unsubscribe = client.subscribe('/tf_static', 'tf2_msgs/msg/TFMessage', callback, { latched: true });
+
+    // roslib's Topic cannot pass a QoS, so no Topic is made: the request goes to rosbridge as it is.
+    expect(fake.topics).toHaveLength(0);
+    const request = ros.sent.at(-1)!;
+    expect(request).toMatchObject({
+      op: 'subscribe',
+      topic: '/tf_static',
+      type: 'tf2_msgs/msg/TFMessage',
+      qos: { durability: 'transient_local', reliability: 'reliable' },
+    });
+
+    ros.emit('/tf_static', { op: 'publish', topic: '/tf_static', msg: { transforms: [] } });
+    expect(callback).toHaveBeenCalledWith({ transforms: [] });
+
+    // rosbridge forgets subscriptions with the connection: subscribe again once it is back.
+    ros.emit('close');
+    ros.emit('connection');
+    expect(ros.sent.filter((m) => m.op === 'subscribe')).toHaveLength(2);
+
+    unsubscribe();
+    expect(ros.sent.at(-1)).toEqual({ op: 'unsubscribe', id: request.id, topic: '/tf_static' });
+    ros.emit('/tf_static', { op: 'publish', topic: '/tf_static', msg: { transforms: [] } });
+    ros.emit('connection');
+    expect(callback).toHaveBeenCalledTimes(1);
+    expect(ros.sent.filter((m) => m.op === 'subscribe')).toHaveLength(2);
+  });
+
+  it('sends a latched subscription only once connected', () => {
+    const fake = createFakeRoslib();
+    const client = new RoslibRosClient(fake.lib);
+    const ros = fake.rosInstances[0];
+
+    client.subscribe('/tf_static', 'tf2_msgs/msg/TFMessage', vi.fn(), { latched: true });
+    expect(ros.sent).toHaveLength(0);
+
+    ros.emit('connection');
+    expect(ros.sent.filter((m) => m.op === 'subscribe')).toHaveLength(1);
+  });
+
   it('sets a parameter through the node set_parameters service', async () => {
     const fake = createFakeRoslib();
     const client = new RoslibRosClient(fake.lib);

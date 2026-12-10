@@ -150,6 +150,24 @@ describe('MissionPanel', () => {
     expect(within(detail()).getByText('達成！')).toBeInTheDocument();
   });
 
+  it('gathers the fixed frames of every /tf_static message: each publisher sends its own, once', async () => {
+    const withServo = { ...ONE_SENSOR, nodes: [...ONE_SENSOR.nodes, { name: '/servos/arm', kind: 'device' as const, publishing: [], subscribing: ['/servos/arm/angle'] }] };
+    const { client } = setup(withServo);
+    fireEvent.click(missionButton(/座標系を足す/));
+    const fixed = (parent: string, child: string) => ({
+      transforms: [{ header: { frame_id: parent }, child_frame_id: child, transform: { translation: { x: 0.05, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } } }],
+    });
+
+    expect(client.latchedTopics.has('/tf_static')).toBe(true);
+    act(() => {
+      client.emit('/tf_static', fixed('arm_tip', 'gripper'));
+      client.emit('/tf_static', fixed('base', 'camera'));
+    });
+    await tick();
+
+    expect(within(detail()).getByText('達成！')).toBeInTheDocument();
+  });
+
   it('clears the record', async () => {
     localStorage.setItem(MISSION_STORAGE_KEY, JSON.stringify(['add-sensor', 'rewire']));
     setup();

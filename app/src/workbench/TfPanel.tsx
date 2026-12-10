@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import {
   TF_MESSAGE_TYPE,
+  TF_STATIC_TOPIC,
   TF_TOPIC,
   applyTfMessage,
   frameNames,
@@ -42,12 +43,21 @@ export function TfPanel({ client, connected }: TfPanelProps) {
     const unsubscribe = client.subscribe<TfMessage>(TF_TOPIC, TF_MESSAGE_TYPE, (message) => {
       latest.current = applyTfMessage(latest.current, message, Date.now());
     });
+    const unsubscribeStatic = client.subscribe<TfMessage>(
+      TF_STATIC_TOPIC,
+      TF_MESSAGE_TYPE,
+      (message) => {
+        latest.current = applyTfMessage(latest.current, message, Date.now(), true);
+      },
+      { latched: true },
+    );
     const timer = setInterval(() => {
       latest.current = pruneStale(latest.current, Date.now());
       setTree(latest.current);
     }, REFRESH_MS);
     return () => {
       unsubscribe();
+      unsubscribeStatic();
       clearInterval(timer);
       // Without a connection nothing keeps the frames up to date.
       latest.current = EMPTY;
@@ -67,7 +77,7 @@ export function TfPanel({ client, connected }: TfPanelProps) {
   if (names.length === 0) {
     return (
       <p className="console-notice">
-        座標系はまだ流れていません。Emulator でサーボを追加すると、base → &lt;名前&gt;_arm → &lt;名前&gt;_tip が /tf に流れます。
+        座標系はまだ流れていません。Emulator でサーボを追加すると、base → &lt;名前&gt;_arm → &lt;名前&gt;_tip が /tf に流れます。動かない座標系（/tf_static）も、ここに並びます。
       </p>
     );
   }
@@ -80,6 +90,7 @@ export function TfPanel({ client, connected }: TfPanelProps) {
           {rows.map(({ frame, depth }) => (
             <li key={frame} data-depth={depth} style={{ paddingLeft: depth * 16 }}>
               {frame}
+              {tree.get(frame)?.fixed && <span className="tf-fixed">（固定）</span>}
             </li>
           ))}
         </ul>

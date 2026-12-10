@@ -35,6 +35,25 @@ test('a buzzer wired to a switch sounds while the switch is pressed', async ({ k
   await expect(state).toHaveText('静か');
 });
 
+test('a buzzer can be heard once its sound is switched on', async ({ kairos }) => {
+  await kairos.addDevice('switch', 'door');
+  await kairos.addDevice('buzzer', 'bell');
+  const buzzer = kairos.buzzer('bell');
+  const sound = buzzer.getByRole('checkbox', { name: 'ブザー bell の音を出す', exact: true });
+  await kairos.remap(buzzer, 'ブザー bell の結線を変更', 'ブザー bell の入力トピック', '/switches/door/pressed');
+  await expect(sound).not.toBeChecked();
+
+  // Whether a tone really plays depends on the machine; here the switch must work without errors.
+  await sound.check();
+  await kairos.button('スイッチ door を押す').click();
+  await expect(buzzer.getByTestId('buzzer-state')).toHaveText('鳴っている（ピー）');
+  await expect(sound.or(buzzer.getByText('この環境では音を出せません'))).toBeVisible();
+
+  await sound.uncheck();
+  await expect(sound).not.toBeChecked();
+  await expect(buzzer.getByTestId('buzzer-state')).toHaveText('鳴っている（ピー）');
+});
+
 test('a converter in "at or below" mode makes a parking sensor out of the distance sensor and a buzzer', async ({
   kairos,
 }) => {

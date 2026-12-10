@@ -259,7 +259,7 @@ export const MISSIONS: readonly Mission[] = [
     hints: [
       'Emulator の上の欄で「スイッチ」と「ブザー」を追加する（名前は door と bell など）。',
       'ブザーの「結線変更」で、入力トピックをスイッチの出力トピック（/switches/door/pressed など）にする。',
-      'スイッチを押す。ブザーは音を出さず、カードの表示で鳴っていることを示す。',
+      'スイッチを押す。ブザーはカードの表示で鳴っていることを示す（カードの「音を出す」を入れると、実際に音が出る）。',
     ],
     isComplete: (s) => switchedOnBy(s, 'buzzers', (n) => isDevice(n, 'switches')),
   },

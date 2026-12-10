@@ -122,6 +122,8 @@ button.mode-mission { color: var(--orange); background: var(--orange-soft); bord
 .buzzer-icon.on { filter: none; opacity: 1; animation: buzz 0.15s linear infinite alternate; }
 .buzzer-state { font-size: 18px; font-weight: bold; margin: 0; color: var(--muted); }
 .buzzer-state.on { color: var(--red); }
+.buzzer-sound { display: flex; align-items: center; gap: 6px; margin: 6px 0; font-size: 12px; color: var(--muted); }
+.buzzer-sound-note { color: var(--orange); }
 @keyframes buzz { from { transform: rotate(-12deg); } to { transform: rotate(12deg); } }
 @media (prefers-reduced-motion: reduce) { .buzzer-icon.on { animation: none; } }
 

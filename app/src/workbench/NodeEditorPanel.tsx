@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { NodeRunnerApi } from '../../electron/ipc';
+import { CodeEditor } from './CodeEditor';
 import { appendOutput, describeOutcome } from './console';
-import { DEFAULT_NODE_NAME, NODE_NAME_PATTERN, STARTER_CODE } from './nodeTemplates';
+import { DEFAULT_NODE_NAME, NODE_NAME_PATTERN, NODE_TEMPLATES, STARTER_CODE, templateById } from './nodeTemplates';
 
 export interface NodeEditorPanelProps {
   /** Runs the node in the ROS 2 container; missing when the page is not inside the KaiRos app. */
@@ -18,6 +19,8 @@ const endLine = (text: string) => (text === '' || text.endsWith('\n') ? text : `
 export function NodeEditorPanel({ api, connected }: NodeEditorPanelProps) {
   const [name, setName] = useState(DEFAULT_NODE_NAME);
   const [code, setCode] = useState(STARTER_CODE);
+  const [templateId, setTemplateId] = useState(NODE_TEMPLATES[0].id);
+  const template = templateById(templateId);
   const [output, setOutput] = useState('');
   const [running, setRunning] = useState(false);
   const [stopRequested, setStopRequested] = useState(false);
@@ -63,6 +66,12 @@ export function NodeEditorPanel({ api, connected }: NodeEditorPanelProps) {
     setOutput((prev) => appendOutput(endLine(prev), `${note}\n`));
   };
 
+  // Loading is its own step, so choosing in the list never throws away what was written.
+  const loadTemplate = () => {
+    setName(template.name);
+    setCode(template.code);
+  };
+
   const stop = () => {
     stopRequestedRef.current = true;
     setStopRequested(true);
@@ -100,6 +109,19 @@ export function NodeEditorPanel({ api, connected }: NodeEditorPanelProps) {
         <button type="button" onClick={() => setOutput('')}>
           出力をクリア
         </button>
+        <label className="node-editor-templates">
+          ひな形
+          <select aria-label="ひな形" value={templateId} onChange={(e) => setTemplateId(e.target.value)}>
+            {NODE_TEMPLATES.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button type="button" disabled={running} onClick={loadTemplate}>
+          読み込む
+        </button>
         {!nameValid && (
           <span className="node-editor-problem">名前は小文字で始め、小文字・数字・_ だけを使います（40 文字まで）</span>
         )}
@@ -109,16 +131,9 @@ export function NodeEditorPanel({ api, connected }: NodeEditorPanelProps) {
       ) : (
         !connected && <p className="console-notice">ROS 2 を起動すると、書いたノードをコンテナの中で実行できます。</p>
       )}
+      <p className="node-editor-about">{template.description}</p>
       <div className="node-editor-body">
-        <textarea
-          aria-label="コード"
-          className="node-editor-code"
-          value={code}
-          spellCheck={false}
-          autoComplete="off"
-          readOnly={running}
-          onChange={(e) => setCode(e.target.value)}
-        />
+        <CodeEditor label="コード" value={code} onChange={setCode} readOnly={running} />
         <pre
           className="payload console-output node-editor-output"
           role="log"

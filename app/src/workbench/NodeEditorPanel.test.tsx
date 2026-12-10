@@ -3,7 +3,19 @@ import { act, fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import type { ConsoleOutcome, NodeRunnerApi } from '../../electron/ipc';
 import { NodeEditorPanel } from './NodeEditorPanel';
-import { STARTER_CODE } from './nodeTemplates';
+import { STARTER_CODE, templateById } from './nodeTemplates';
+
+// CodeMirror is tested on its own (CodeEditor.test.tsx); here a plain text area stands in for it.
+vi.mock('./CodeEditor', () => ({
+  CodeEditor: (props: { label: string; value: string; onChange: (value: string) => void; readOnly?: boolean }) => (
+    <textarea
+      aria-label={props.label}
+      value={props.value}
+      readOnly={props.readOnly}
+      onChange={(e) => props.onChange(e.target.value)}
+    />
+  ),
+}));
 
 /** A runner whose nodes run until the test ends them. */
 function createApi() {
@@ -37,6 +49,33 @@ describe('NodeEditorPanel', () => {
     expect(name()).toHaveValue('my_node');
     expect(code()).toHaveValue(STARTER_CODE);
     expect(button('実行')).toBeEnabled();
+  });
+
+  it('loads a template: its code, its name, and what it does', () => {
+    const { api } = createApi();
+    render(<NodeEditorPanel api={api} connected />);
+    const picker = screen.getByRole('combobox', { name: 'ひな形' });
+    expect(picker).toHaveValue('talker');
+    expect(screen.getByText(templateById('talker').description)).toBeInTheDocument();
+
+    // Choosing shows what the template does, but keeps the code until it is loaded.
+    fireEvent.change(picker, { target: { value: 'converter' } });
+    expect(screen.getByText(templateById('converter').description)).toBeInTheDocument();
+    expect(code()).toHaveValue(STARTER_CODE);
+
+    fireEvent.click(button('読み込む'));
+    expect(code()).toHaveValue(templateById('converter').code);
+    expect(name()).toHaveValue('my_converter');
+  });
+
+  it('does not load a template over a running node', () => {
+    const { api } = createApi();
+    render(<NodeEditorPanel api={api} connected />);
+
+    fireEvent.click(button('実行'));
+
+    expect(button('読み込む')).toBeDisabled();
+    expect(code()).toHaveAttribute('readonly');
   });
 
   it('runs the code under the name and shows what the node prints as it arrives', async () => {

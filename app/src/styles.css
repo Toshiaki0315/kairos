@@ -225,7 +225,11 @@ button.mode-mission { color: var(--orange); background: var(--orange-soft); bord
 .node-editor-bar input { width: 14em; font-family: var(--mono); }
 .node-editor-problem { color: var(--orange); }
 .node-editor-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 3fr 2fr; gap: 8px; }
-.node-editor-code { min-height: 0; resize: none; font-family: var(--mono); font-size: 12px; line-height: 1.5; tab-size: 4; white-space: pre; overflow: auto; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
+.node-editor-templates { margin-left: auto; }
+.node-editor-about { margin: 0; font-size: 12px; color: var(--muted); }
+.code-editor { min-width: 0; min-height: 0; overflow: hidden; border: 1px solid var(--border); border-radius: 6px; }
+.code-editor .cm-editor { height: 100%; font-size: 12px; }
+.code-editor .cm-scroller { font-family: var(--mono); line-height: 1.5; }
 .node-editor-output { margin: 0; }
 .console-output { flex: 1; min-height: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 

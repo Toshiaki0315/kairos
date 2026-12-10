@@ -1,5 +1,6 @@
 import { MessageTypes } from '../ros/graph';
 import type { RosGraph, RosGraphNode } from '../ros/rosGraph';
+import type { ParameterValue } from '../ros/types';
 
 /**
  * Learning missions: small goals checked against what is really happening in ROS,
@@ -22,8 +23,17 @@ export interface MissionSnapshot {
   graph: RosGraph;
   /** The latest message received on each watched topic. */
   latest: ReadonlyMap<string, Sample>;
+  /** The last value read of each watched parameter, by `<node>:<name>`. */
+  parameters: ReadonlyMap<string, ParameterValue>;
   now: number;
 }
+
+export interface WatchedParameter {
+  node: string;
+  name: string;
+}
+
+export const parameterKey = (p: WatchedParameter) => `${p.node}:${p.name}`;
 
 export interface Mission {
   id: string;
@@ -115,6 +125,11 @@ function convertersReading(
       .filter((n) => n.subscribing.some((topic) => published.has(topic) && accepts(topic)))
       .map((n) => n.name),
   );
+}
+
+/** The safety controller's stop distance as last read, if it has been read. */
+function controllerThreshold(s: MissionSnapshot): number | undefined {
+  return asNumber(s.parameters.get(parameterKey({ node: CONTROLLER, name: 'threshold' })));
 }
 
 function emergencyStopOn(s: MissionSnapshot): boolean {
@@ -313,12 +328,43 @@ export const MISSIONS: readonly Mission[] = [
       );
     },
   },
+  {
+    id: 'farther-stop',
+    title: '止まる距離を変える',
+    goal: `安全制御のパラメータ threshold（止まる距離）を ${STOP_DISTANCE} cm より大きくして、${STOP_DISTANCE} cm より遠い障害物の前でモーターを止める。`,
+    learn: 'パラメータを変えると、動いているノードの振る舞いが、プログラムを書き換えず、ノードを再起動することもなく変わる。',
+    hints: [
+      `いまの値は、ワークベンチの「コンソール」タブで ros2 param get /safety_controller threshold を実行すると見られる（既定は ${STOP_DISTANCE}.0）。`,
+      'ros2 param set /safety_controller threshold 40.0 で 40 cm にする。小数点を付ける（40 と書くと整数とみなされ、型が違うと断られる）。安全制御カードの「しきい値」のスライダーでも変えられる。',
+      `距離センサーのスライダーを、${STOP_DISTANCE} cm より遠く、新しい threshold 以下（たとえば 30 cm）にする。`,
+    ],
+    // The threshold itself is read: cruise_speed at 0 also leaves the motors at 0 on a clear road.
+    isComplete: (s) => {
+      const threshold = controllerThreshold(s);
+      const readings = sensorReadings(s);
+      return (
+        controller(s.graph) !== undefined &&
+        threshold !== undefined &&
+        threshold > STOP_DISTANCE &&
+        !emergencyStopOn(s) &&
+        readings.length > 0 &&
+        readings.every((d) => d > STOP_DISTANCE) &&
+        readings.some((d) => d <= threshold) &&
+        everyMotorStopped(s)
+      );
+    },
+  },
 ];
 
 export function missionById(id: string): Mission {
   const mission = MISSIONS.find((m) => m.id === id);
   if (!mission) throw new Error(`unknown mission: ${id}`);
   return mission;
+}
+
+/** Parameters the missions look at: only those of nodes that are running. */
+export function watchedParameters(graph: RosGraph): WatchedParameter[] {
+  return controller(graph) ? [{ node: CONTROLLER, name: 'threshold' }] : [];
 }
 
 /** Topics whose messages the missions look at, with the type each one carries. */

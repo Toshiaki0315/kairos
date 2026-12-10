@@ -233,3 +233,24 @@ def main():
 
 main()
 `;
+
+test('raising the controller\'s threshold from the console stops the motor farther away and completes that mission', async ({
+  kairos,
+}) => {
+  await kairos.openMissions();
+  await kairos.selectMission('止まる距離を変える');
+
+  // With the default threshold (20 cm), an obstacle at 30 cm does not stop the motor.
+  await kairos.setRange('距離センサー front', 30);
+  await expect(kairos.motorMotion('main')).toHaveText('前進');
+  await expect(kairos.mission).toContainText('挑戦中');
+
+  const panel = await kairos.openTab('コンソール');
+  await panel.getByRole('combobox', { name: 'コマンド' }).fill('ros2 param set /safety_controller threshold 40.0');
+  await panel.getByRole('button', { name: '実行', exact: true }).click();
+  await expect(panel.getByRole('log', { name: '出力' })).toContainText('Set parameter successful');
+
+  await expect(kairos.motorMotion('main')).toHaveText('停止');
+  await expect(kairos.mission).toContainText('達成！');
+  await expect(kairos.mission).toContainText('ノードを再起動することもなく');
+});

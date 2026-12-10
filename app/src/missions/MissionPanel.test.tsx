@@ -111,6 +111,30 @@ describe('MissionPanel', () => {
     expect(missionButton(/障害物の前で止める/)).toHaveAttribute('aria-pressed', 'true');
   });
 
+  it('reads the watched parameters and completes a mission that depends on them', async () => {
+    const { client } = setup();
+    fireEvent.click(missionButton(/止まる距離を変える/));
+    await act(async () => {}); // the first read, made on opening, finds the default
+    client.params.set('/safety_controller:threshold', 40);
+
+    // The threshold is read once a second; the messages must still be fresh when it has been.
+    await act(async () => vi.advanceTimersByTime(1_000));
+    expect(client.getParameter).toHaveBeenCalledWith('/safety_controller', 'threshold');
+    act(() => {
+      client.emit('/sensors/front/distance', { data: 30 });
+      client.emit('/motors/main/cmd_vel', twist(0));
+    });
+    await tick();
+
+    expect(within(detail()).getByText('達成！')).toBeInTheDocument();
+  });
+
+  it('reads no parameters of a node that is not running', async () => {
+    const { client } = setup({ ...ONE_SENSOR, nodes: ONE_SENSOR.nodes.filter((n) => n.name !== '/safety_controller') });
+    await act(async () => vi.advanceTimersByTime(3_000));
+    expect(client.getParameter).not.toHaveBeenCalled();
+  });
+
   it('clears the record', async () => {
     localStorage.setItem(MISSION_STORAGE_KEY, JSON.stringify(['add-sensor', 'rewire']));
     setup();

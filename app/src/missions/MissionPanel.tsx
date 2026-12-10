@@ -1,10 +1,13 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
 import type { RosGraph } from '../ros/rosGraph';
 import type { RosClient } from '../ros/types';
-import { MISSIONS, watchedTopics, type Sample } from './missions';
+import type { ParameterValue } from '../ros/types';
+import { MISSIONS, parameterKey, watchedParameters, watchedTopics, type Sample } from './missions';
 
 export const MISSION_STORAGE_KEY = 'kairos.missions.completed';
 const CHECK_INTERVAL_MS = 250;
+/** Parameters change only when someone sets them: a read each second is enough. */
+const PARAMETER_INTERVAL_MS = 1_000;
 
 function loadCompleted(): Set<string> {
   try {
@@ -36,6 +39,7 @@ export function MissionPanel({ client, graph }: MissionPanelProps) {
   const [selectedId, setSelectedId] = useState(MISSIONS[0].id);
   const [hintsShown, setHintsShown] = useState(0);
   const latest = useRef(new Map<string, Sample>());
+  const parameters = useRef<ReadonlyMap<string, ParameterValue>>(new Map());
 
   // A key rather than the topic list, so an unchanged graph does not resubscribe.
   // Topic and type names never contain "|" or ",".
@@ -49,9 +53,45 @@ export function MissionPanel({ client, graph }: MissionPanelProps) {
     return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
   }, [client, topicsKey]);
 
+  // Same key idea as the topics. Only the values of the parameters watched now are kept.
+  const parametersKey = graph ? watchedParameters(graph).map(parameterKey).join(',') : '';
+  useEffect(() => {
+    if (parametersKey === '') {
+      parameters.current = new Map();
+      return;
+    }
+    const watched = parametersKey.split(',').map((key) => {
+      const at = key.lastIndexOf(':');
+      return { key, node: key.slice(0, at), name: key.slice(at + 1) };
+    });
+    let active = true;
+    let reading = false;
+    const read = async () => {
+      if (reading) return;
+      reading = true;
+      const values = await Promise.all(
+        watched.map(({ node, name }) => client.getParameter(node, name).catch(() => undefined)),
+      );
+      reading = false;
+      if (!active) return;
+      const next = new Map<string, ParameterValue>();
+      watched.forEach(({ key }, i) => {
+        const value = values[i];
+        if (value !== undefined) next.set(key, value);
+      });
+      parameters.current = next;
+    };
+    void read();
+    const timer = setInterval(() => void read(), PARAMETER_INTERVAL_MS);
+    return () => {
+      active = false;
+      clearInterval(timer);
+    };
+  }, [client, parametersKey]);
+
   const check = useEffectEvent(() => {
     if (!graph) return;
-    const snapshot = { graph, latest: latest.current, now: Date.now() };
+    const snapshot = { graph, latest: latest.current, parameters: parameters.current, now: Date.now() };
     const newlyDone = MISSIONS.filter((m) => !completed.has(m.id) && m.isComplete(snapshot));
     if (newlyDone.length === 0) return;
     const next = new Set([...completed, ...newlyDone.map((m) => m.id)]);

@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import type { RosGraph } from '../ros/rosGraph';
 import { deviceGraph } from '../test/rosGraphFixtures';
-import { EMERGENCY_STOP_TOPIC, MISSIONS, missionById, watchedTopics, type MissionSnapshot, type Sample } from './missions';
+import type { ParameterValue } from '../ros/types';
+import {
+  EMERGENCY_STOP_TOPIC,
+  MISSIONS,
+  missionById,
+  watchedParameters,
+  watchedTopics,
+  type MissionSnapshot,
+  type Sample,
+} from './missions';
 
 const NOW = 100_000;
 const fresh = (message: unknown): Sample => ({ message, receivedAt: NOW - 100 });
@@ -9,8 +18,12 @@ const stale = (message: unknown): Sample => ({ message, receivedAt: NOW - 5_000 
 const distance = (data: number) => ({ data });
 const twist = (x: number) => ({ linear: { x, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } });
 
-function snapshot(graph: RosGraph, latest: Record<string, Sample> = {}): MissionSnapshot {
-  return { graph, latest: new Map(Object.entries(latest)), now: NOW };
+function snapshot(
+  graph: RosGraph,
+  latest: Record<string, Sample> = {},
+  parameters: Record<string, ParameterValue> = {},
+): MissionSnapshot {
+  return { graph, latest: new Map(Object.entries(latest)), parameters: new Map(Object.entries(parameters)), now: NOW };
 }
 
 function withoutController(graph: RosGraph): RosGraph {
@@ -55,7 +68,7 @@ function withDevices(graph: RosGraph, ...wiring: Wiring[]): RosGraph {
 const on = (data: boolean) => ({ data });
 
 describe('missions', () => {
-  it('are eleven, each with a goal, what it teaches and at least one hint', () => {
+  it('are twelve, each with a goal, what it teaches and at least one hint', () => {
     expect(MISSIONS.map((m) => m.id)).toEqual([
       'add-sensor',
       'obstacle-stop',
@@ -68,6 +81,7 @@ describe('missions', () => {
       'doorbell',
       'parking-alarm',
       'own-driver',
+      'farther-stop',
     ]);
     for (const mission of MISSIONS) {
       expect(mission.title).not.toBe('');
@@ -201,6 +215,37 @@ describe('missions', () => {
       const own = withOwnNode(withoutController(graph), ['/sensors/front/distance'], ['/motors/main/cmd_vel']);
       expect(complete('own-driver', snapshot(own, { '/motors/main/cmd_vel': fresh(twist(0)) }))).toBe(false);
       expect(complete('own-driver', snapshot(own, { '/motors/main/cmd_vel': stale(twist(0.3)) }))).toBe(false);
+    });
+  });
+
+  describe('farther-stop', () => {
+    const graph = deviceGraph(['front'], ['main']);
+    const at = (cm: number, speed: number) => ({
+      '/sensors/front/distance': fresh(distance(cm)),
+      '/motors/main/cmd_vel': fresh(twist(speed)),
+    });
+    const threshold = (cm: number) => ({ '/safety_controller:threshold': cm });
+
+    it('is complete when a raised threshold stops the motors for an obstacle the default would pass', () => {
+      expect(complete('farther-stop', snapshot(graph, at(30, 0), threshold(40)))).toBe(true);
+    });
+
+    it('is not complete with the default threshold, or before the threshold has been read', () => {
+      // Motors at 0 with a clear road and the default threshold: cruise_speed set to 0, not a farther stop.
+      expect(complete('farther-stop', snapshot(graph, at(30, 0), threshold(20)))).toBe(false);
+      expect(complete('farther-stop', snapshot(graph, at(30, 0)))).toBe(false);
+    });
+
+    it('is not complete for an obstacle the default threshold stops for anyway, or one beyond the new threshold', () => {
+      expect(complete('farther-stop', snapshot(graph, at(15, 0), threshold(40)))).toBe(false);
+      expect(complete('farther-stop', snapshot(graph, at(50, 0), threshold(40)))).toBe(false);
+    });
+
+    it('is not complete while a motor still turns, without the controller, or with the emergency stop on', () => {
+      expect(complete('farther-stop', snapshot(graph, at(30, 0.5), threshold(40)))).toBe(false);
+      expect(complete('farther-stop', snapshot(withoutController(graph), at(30, 0), threshold(40)))).toBe(false);
+      const braked = { ...at(30, 0), [EMERGENCY_STOP_TOPIC]: fresh(on(true)) };
+      expect(complete('farther-stop', snapshot(graph, braked, threshold(40)))).toBe(false);
     });
   });
 
@@ -410,5 +455,11 @@ describe('missions', () => {
       { name: '/my_distance', type: 'std_msgs/msg/Float32' },
       { name: '/sensors/front/distance', type: 'std_msgs/msg/Float32' },
     ]);
+  });
+
+  it('reads the safety controller\'s threshold while the controller runs', () => {
+    const graph = deviceGraph(['front'], ['main']);
+    expect(watchedParameters(graph)).toEqual([{ node: '/safety_controller', name: 'threshold' }]);
+    expect(watchedParameters(withoutController(graph))).toEqual([]);
   });
 });

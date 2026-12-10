@@ -119,7 +119,7 @@ export class KaiRos {
   async openMissions(): Promise<void> {
     await this.page.evaluate(() => localStorage.clear());
     await this.button('Sandbox / 自由実験モード').click();
-    await expect(this.missions).toContainText('達成 0 / 7');
+    await expect(this.missions).toContainText('達成 0 / 10');
   }
 
   async selectMission(title: string): Promise<void> {

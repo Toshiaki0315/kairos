@@ -28,7 +28,9 @@ test('a command that keeps running shows its output as it arrives, until it is s
   const panel = await kairos.openTab('コンソール');
   const output = panel.getByRole('log', { name: '出力' });
 
-  await run(panel, 'ros2 topic echo /sensors/front/distance');
+  // With the type given, echo does not have to find the topic first: right after the devices
+  // were reset, the ros2 daemon may not have rediscovered it yet.
+  await run(panel, 'ros2 topic echo /sensors/front/distance std_msgs/msg/Float32');
   await expect(output).toContainText('data: 50.0');
 
   await panel.getByRole('button', { name: '停止', exact: true }).click();

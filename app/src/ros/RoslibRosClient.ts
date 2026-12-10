@@ -1,12 +1,23 @@
 import * as ROSLIB from 'roslib';
 import { fromParameterValue, toParameterValue, type RosParameterValue } from './parameters';
-import type { ParameterValue, RosClient, RosConnectionState, RosPublisher } from './types';
+import type { ActionGoal, ActionOutcome, ActionStatus, ParameterValue, RosClient, RosConnectionState, RosPublisher } from './types';
 
 interface RosLike {
   connect(url: string): Promise<void>;
   close(): void;
   on(event: string, callback: (event: unknown) => void): void;
+  off(event: string, callback: (event: unknown) => void): void;
+  /** Sends a raw rosbridge message, once connected. */
+  callOnConnection(message: Record<string, unknown>): void;
 }
+
+/** action_msgs/GoalStatus values a finished goal can have. */
+const FINAL_STATUS: Record<number, ActionStatus> = { 4: 'succeeded', 5: 'canceled', 6: 'aborted' };
+
+/** rosbridge's answers to send_action_goal. */
+type ActionMessage =
+  | { op: 'action_feedback'; values: unknown }
+  | { op: 'action_result'; values: unknown; status: number; result: boolean };
 
 interface TopicLike {
   subscribe(callback: (message: unknown) => void): void;
@@ -124,12 +135,53 @@ export class RoslibRosClient implements RosClient {
     });
   }
 
+  /**
+   * Speaks rosbridge's action protocol directly: roslib's Action reports a cancelled or aborted
+   * goal only as an error text, and the GUI wants to show which it was, with the result.
+   */
+  sendActionGoal<TFeedback, TResult>(
+    action: string,
+    actionType: string,
+    goal: Record<string, unknown>,
+    onFeedback: (feedback: TFeedback) => void,
+  ): ActionGoal<TResult> {
+    const id = `send_action_goal:${action}:${++this.goals}`;
+    let ended = false;
+    const outcome = new Promise<ActionOutcome<TResult>>((resolve, reject) => {
+      const handler = (event: unknown) => {
+        const message = event as ActionMessage;
+        if (message.op === 'action_feedback') {
+          onFeedback(message.values as TFeedback);
+          return;
+        }
+        if (message.op !== 'action_result') return;
+        ended = true;
+        this.ros.off(id, handler);
+        const status = FINAL_STATUS[message.status];
+        if (message.result && status) resolve({ status, result: message.values as TResult });
+        else reject(new Error(`${action} failed: ${describeFailure(message.values)}`));
+      };
+      this.ros.on(id, handler);
+    });
+    this.ros.callOnConnection({ op: 'send_action_goal', id, action, action_type: actionType, args: goal, feedback: true });
+    return {
+      outcome,
+      cancel: () => {
+        if (!ended) this.ros.callOnConnection({ op: 'cancel_action_goal', id, action });
+      },
+    };
+  }
+
+  private goals = 0;
+
   private setState(next: RosConnectionState): void {
     if (next === this.state) return;
     this.state = next;
     for (const listener of this.listeners) listener(next);
   }
 }
+
+const describeFailure = (values: unknown) => (typeof values === 'string' ? values : JSON.stringify(values));
 
 /** '/sensors/front' or 'sensors/front' + 'set_parameters' -> '/sensors/front/set_parameters'. */
 function nodeService(node: string, service: string): string {

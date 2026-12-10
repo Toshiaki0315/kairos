@@ -1,5 +1,5 @@
 import { vi, type Mock } from 'vitest';
-import type { ParameterValue, RosClient, RosConnectionState, RosPublisher } from '../types';
+import type { ActionGoal, ActionOutcome, ParameterValue, RosClient, RosConnectionState, RosPublisher } from '../types';
 
 /** In-memory RosClient for unit tests. */
 export class FakeRosClient implements RosClient {
@@ -31,6 +31,42 @@ export class FakeRosClient implements RosClient {
       return handler(request);
     },
   ) as RosClient['callService'] & Mock;
+
+  /** Every goal sent through sendActionGoal, in order; the test plays the action server. */
+  readonly goals: {
+    action: string;
+    actionType: string;
+    goal: Record<string, unknown>;
+    feedback: (values: unknown) => void;
+    finish: (outcome: ActionOutcome<unknown>) => void;
+    fail: (reason: string) => void;
+    cancelRequested: boolean;
+  }[] = [];
+
+  sendActionGoal<TFeedback, TResult>(
+    action: string,
+    actionType: string,
+    goal: Record<string, unknown>,
+    onFeedback: (feedback: TFeedback) => void,
+  ): ActionGoal<TResult> {
+    let finish!: (outcome: ActionOutcome<unknown>) => void;
+    let fail!: (reason: string) => void;
+    const outcome = new Promise<ActionOutcome<TResult>>((resolve, reject) => {
+      finish = (value) => resolve(value as ActionOutcome<TResult>);
+      fail = (reason) => reject(new Error(`${action} failed: ${reason}`));
+    });
+    const sent = {
+      action,
+      actionType,
+      goal,
+      feedback: (values: unknown) => onFeedback(values as TFeedback),
+      finish,
+      fail,
+      cancelRequested: false,
+    };
+    this.goals.push(sent);
+    return { outcome, cancel: () => void (sent.cancelRequested = true) };
+  }
 
   /** Every message published through createPublisher, in order. */
   readonly published: { topic: string; messageType: string; message: unknown }[] = [];

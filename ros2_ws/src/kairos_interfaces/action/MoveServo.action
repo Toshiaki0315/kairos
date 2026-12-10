@@ -1,0 +1,13 @@
+# Turn a servo's arm to an angle at a given speed.
+
+# Goal: the angle to reach, 0 to 180 degrees. A goal outside that range is rejected.
+float32 angle
+# Degrees per second. 0 means the servo's usual speed (60 degrees per second).
+float32 speed
+---
+# Result: the angle the arm stopped at. It is the goal's angle only when the goal succeeded.
+float32 angle
+---
+# Feedback, while the arm turns: where it is now, and how far it still has to go (degrees).
+float32 angle
+float32 remaining

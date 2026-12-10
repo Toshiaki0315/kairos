@@ -34,6 +34,14 @@ export interface RosGraph {
   services: RosGraphService[];
   /** Nodes whose parameters the workbench can read and change. */
   parameterNodes: string[];
+  /** Actions a learner can send goals to, e.g. /servos/arm/move. */
+  actions: RosGraphAction[];
+}
+
+export interface RosGraphAction {
+  name: string;
+  /** e.g. kairos_interfaces/action/MoveServo */
+  type: string;
 }
 
 export const GUI_NODE = '/rosbridge_websocket';
@@ -72,7 +80,10 @@ function isVisibleNode(name: string): boolean {
   return !HIDDEN_NODES.has(name) && !name.split('/').at(-1)!.startsWith('_');
 }
 
-const visibleTopics = (topics: string[]) => topics.filter((t) => !HIDDEN_TOPICS.has(t)).sort();
+/** A name with a segment that starts with "_" is hidden by ROS convention, e.g. an action's /_action/feedback. */
+const isHiddenName = (name: string) => name.split('/').some((segment) => segment.startsWith('_'));
+
+const visibleTopics = (topics: string[]) => topics.filter((t) => !HIDDEN_TOPICS.has(t) && !isHiddenName(t)).sort();
 
 /** Services every node has: parameter access and type descriptions. The workbench has its own tab for parameters. */
 const BUILTIN_SERVICES = new Set([
@@ -112,6 +123,20 @@ function parameterNodes(services: RosGraphService[]): string[] {
     .sort();
 }
 
+const SEND_GOAL_SERVICE = '/_action/send_goal';
+const SEND_GOAL_TYPE = '_SendGoal';
+
+/** An action server shows up in the graph as hidden services; its send_goal service names it. */
+function actions(services: RosGraphService[]): RosGraphAction[] {
+  return services
+    .filter(({ name, type }) => name.endsWith(SEND_GOAL_SERVICE) && type.endsWith(SEND_GOAL_TYPE))
+    .map(({ name, type }) => ({
+      name: name.slice(0, -SEND_GOAL_SERVICE.length),
+      type: type.slice(0, -SEND_GOAL_TYPE.length),
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** kairos_interfaces/srv/GetGraph response. */
 interface GetGraphResponse {
   nodes: { name: string; publishing: string[]; subscribing: string[] }[];
@@ -144,5 +169,6 @@ export async function fetchRosGraph(client: RosClient): Promise<RosGraph> {
     topics: [...topicNames].sort().map((name) => ({ name, type: typeOf.get(name) ?? '', publishers: publishers(name) })),
     services: visibleServices(response.services ?? []),
     parameterNodes: parameterNodes(response.services ?? []),
+    actions: actions(response.services ?? []),
   };
 }

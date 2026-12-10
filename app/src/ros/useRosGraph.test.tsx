@@ -91,4 +91,33 @@ describe('useRosGraph', () => {
 
     expect(result.current.graph).toBeNull();
   });
+
+  it('ignores a slow reply that arrives after a newer one', async () => {
+    const client = new FakeRosClient();
+    // Every call waits until the test answers it, so the answers can come back out of order.
+    const replies: ((nodes: string[]) => void)[] = [];
+    client.callService.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          replies.push((nodes) => resolve({ nodes: nodes.map((name) => ({ name, publishing: [], subscribing: [] })), topics: [] }));
+        }),
+    );
+    const { result } = renderHook(() => useRosGraph(client, 'connected', 1000));
+    await flush();
+    expect(replies).toHaveLength(1);
+
+    // A second look starts (a device was just removed) while the first is still on its way.
+    void result.current.refresh();
+    await flush();
+    expect(replies).toHaveLength(2);
+
+    replies[1](['/sensors/front']);
+    await flush();
+    expect(result.current.graph?.nodes.map((n) => n.name)).toEqual(['/sensors/front']);
+
+    // The first look, taken before the removal, finally answers: it must not bring the node back.
+    replies[0](['/sensors/front', '/sensors/rear']);
+    await flush();
+    expect(result.current.graph?.nodes.map((n) => n.name)).toEqual(['/sensors/front']);
+  });
 });

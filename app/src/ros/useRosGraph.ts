@@ -26,11 +26,20 @@ export function useRosGraph(client: RosClient, connectionState: RosConnectionSta
     if (!connected) setGraph(null);
   }
 
+  // Looks at the graph are numbered: one can still be on its way when the next starts (the
+  // poll, and a refresh right after a device is added or removed), and they can answer out of order.
+  const started = useRef(0);
+  const applied = useRef(0);
+
   const refresh = useCallback(async () => {
+    const look = ++started.current;
     try {
       const next = await fetchRosGraph(client);
       // A reply that arrives after the connection dropped must not bring back a stale graph.
       if (!connectedRef.current) return;
+      // Nor must a slow reply that a later look has already overtaken.
+      if (look < applied.current) return;
+      applied.current = look;
       const nextSignature = JSON.stringify(next);
       if (nextSignature !== signature.current) {
         signature.current = nextSignature;

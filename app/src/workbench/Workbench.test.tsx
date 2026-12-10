@@ -19,6 +19,7 @@ function setup(selected: (typeof TOPICS)[number] | null = null) {
       services={SERVICES}
       parameterNodes={PARAMETER_NODES}
       actions={ACTIONS}
+      nodeNames={['/device_manager', '/sensors/front']}
       selectedTopic={selected}
       stats={null}
     />,
@@ -115,6 +116,15 @@ describe('Workbench', () => {
     expect(tab('座標系 (tf)')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByText(/座標系はまだ流れていません/)).toBeVisible();
     expect(client.subscriberCount('/tf')).toBe(1);
+  });
+
+  it('has a tab with a timeline of the nodes', () => {
+    setup();
+
+    fireEvent.click(tab('タイムライン'));
+
+    expect(tab('タイムライン')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('list', { name: 'できごと' })).toHaveTextContent('/device_manager');
   });
 
   it('has a tab for writing and running a node of one\'s own', () => {

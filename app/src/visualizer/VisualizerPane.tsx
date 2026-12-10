@@ -213,6 +213,7 @@ export function VisualizerPane({ client, graph, connected = graph !== null, onRe
         services={graph?.services ?? []}
         parameterNodes={graph?.parameterNodes ?? []}
         actions={graph?.actions ?? []}
+        nodeNames={graph?.allNodes ?? null}
         selectedTopic={selected}
         stats={selected ? monitor.getStats(selected.name, now) : null}
       />

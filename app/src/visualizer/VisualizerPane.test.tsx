@@ -141,6 +141,7 @@ describe('VisualizerPane', () => {
       services: [{ name: '/device_manager/add_device', type: 'kairos_interfaces/srv/AddDevice' }],
       parameterNodes: ['/sensors/front'],
       actions: [],
+      allNodes: [],
     });
 
     fireEvent.click(screen.getByRole('tab', { name: 'サービス呼び出し' }));

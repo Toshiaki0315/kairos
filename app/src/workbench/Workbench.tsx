@@ -9,15 +9,17 @@ import { NodeEditorPanel } from './NodeEditorPanel';
 import { ParameterPanel } from './ParameterPanel';
 import { ServiceCaller } from './ServiceCaller';
 import { TfPanel } from './TfPanel';
+import { TimelinePanel } from './TimelinePanel';
 import { TopicInjector, type InjectorPreset } from './TopicInjector';
 
-type Tab = 'inspector' | 'injector' | 'service' | 'action' | 'tf' | 'parameters' | 'console' | 'nodes';
+type Tab = 'inspector' | 'injector' | 'service' | 'action' | 'tf' | 'timeline' | 'parameters' | 'console' | 'nodes';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'inspector', label: 'インスペクタ' },
   { id: 'injector', label: 'トピック送信' },
   { id: 'service', label: 'サービス呼び出し' },
   { id: 'action', label: 'アクション' },
   { id: 'tf', label: '座標系 (tf)' },
+  { id: 'timeline', label: 'タイムライン' },
   { id: 'parameters', label: 'パラメータ' },
   { id: 'console', label: 'コンソール' },
   { id: 'nodes', label: 'ノード作成' },
@@ -30,6 +32,8 @@ export interface WorkbenchProps {
   services: readonly { name: string; type: string }[];
   parameterNodes: readonly string[];
   actions: readonly { name: string; type: string }[];
+  /** Every node in the graph, the infrastructure included; null while the graph is not known. */
+  nodeNames: readonly string[] | null;
   selectedTopic: { name: string; type: string } | null;
   stats: TopicStats | null;
   /** Runs commands in the ROS 2 container; defaults to the one the KaiRos app provides. */
@@ -38,7 +42,7 @@ export interface WorkbenchProps {
   nodeRunnerApi?: NodeRunnerApi;
 }
 
-/** Tabs under the graph: the inspector, the topic injector, service calls, actions, coordinate frames, parameters, a console and a node editor. */
+/** Tabs under the graph: the inspector, the topic injector, service calls, actions, coordinate frames, a node timeline, parameters, a console and a node editor. */
 export function Workbench({
   client,
   connected,
@@ -46,6 +50,7 @@ export function Workbench({
   services,
   parameterNodes,
   actions,
+  nodeNames,
   selectedTopic,
   stats,
   consoleApi = window.kairos?.console,
@@ -92,6 +97,9 @@ export function Workbench({
       </div>
       <div role="tabpanel" id="workbench-panel-tf" aria-labelledby="workbench-tab-tf" hidden={tab !== 'tf'}>
         <TfPanel client={client} connected={connected} />
+      </div>
+      <div role="tabpanel" id="workbench-panel-timeline" aria-labelledby="workbench-tab-timeline" hidden={tab !== 'timeline'}>
+        <TimelinePanel nodes={nodeNames} />
       </div>
       <div
         role="tabpanel"

@@ -36,6 +36,8 @@ export interface RosGraph {
   parameterNodes: string[];
   /** Actions a learner can send goals to, e.g. /servos/arm/move. */
   actions: RosGraphAction[];
+  /** The name of every node, the infrastructure included; only what ROS itself hides is left out. */
+  allNodes: string[];
 }
 
 export interface RosGraphAction {
@@ -85,8 +87,10 @@ function toGraphNode(node: { name: string; publishing: string[]; subscribing: st
 
 function isVisibleNode(name: string): boolean {
   // Nodes whose last segment starts with "_" (e.g. the ros2 CLI daemon) are hidden by ROS convention.
-  return !HIDDEN_NODES.has(name) && !name.split('/').at(-1)!.startsWith('_');
+  return !HIDDEN_NODES.has(name) && !isHiddenByRos(name);
 }
+
+const isHiddenByRos = (node: string) => node.split('/').at(-1)!.startsWith('_');
 
 /** A name with a segment that starts with "_" is hidden by ROS convention, e.g. an action's /_action/feedback. */
 const isHiddenName = (name: string) => name.split('/').some((segment) => segment.startsWith('_'));
@@ -178,5 +182,6 @@ export async function fetchRosGraph(client: RosClient): Promise<RosGraph> {
     services: visibleServices(response.services ?? []),
     parameterNodes: parameterNodes(response.services ?? []),
     actions: actions(response.services ?? []),
+    allNodes: [...new Set(response.nodes.map((n) => n.name))].filter((name) => !isHiddenByRos(name)).sort(),
   };
 }

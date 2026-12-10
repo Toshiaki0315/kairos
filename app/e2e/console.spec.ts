@@ -12,10 +12,14 @@ test('a ros2 command runs in the container and shows its output', async ({ kairo
   const panel = await kairos.openTab('コンソール');
   const output = panel.getByRole('log', { name: '出力' });
 
-  await run(panel, 'ros2 topic list');
+  // The first ros2 command after the stack starts also starts the ros2 daemon, which has not
+  // discovered the nodes yet and lists only a few topics. Run the command again until it has.
+  await expect(async () => {
+    await run(panel, 'ros2 topic list');
+    await expect(output).toContainText('/sensors/front/distance', { timeout: 3000 });
+  }).toPass({ timeout: 30_000 });
 
   await expect(output).toContainText('$ ros2 topic list');
-  await expect(output).toContainText('/sensors/front/distance');
   await expect(output).toContainText('/motors/main/cmd_vel');
   await expect(panel.getByRole('button', { name: '実行', exact: true })).toBeVisible();
 });
@@ -24,7 +28,9 @@ test('a command that keeps running shows its output as it arrives, until it is s
   const panel = await kairos.openTab('コンソール');
   const output = panel.getByRole('log', { name: '出力' });
 
-  await run(panel, 'ros2 topic echo /sensors/front/distance');
+  // With the type given, echo does not have to find the topic first: right after the devices
+  // were reset, the ros2 daemon may not have rediscovered it yet.
+  await run(panel, 'ros2 topic echo /sensors/front/distance std_msgs/msg/Float32');
   await expect(output).toContainText('data: 50.0');
 
   await panel.getByRole('button', { name: '停止', exact: true }).click();

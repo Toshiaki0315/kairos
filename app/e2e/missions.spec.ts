@@ -10,12 +10,12 @@ test('adding a sensor completes the first mission, and the record survives a rel
 
   await expect(kairos.mission).toContainText('達成！');
   await expect(kairos.mission).toContainText('DDS の自動発見');
-  await expect(kairos.missions).toContainText('達成 1 / 7');
+  await expect(kairos.missions).toContainText('達成 1 / 10');
 
   await kairos.page.reload();
   await kairos.waitUntilReady();
   await kairos.button('Sandbox / 自由実験モード').click();
-  await expect(kairos.missions).toContainText('達成 1 / 7');
+  await expect(kairos.missions).toContainText('達成 1 / 10');
 });
 
 test('an emergency stop on a clear road completes the emergency stop mission', async ({ kairos }) => {
@@ -82,6 +82,59 @@ test('a thermometer, a converter and an LED wired in a row complete the heat lam
 
   await kairos.setRange('温度センサー room の温度', 32);
   await expect(kairos.led('desk').getByTestId('led-state')).toHaveText('点灯');
+  await expect(kairos.mission).toContainText('達成！');
+});
+
+test('wiring a servo to the distance sensor completes the servo mission', async ({ kairos }) => {
+  await kairos.openMissions();
+  await kairos.selectMission('距離に合わせて腕を動かす');
+  await kairos.addDevice('servo', 'arm');
+  await expect(kairos.mission).toContainText('挑戦中');
+
+  await kairos.remap(kairos.servo('arm'), 'サーボ arm の結線を変更', 'サーボ arm の入力トピック', '/sensors/front/distance');
+  await expect(kairos.mission).toContainText('達成！');
+  await expect(kairos.mission).toContainText('1 対多');
+});
+
+test('wiring a buzzer to a pressed switch completes the doorbell mission', async ({ kairos }) => {
+  await kairos.openMissions();
+  await kairos.selectMission('呼び鈴を鳴らす');
+  await kairos.addDevice('switch', 'door');
+  await kairos.addDevice('buzzer', 'bell');
+
+  await kairos.button('スイッチ door を押す').click();
+  await expect(kairos.switch('door').getByTestId('switch-state')).toHaveText('受信値: true');
+  await expect(kairos.mission).toContainText('挑戦中');
+
+  await kairos.remap(kairos.buzzer('bell'), 'ブザー bell の結線を変更', 'ブザー bell の入力トピック', '/switches/door/pressed');
+  await expect(kairos.buzzer('bell').getByTestId('buzzer-state')).toHaveText('鳴っている（ピー）');
+  await expect(kairos.mission).toContainText('達成！');
+});
+
+test('a distance sensor, a converter set to "at or below" and a buzzer complete the parking alarm mission', async ({
+  kairos,
+}) => {
+  await kairos.openMissions();
+  await kairos.selectMission('近づいたら警告を鳴らす');
+  await kairos.addDevice('converter', 'near');
+  await kairos.addDevice('buzzer', 'beep');
+  const converter = kairos.converter('near');
+  const state = kairos.buzzer('beep').getByTestId('buzzer-state');
+
+  // Left at "at or above 30", the buzzer sounds while the obstacle is far: that is not the goal.
+  await kairos.remap(converter, '変換ノード near の入力トピックを変更', '変換ノード near の入力トピック', '/sensors/front/distance');
+  await kairos.remap(converter, '変換ノード near の出力トピックを変更', '変換ノード near の出力トピック', '/buzzers/beep/on');
+  await expect(state).toHaveText('鳴っている（ピー）');
+  await expect(kairos.mission).toContainText('挑戦中');
+
+  await converter.getByLabel('変換ノード near の条件', { exact: true }).selectOption('below');
+  await converter.getByLabel('変換ノード near のしきい値', { exact: true }).fill('20');
+  await converter.getByRole('button', { name: 'しきい値を設定', exact: true }).click();
+  await expect(state).toHaveText('静か');
+  await expect(kairos.mission).toContainText('挑戦中');
+
+  await kairos.setRange('距離センサー front', 15);
+  await expect(state).toHaveText('鳴っている（ピー）');
   await expect(kairos.mission).toContainText('達成！');
 });
 

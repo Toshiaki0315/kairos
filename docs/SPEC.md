@@ -11,10 +11,11 @@
 | `/switches/<name>` | Publisher | `/switches/<name>/pressed` | `std_msgs/msg/Bool` | パラメータ `pressed` を 10 Hz で送る（`{"data": true}`）。GUI のボタンで押す・離す |
 | `/leds/<name>` | Subscriber | `/leds/<name>/on` | `std_msgs/msg/Bool` | `true` を受けている間だけ点灯する。点灯・消灯が変わるとログに出す |
 | `/thermometers/<name>` | Publisher | `/thermometers/<name>/temperature` | `std_msgs/msg/Float32` | パラメータ `temperature`（-20〜60 °C、既定 20）を 10 Hz で送る |
+| `/light_sensors/<name>` | Publisher | `/light_sensors/<name>/illuminance` | `std_msgs/msg/Float32` | パラメータ `illuminance`（0〜1000 lx、既定 500）を 10 Hz で送る |
 | `/converters/<name>` | Sub / Pub | Sub: `/converters/<name>/input`<br>Pub: `/converters/<name>/output` | `Float32` -> `Bool` | 入力を受けるたびに、しきい値以上（`mode: below` のときは以下）なら `true`、それ以外なら `false` を送る（変換ノード） |
-| `/servos/<name>` | Subscriber | `/servos/<name>/angle` | `std_msgs/msg/Float32` | 受けた角度に腕を回す。0〜180° の外は端で止め、範囲を出るたびに 1 回警告する。起動時は 90° |
-| `/buzzers/<name>` | Subscriber | `/buzzers/<name>/on` | `std_msgs/msg/Bool` | `true` を受けている間だけ鳴る。鳴る・止まるが変わるとログに出す。GUI では音を出さず、カードの表示で示す |
-| `/device_manager` | Service | — | `kairos_interfaces/srv/*` | センサー・モーター・スイッチ・LED・温度センサー・変換ノード・サーボ・ブザーの起動と停止（1.2 参照） |
+| `/servos/<name>` | Sub / Pub | Sub: `/servos/<name>/angle`<br>Pub: `/servos/<name>/position` | `std_msgs/msg/Float32` | 受けた角度に腕を回す。0〜180° の外は端で止め、範囲を出るたびに 1 回警告する。起動時は 90°。腕の実際の角度を `/servos/<name>/position` に 10 Hz で送る（入力を結線変更しても、このトピックは動かない） |
+| `/buzzers/<name>` | Subscriber | `/buzzers/<name>/on` | `std_msgs/msg/Bool` | `true` を受けている間だけ鳴る。鳴る・止まるが変わるとログに出す。GUI ではカードの表示で示す。カードの「音を出す」（既定はオフ、保存しない）を入れると、鳴っている間だけ Web Audio で 880 Hz の音を出す |
+| `/device_manager` | Service | — | `kairos_interfaces/srv/*` | センサー・モーター・スイッチ・LED・温度センサー・照度センサー・変換ノード・サーボ・ブザーの起動と停止（1.2 参照） |
 | `/graph_inspector` | Service | — | `kairos_interfaces/srv/GetGraph` | GUI が描くグラフを 1 回の呼び出しで返す（1.3 参照） |
 
 - 安全制御はファンイン（複数センサー → 1 ノード）とファンアウト（1 ノード → モーターごとの別トピック）を担う。
@@ -37,9 +38,9 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 
 | Service | Type | Request | Response |
 | :--- | :--- | :--- | :--- |
-| `/device_manager/add_device` | `kairos_interfaces/srv/AddDevice` | `kind` (`sensor` / `motor` / `switch` / `led` / `thermometer` / `converter` / `servo` / `buzzer`), `name` | `success`, `message` |
+| `/device_manager/add_device` | `kairos_interfaces/srv/AddDevice` | `kind` (`sensor` / `motor` / `switch` / `led` / `thermometer` / `light_sensor` / `converter` / `servo` / `buzzer`), `name` | `success`, `message` |
 | `/device_manager/remove_device` | `kairos_interfaces/srv/RemoveDevice` | `kind`, `name` | `success`, `message` |
-| `/device_manager/list_devices` | `kairos_interfaces/srv/ListDevices` | — | `sensors[]`, `motors[]`, `controllers[]`, `switches[]`, `leds[]`, `thermometers[]`, `converters[]`, `servos[]`, `buzzers[]` |
+| `/device_manager/list_devices` | `kairos_interfaces/srv/ListDevices` | — | `sensors[]`, `motors[]`, `controllers[]`, `switches[]`, `leds[]`, `thermometers[]`, `converters[]`, `servos[]`, `buzzers[]`, `light_sensors[]` |
 
 - 名前は英小文字・数字・`_` の 1〜16 文字で、英小文字から始める。同じ種類で同じ名前は使えない。種類ごとに最大 8 台。
 - 失敗時は `success = false` と理由を `message` に返す。
@@ -103,9 +104,11 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | `/switches/<name>` | `topic` | string | `~/pressed` | 出力トピック。`/emergency_stop` にすると非常停止ボタンになる |
 | `/thermometers/<name>` | `temperature` | double | `20.0` | 温度（°C）。-20〜60 の外は拒否する |
 | `/thermometers/<name>` | `topic` | string | `~/temperature` | 出力トピック |
+| `/light_sensors/<name>` | `illuminance` | double | `500.0` | 明るさ（lx）。0〜1000 の外は拒否する |
+| `/light_sensors/<name>` | `topic` | string | `~/illuminance` | 出力トピック |
 | `/converters/<name>` | `threshold` | double | `30.0` | 入力と比べる値 |
 | `/converters/<name>` | `mode` | string | `above` | `above`: しきい値以上で `true`（暑い）。`below`: しきい値以下で `true`（近い・暗い）。ほかの値は拒否する |
-| `/converters/<name>` | `topic` | string | `~/input` | 入力トピック（`Float32`）。温度センサーやセンサーの出力にする |
+| `/converters/<name>` | `topic` | string | `~/input` | 入力トピック（`Float32`）。温度センサー・照度センサー・距離センサーの出力にする |
 | `/converters/<name>` | `output_topic` | string | `~/output` | 出力トピック（`Bool`）。LED の入力や `/emergency_stop` にする |
 | `/servos/<name>` | `topic` | string | `~/angle` | 入力トピック（`Float32`）。距離センサーの出力にすると、距離に合わせて腕が動く |
 | `/buzzers/<name>` | `topic` | string | `~/on` | 入力トピック（`Bool`）。スイッチや変換ノードの出力にする |
@@ -123,7 +126,6 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 ### 4.3 今回は実装しないもの（次の段階）
 | 機能 | 理由 |
 | :--- | :--- |
-| 照度センサーの追加 | 温度センサーと同じ形（`Float32` を送るだけ）なので、温度センサーで同じ実験ができる。スイッチ・LED・温度センサー・変換ノード・サーボ・ブザーは追加済み |
 | 簡易コードエディタで自作 Python ノードを起動 | 任意のコードをコンテナ内で実行する仕組み（プロセス管理・停止・エラー表示）の設計が別途必要 |
 | アクション・tf2・Launch タイムラインのタブ | 対応するノード（アクションサーバーや座標系）がまだない。ワークベンチはタブ構成にしてあるので後から足せる |
 | QoS の選択 | rosbridge 経由の送信では QoS を細かく指定できないため |
@@ -144,12 +146,18 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | 5 | つなぎ変える | 既定（`/sensors/<name>/distance`）以外のトピックに Publish しているセンサーがあり、安全制御がそのトピックを購読している | トピック名だけで繋がる疎結合 |
 | 6 | スイッチで LED を点ける | スイッチが Publish しているトピックを LED が購読していて、そのトピックに届いた最新の値が `true` | 送る側と受ける側は同じトピック名のときだけ繋がる（Pub/Sub） |
 | 7 | 暑くなったらランプを点ける | 温度センサーのトピックを購読している変換ノードが Publish しているトピックを LED が購読していて、そのトピックの最新の値が `true` | 途中のノードがデータを加工して次へ渡す（Float32 → Bool） |
+| 8 | 距離に合わせて腕を動かす | 距離センサーが Publish しているトピックをサーボが購読していて、そのトピックに新しい値が届いている | 同じトピックを何台でも購読できる（1 対多の Pub/Sub） |
+| 9 | 呼び鈴を鳴らす | スイッチが Publish しているトピックをブザーが購読していて、そのトピックに届いた最新の値が `true` | 受ける側を取り替えても、送る側はそのまま使える |
+| 10 | 近づいたら警告を鳴らす | 距離センサーのトピックを購読している変換ノードが Publish しているトピックをブザーが購読していて、その最新の値が `true`、かつそのセンサーの最新の距離が 20 cm 以下 | 同じノードでも、パラメータ（条件としきい値）を変えれば別の働きをする |
 
 - `/emergency_stop` は安全制御が最後の値を保持するため、古い `true` でも有効とみなす。
 - ミッション 4 は、安全制御を止めた直後に残っている安全制御の最後の指令で達成にならないよう、ほかのノードが実際に Publish しているトピックの指令だけを数える。
 - ミッション 6・7 は、LED を点けているのがスイッチ（7 は温度センサーから読む変換ノード）であることをグラフで確かめる。トピック送信ツールで LED のトピックに `true` を送っても達成にならない。
+- ミッション 9・10 も同じく、ブザーを鳴らしているのがスイッチ（10 は距離センサーから読む変換ノード）であることをグラフで確かめる。
+- ミッション 10 は、変換ノードの条件を「以上で true」のままにすると遠いときにブザーが鳴るため、センサーの距離が 20 cm 以下であることも確かめる。
+- LED・ブザーの入力トピックは `Bool` として読む。ただし、センサーやモーターのトピックに誤ってつないだ場合は、そのトピックの本来の型のまま読む。
 
 ### 5.2 画面
-- 7 つのミッションのボタン（達成したものは ✓）、達成数、「記録を消す」ボタンを並べる。ボタンが 1 行に収まらないときはボタンだけが折り返し、達成数と「記録を消す」は 1 行目の右端に残る。
+- 10 個のミッションのボタン（達成したものは ✓）、達成数、「記録を消す」ボタンを並べる。ボタンが 1 行に収まらないときはボタンだけが折り返し、達成数と「記録を消す」は 1 行目の右端に残る。
 - 選んだミッションの目標と、ヒント（「ヒントを見る」で 1 つずつ開く）を表示する。達成すると「達成！」と学べることを表示し、未達成のミッションがあれば「次のミッションへ」を出す。
 - 判定は 0.25 秒ごとに行う。一度達成したミッションは、条件が崩れても達成のままにする。達成の記録は `localStorage`（キー `kairos.missions.completed`）に保存する。

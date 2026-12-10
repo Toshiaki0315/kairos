@@ -16,8 +16,8 @@ setup(
     install_requires=['setuptools'],
     zip_safe=True,
     description=(
-        'Virtual devices (sensors, motors, switches, LEDs, thermometers, converters, '
-        'servos, buzzers), '
+        'Virtual devices (sensors, motors, switches, LEDs, thermometers, light sensors, '
+        'converters, servos, buzzers), '
         'a safety controller and a device manager for KaiRos.'
     ),
     license='MIT',
@@ -29,6 +29,7 @@ setup(
             'virtual_switch = kairos_nodes.switch:main',
             'virtual_led = kairos_nodes.led:main',
             'virtual_thermometer = kairos_nodes.thermometer:main',
+            'virtual_light_sensor = kairos_nodes.light_sensor:main',
             'threshold_converter = kairos_nodes.converter:main',
             'virtual_servo = kairos_nodes.servo:main',
             'virtual_buzzer = kairos_nodes.buzzer:main',

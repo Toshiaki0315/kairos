@@ -12,6 +12,7 @@ from kairos_nodes.converter import ThresholdConverterNode
 from kairos_nodes.devices import check_add, check_remove, CONTROLLER_NAME
 from kairos_nodes.distance_sensor import DistanceSensorNode
 from kairos_nodes.led import VirtualLedNode
+from kairos_nodes.light_sensor import VirtualLightSensorNode
 from kairos_nodes.safety_controller import SafetyControllerNode
 from kairos_nodes.servo import VirtualServoNode
 from kairos_nodes.switch import VirtualSwitchNode
@@ -24,6 +25,7 @@ DEVICE_FACTORIES = {
     'switch': VirtualSwitchNode,
     'led': VirtualLedNode,
     'thermometer': VirtualThermometerNode,
+    'light_sensor': VirtualLightSensorNode,
     'converter': ThresholdConverterNode,
     'servo': VirtualServoNode,
     'buzzer': VirtualBuzzerNode,
@@ -129,6 +131,7 @@ class DeviceManagerNode(Node):
         response.switches = sorted(self._devices['switch'])
         response.leds = sorted(self._devices['led'])
         response.thermometers = sorted(self._devices['thermometer'])
+        response.light_sensors = sorted(self._devices['light_sensor'])
         response.converters = sorted(self._devices['converter'])
         response.servos = sorted(self._devices['servo'])
         response.buzzers = sorted(self._devices['buzzer'])

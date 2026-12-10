@@ -7,7 +7,7 @@ from rclpy.parameter import Parameter
 from std_msgs.msg import Float32
 
 from kairos_interfaces.srv import AddDevice, ListDevices, RemoveDevice
-from kairos_nodes.device_manager import DeviceManagerNode
+from kairos_nodes.device_manager import DEVICE_FACTORIES, DeviceManagerNode
 
 
 class Harness:
@@ -170,6 +170,24 @@ def test_removed_device_stops(harness):
     # The executor keeps spinning without touching the destroyed node.
     assert harness.add_device('sensor', 'front').success
     assert harness.devices() == (['front'], ['left', 'right'])
+
+
+@pytest.mark.parametrize('kind', sorted(DEVICE_FACTORIES))
+def test_removed_device_leaves_no_service_behind(harness, kind):
+    # Jazzy's rclpy never takes a node's ~/get_type_description service off the graph, so each
+    # removed device used to leave one behind. Re-creating a device under the same name piled
+    # them up, and a new process then took seconds to get the first message from that device.
+    name = 'safety_controller' if kind == 'controller' else 'gone'
+    assert harness.add_device(kind, name).success
+    node_name = next(n for n in harness.hosted_names() if n.endswith(f'/{name}'))
+
+    def services():
+        return [s for s, _ in harness.client.get_service_names_and_types()
+                if s.startswith(f'{node_name}/')]
+
+    assert harness.spin_until(lambda: services() != []), 'the device never appeared'
+    assert harness.remove_device(kind, name).success
+    assert harness.spin_until(lambda: services() == []), services()
 
 
 @pytest.mark.parametrize(

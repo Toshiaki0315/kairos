@@ -36,6 +36,8 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 ### 1.2 Device Manager Services
 `/device_manager` はセンサー・モーターのノードを自分のプロセス内で動かし（rclpy にはコンポーネントコンテナがないため、同じ executor に `add_node` / `remove_node` する）、次のサービスで追加・削除する。型は `ros2_ws/src/kairos_interfaces` で定義する。
 
+デバイスのノードは `start_type_description_service: false` で作り、`~/get_type_description` サービスを持たせない。Jazzy の rclpy はノードを消してもこのサービスを ROS グラフから外さないため、消したデバイスごとに 1 つ残っていた。同じ名前のデバイスを何百回も作り直す（E2E がテストのたびに初期のデバイスを作り直す）と、新しく起動したプロセスがそのデバイスの最初の値を受け取るまで数秒以上かかるようになり、E2E 全体も回を重ねるごとに遅くなっていた。
+
 | Service | Type | Request | Response |
 | :--- | :--- | :--- | :--- |
 | `/device_manager/add_device` | `kairos_interfaces/srv/AddDevice` | `kind` (`sensor` / `motor` / `switch` / `led` / `thermometer` / `light_sensor` / `converter` / `servo` / `buzzer`), `name` | `success`, `message` |

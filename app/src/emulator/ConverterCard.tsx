@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { converterInputTopic, converterOutputTopic, deviceNode } from '../ros/devices';
 import { MessageTypes, type BoolMessage, type Float32Message } from '../ros/graph';
 import type { RosClient } from '../ros/types';
@@ -62,17 +62,20 @@ export function ConverterCard({ client, name, connected, onError, onRemove }: Co
     [client, outputTopic],
   );
 
+  // What the user has already changed here: a slow first read must not put the old value back.
+  const touched = useRef({ threshold: false, mode: false });
+
   useEffect(() => {
     if (!connected) return;
     let cancelled = false;
     Promise.all([client.getParameter(node, 'threshold'), client.getParameter(node, 'mode')])
       .then(([thresholdValue, modeValue]) => {
         if (cancelled) return;
-        if (typeof thresholdValue === 'number') {
+        if (typeof thresholdValue === 'number' && !touched.current.threshold) {
           setThreshold(thresholdValue);
           setDraft(String(thresholdValue));
         }
-        if (isMode(modeValue)) setMode(modeValue);
+        if (isMode(modeValue) && !touched.current.mode) setMode(modeValue);
       })
       .catch((e: unknown) => {
         if (!cancelled) onError(errorMessage(e));
@@ -83,6 +86,7 @@ export function ConverterCard({ client, name, connected, onError, onRemove }: Co
   }, [client, connected, node, onError]);
 
   const changeMode = async (next: Mode) => {
+    touched.current.mode = true;
     try {
       await client.setParameter(node, 'mode', next);
       setMode(next);
@@ -139,7 +143,10 @@ export function ConverterCard({ client, name, connected, onError, onRemove }: Co
           aria-label={`${device} のしきい値`}
           value={draft}
           disabled={!connected}
-          onChange={(e) => setDraft(e.target.value)}
+          onChange={(e) => {
+            touched.current.threshold = true;
+            setDraft(e.target.value);
+          }}
         />
         <button type="submit" disabled={!connected || !draftValid}>
           しきい値を設定

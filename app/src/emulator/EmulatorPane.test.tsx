@@ -54,6 +54,75 @@ describe('EmulatorPane', () => {
     expect(screen.getByRole('button', { name: 'センサー front を削除' })).toBeDisabled();
   });
 
+  describe('groups', () => {
+    const all = {
+      sensors: ['front'],
+      motors: ['main'],
+      switches: ['door'],
+      leds: ['desk'],
+      thermometers: ['room'],
+      lightSensors: ['window'],
+      converters: ['hot'],
+      servos: ['arm'],
+      buzzers: ['bell'],
+    };
+    const group = (title: string) => screen.getByRole('region', { name: title });
+    const header = (title: string) => screen.getByRole('button', { name: new RegExp(`^${title}`) });
+    const cardsIn = (title: string) =>
+      within(group(title))
+        .getAllByRole('region')
+        .map((card) => card.getAttribute('aria-label'));
+
+    it('lays the cards out in the order the data flows: senders, processors, receivers', () => {
+      setup({ devices: all });
+
+      expect(screen.getAllByRole('region').map((r) => r.getAttribute('aria-label')).filter((l) => l?.endsWith('側') || l === '加工する')).toEqual([
+        '送る側',
+        '加工する',
+        '受ける側',
+      ]);
+      expect(cardsIn('送る側')).toEqual(['センサー front', '温度センサー room', '照度センサー window', 'スイッチ door']);
+      expect(cardsIn('加工する')).toEqual(['安全制御', '変換ノード hot']);
+      expect(cardsIn('受ける側')).toEqual(['モーター main', 'サーボ arm', 'LED desk', 'ブザー bell']);
+    });
+
+    it('says how many cards each group holds', () => {
+      setup({ devices: { ...all, sensors: ['front', 'rear'] } });
+
+      expect(header('送る側')).toHaveTextContent('5 台');
+      expect(header('加工する')).toHaveTextContent('2 台');
+      expect(header('受ける側')).toHaveTextContent('4 台');
+    });
+
+    it('folds a group away and opens it again, keeping what its cards show', () => {
+      const { client } = setup({ devices: all });
+      act(() => client.emit('/leds/desk/on', { data: true }));
+      expect(header('受ける側')).toHaveAttribute('aria-expanded', 'true');
+
+      fireEvent.click(header('受ける側'));
+      expect(header('受ける側')).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByRole('region', { name: 'LED desk' })).not.toBeInTheDocument();
+      expect(slider('front')).toBeVisible();
+
+      fireEvent.click(header('受ける側'));
+      expect(within(ledCard('desk')).getByTestId('led-state')).toHaveTextContent('点灯');
+    });
+
+    it('leaves out a group that has no devices', () => {
+      setup({ devices: { sensors: [], motors: ['main'] } });
+
+      expect(screen.queryByRole('region', { name: '送る側' })).not.toBeInTheDocument();
+      expect(group('加工する')).toBeInTheDocument();
+      expect(group('受ける側')).toBeInTheDocument();
+    });
+
+    it('shows no groups until the devices have been read', () => {
+      setup({ devices: null });
+
+      expect(screen.queryByRole('region', { name: '加工する' })).not.toBeInTheDocument();
+    });
+  });
+
   it('shows a card for every sensor and motor', () => {
     setup({ devices: { sensors: ['front', 'rear'], motors: ['left', 'right'] } });
     expect(slider('front')).toBeInTheDocument();
@@ -253,6 +322,29 @@ describe('EmulatorPane', () => {
 
     await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('/converters/hot', 'threshold', 40.5));
     await waitFor(() => expect(card.getByTestId('converter-rule')).toHaveTextContent('入力 >= 40.5 → true'));
+  });
+
+  it('keeps a threshold and a condition set before the first read of the converter\'s parameters came back', async () => {
+    const client = new FakeRosClient();
+    let finishRead = (_value: number) => {};
+    client.getParameter.mockImplementation((_node: string, name: string) =>
+      name === 'threshold'
+        ? new Promise<number>((resolve) => (finishRead = resolve))
+        : Promise.resolve('above'),
+    );
+    setup({ client, devices: { sensors: [], motors: [], converters: ['near'] } });
+    const card = within(converterCard('near'));
+
+    fireEvent.change(card.getByLabelText('変換ノード near の条件'), { target: { value: 'below' } });
+    fireEvent.change(card.getByLabelText('変換ノード near のしきい値'), { target: { value: '20' } });
+    fireEvent.click(card.getByRole('button', { name: 'しきい値を設定' }));
+    await waitFor(() => expect(card.getByTestId('converter-rule')).toHaveTextContent('入力 <= 20 → true'));
+
+    // The slow first read answers with what the node had when it was asked.
+    await act(async () => finishRead(30));
+
+    expect(card.getByTestId('converter-rule')).toHaveTextContent('入力 <= 20 → true');
+    expect(card.getByLabelText('変換ノード near のしきい値')).toHaveValue(20);
   });
 
   it('switches a converter between "at or above" and "at or below"', async () => {

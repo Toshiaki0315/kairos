@@ -36,7 +36,15 @@ export interface Mission {
   isComplete: (snapshot: MissionSnapshot) => boolean;
 }
 
-type DeviceNamespace = 'sensors' | 'motors' | 'switches' | 'leds' | 'thermometers' | 'converters';
+type DeviceNamespace =
+  | 'sensors'
+  | 'motors'
+  | 'switches'
+  | 'leds'
+  | 'thermometers'
+  | 'converters'
+  | 'servos'
+  | 'buzzers';
 
 const isDevice = (n: RosGraphNode, namespace: DeviceNamespace) =>
   n.name.startsWith(`/${namespace}/`) && n.kind === 'device';
@@ -84,20 +92,27 @@ function everyMotorStopped(s: MissionSnapshot): boolean {
   return speeds.length > 0 && speeds.every((x) => x === 0);
 }
 
-/** Whether some LED is lit right now through a topic that one of the `drivers` publishes on. */
-function ledLitBy(s: MissionSnapshot, drivers: (node: RosGraphNode) => boolean): boolean {
+/**
+ * Whether some LED or buzzer is on right now (its input says true) through a topic that one
+ * of the `drivers` publishes on.
+ */
+function switchedOnBy(s: MissionSnapshot, outputs: 'leds' | 'buzzers', drivers: (node: RosGraphNode) => boolean): boolean {
   const driven = new Set(s.graph.nodes.filter(drivers).flatMap((n) => n.publishing));
-  return devices(s.graph, 'leds').some((led) =>
-    led.subscribing.some((topic) => driven.has(topic) && dataOf(freshMessage(s, topic)) === true),
+  return devices(s.graph, outputs).some((output) =>
+    output.subscribing.some((topic) => driven.has(topic) && dataOf(freshMessage(s, topic)) === true),
   );
 }
 
-/** Converters that read what a thermometer publishes. */
-function convertersReadingThermometers(graph: RosGraph): Set<string> {
-  const temperatures = new Set(devices(graph, 'thermometers').flatMap((n) => n.publishing));
+/** Converters that read a topic one of the `sources` publishes; `accepts` can also look at that topic. */
+function convertersReading(
+  graph: RosGraph,
+  sources: 'thermometers' | 'sensors',
+  accepts: (topic: string) => boolean = () => true,
+): Set<string> {
+  const published = new Set(devices(graph, sources).flatMap((n) => n.publishing));
   return new Set(
     devices(graph, 'converters')
-      .filter((n) => n.subscribing.some((topic) => temperatures.has(topic)))
+      .filter((n) => n.subscribing.some((topic) => published.has(topic) && accepts(topic)))
       .map((n) => n.name),
   );
 }
@@ -200,7 +215,7 @@ export const MISSIONS: readonly Mission[] = [
       'スイッチを押しても、まだ LED は点かない。グラフで 2 つのトピックの名前を見比べる。',
       'LED の「結線変更」で、入力トピックをスイッチの出力トピック（/switches/door/pressed など）にする。',
     ],
-    isComplete: (s) => ledLitBy(s, (n) => isDevice(n, 'switches')),
+    isComplete: (s) => switchedOnBy(s, 'leds', (n) => isDevice(n, 'switches')),
   },
   {
     id: 'heat-lamp',
@@ -213,8 +228,60 @@ export const MISSIONS: readonly Mission[] = [
       '温度センサーのスライダーを 30 °C 以上にする。変換ノードのカードで、入力と出力の値を確かめられる。',
     ],
     isComplete: (s) => {
-      const fed = convertersReadingThermometers(s.graph);
-      return ledLitBy(s, (n) => fed.has(n.name));
+      const fed = convertersReading(s.graph, 'thermometers');
+      return switchedOnBy(s, 'leds', (n) => fed.has(n.name));
+    },
+  },
+  {
+    id: 'servo-follow',
+    title: '距離に合わせて腕を動かす',
+    goal: 'サーボを追加して、距離センサーの値に合わせて腕が動くようにつなぐ。',
+    learn: '同じトピックを何台でも購読できる。センサーの値は安全制御にもサーボにも届き、センサー側は誰が読んでいるかを知らない（1 対多の Pub/Sub）。',
+    hints: [
+      'Emulator の上の欄で「サーボ」を追加する（名前は arm など）。',
+      'サーボの「結線変更」で、入力トピックを距離センサーのトピック（/sensors/front/distance など）にする。',
+      '距離センサーのスライダーを動かすと腕が動く。グラフで、センサーのトピックから線が 2 本出ているのを確かめる。',
+    ],
+    isComplete: (s) => {
+      const distances = new Set(devices(s.graph, 'sensors').flatMap((n) => n.publishing));
+      return devices(s.graph, 'servos').some((servo) =>
+        servo.subscribing.some(
+          (topic) => distances.has(topic) && asNumber(dataOf(freshMessage(s, topic))) !== undefined,
+        ),
+      );
+    },
+  },
+  {
+    id: 'doorbell',
+    title: '呼び鈴を鳴らす',
+    goal: 'スイッチとブザーを追加して、スイッチを押している間だけブザーが鳴るようにつなぐ。',
+    learn: '受ける側を取り替えても、送る側はそのまま使える。スイッチは LED にもブザーにも同じ Bool を送っているだけ。',
+    hints: [
+      'Emulator の上の欄で「スイッチ」と「ブザー」を追加する（名前は door と bell など）。',
+      'ブザーの「結線変更」で、入力トピックをスイッチの出力トピック（/switches/door/pressed など）にする。',
+      'スイッチを押す。ブザーは音を出さず、カードの表示で鳴っていることを示す。',
+    ],
+    isComplete: (s) => switchedOnBy(s, 'buzzers', (n) => isDevice(n, 'switches')),
+  },
+  {
+    id: 'parking-alarm',
+    title: '近づいたら警告を鳴らす',
+    goal: `距離センサー → 変換ノード → ブザーとつないで、障害物が ${STOP_DISTANCE} cm 以下に近づいたらブザーが鳴るようにする。`,
+    learn: '同じ変換ノードでも、条件（以上・以下）としきい値のパラメータを変えれば別の働きをする。プログラムを書き換えずに振る舞いを変えられる。',
+    hints: [
+      '「変換ノード」と「ブザー」を追加する。',
+      `変換ノードの条件を「以下で true」、しきい値を ${STOP_DISTANCE} にする。`,
+      '変換ノードの入力トピックを距離センサーのトピック（/sensors/front/distance など）に、出力トピックをブザーの入力トピック（/buzzers/beep/on など）に変える。',
+      `距離センサーのスライダーを ${STOP_DISTANCE} cm 以下にする。`,
+    ],
+    isComplete: (s) => {
+      // The sensor must read close: a converter left at "at or above" sounds the buzzer while it is far.
+      const close = (topic: string) => {
+        const reading = asNumber(dataOf(freshMessage(s, topic)));
+        return reading !== undefined && reading <= STOP_DISTANCE;
+      };
+      const near = convertersReading(s.graph, 'sensors', close);
+      return switchedOnBy(s, 'buzzers', (n) => near.has(n.name));
     },
   },
 ];
@@ -230,6 +297,11 @@ export function watchedTopics(graph: RosGraph): { name: string; type: string }[]
   const topics = new Map<string, string>([[EMERGENCY_STOP_TOPIC, MessageTypes.bool]]);
   for (const n of devices(graph, 'sensors')) for (const t of n.publishing) topics.set(t, MessageTypes.float32);
   for (const n of devices(graph, 'motors')) for (const t of n.subscribing) topics.set(t, MessageTypes.twist);
-  for (const n of devices(graph, 'leds')) for (const t of n.subscribing) topics.set(t, MessageTypes.bool);
+  // An LED or buzzer wired to a sensor or motor topic by mistake must not change how that topic is read.
+  for (const outputs of ['leds', 'buzzers'] as const) {
+    for (const n of devices(graph, outputs)) {
+      for (const t of n.subscribing) if (!topics.has(t)) topics.set(t, MessageTypes.bool);
+    }
+  }
   return [...topics].map(([name, type]) => ({ name, type })).sort((a, b) => a.name.localeCompare(b.name));
 }

@@ -33,6 +33,16 @@ describe('VisualizerPane', () => {
     }
   });
 
+  it('has buttons to zoom the graph, show it at its real size and show all of it', () => {
+    setup();
+    for (const name of ['縮小', '拡大', '等倍', '全体表示']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument();
+    }
+    expect(screen.getByLabelText('倍率')).toHaveTextContent(/^\d+%$/);
+    // The zoom is not announced, and does not stand beside the result of a line drawn in the graph.
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
   it('subscribes to every topic with its message type', () => {
     const { client } = setup();
     expect(client.subscriberCount(DISTANCE)).toBe(1);

@@ -28,9 +28,9 @@ const api: KairosApi = {
   },
   nodes: {
     run: (name, code) => ipcRenderer.invoke(IpcChannels.nodeRun, name, code),
-    stop: () => ipcRenderer.invoke(IpcChannels.nodeStop),
+    stop: (name) => ipcRenderer.invoke(IpcChannels.nodeStop, name),
     onOutput: (listener) => {
-      const handler = (_event: IpcRendererEvent, chunk: string) => listener(chunk);
+      const handler = (_event: IpcRendererEvent, name: string, chunk: string) => listener(name, chunk);
       ipcRenderer.on(IpcChannels.nodeOutput, handler);
       return () => {
         ipcRenderer.removeListener(IpcChannels.nodeOutput, handler);

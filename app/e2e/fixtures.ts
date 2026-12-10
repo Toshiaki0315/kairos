@@ -1,4 +1,6 @@
 import { _electron as electron, expect, test as base, type ElectronApplication, type Locator, type Page } from '@playwright/test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import os from 'node:os';
 import path from 'node:path';
 import { Rosbridge } from './rosbridge';
 
@@ -157,11 +159,16 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     async ({}, use) => {
       // Chromium's sandbox needs privileges a Linux CI runner does not give (unprivileged user namespaces).
       const args = process.platform === 'linux' ? ['.', '--no-sandbox'] : ['.'];
+      // A profile of its own: the tests start without saved missions or nodes, and leave the
+      // ones of the person running them alone.
+      const profile = await mkdtemp(path.join(os.tmpdir(), 'kairos-e2e-'));
+      args.push(`--user-data-dir=${profile}`);
       // The tests share one ROS 2 stack, so the app must not stop it when it quits.
       const env = { ...process.env, KAIROS_KEEP_BACKEND_ON_QUIT: '1' } as Record<string, string>;
       const app = await electron.launch({ args, cwd: APP_DIR, env });
       await use(app);
       await app.close();
+      await rm(profile, { recursive: true, force: true });
     },
     { scope: 'worker' },
   ],
@@ -169,6 +176,8 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   kairos: async ({ electronApp, rosbridge }, use) => {
     await rosbridge.resetDevices();
     const page = await electronApp.firstWindow();
+    // Nodes written in one test must not be there in the next.
+    await page.evaluate(() => localStorage.removeItem('kairos.nodes.scripts'));
     await page.reload();
     const kairos = new KaiRos(page);
     await kairos.waitUntilReady();

@@ -89,6 +89,11 @@ export function servoTopic(name: string): string {
   return `/servos/${name}/angle`;
 }
 
+/** Where a servo reports the angle its arm is really at (it does not move when its input is remapped). */
+export function servoPositionTopic(name: string): string {
+  return `/servos/${name}/position`;
+}
+
 /** What a buzzer listens to (std_msgs/Bool): it sounds while true. */
 export function buzzerTopic(name: string): string {
   return `/buzzers/${name}/on`;

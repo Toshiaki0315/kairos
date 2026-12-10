@@ -17,6 +17,9 @@ DEFAULT_TOPIC = '~/angle'
 MIN_ANGLE = 0.0
 MAX_ANGLE = 180.0
 START_ANGLE = 90.0
+# The angle the arm is really at, published like the sensors at 10 Hz.
+POSITION_TOPIC = '~/position'
+POSITION_PERIOD_S = 0.1
 
 
 class VirtualServoNode(Node):
@@ -25,6 +28,9 @@ class VirtualServoNode(Node):
     Like a hobby servo it cannot turn past its end stops: inputs outside 0-180 are clamped, and
     it warns once each time the input leaves that range. Setting `topic` makes it follow another
     Float32 topic, e.g. a distance sensor.
+
+    It publishes the angle its arm is really at on /servos/<name>/position (std_msgs/Float32),
+    so the command and the result can be compared. That topic does not move with `topic`.
     """
 
     def __init__(self, name: str = DEFAULT_SERVO_NAME, **kwargs):
@@ -40,6 +46,10 @@ class VirtualServoNode(Node):
         )
         self._subscription = None
         self._rewire(self.get_parameter(TOPIC_PARAMETER).value)
+        self._position_publisher = self.create_publisher(
+            Float32, full_topic_name(self, POSITION_TOPIC), 10
+        )
+        self.create_timer(POSITION_PERIOD_S, self._publish_position)
 
     def _rewire(self, topic: str):
         if self._subscription is not None:
@@ -58,6 +68,9 @@ class VirtualServoNode(Node):
             )
         self._out_of_range = out_of_range
         self.angle = clamped
+
+    def _publish_position(self):
+        self._position_publisher.publish(Float32(data=float(self.angle)))
 
 
 def main(args=None):

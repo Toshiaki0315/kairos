@@ -254,3 +254,48 @@ test('raising the controller\'s threshold from the console stops the motor farth
   await expect(kairos.mission).toContainText('達成！');
   await expect(kairos.mission).toContainText('ノードを再起動することもなく');
 });
+
+/** Adds the servo arm and opens the action tab on its move action. */
+async function openServoAction(kairos: Parameters<Parameters<typeof test>[2]>[0]['kairos']) {
+  await kairos.addDevice('servo', 'arm');
+  const panel = await kairos.openTab('アクション');
+  const action = panel.getByRole('combobox', { name: 'アクション' });
+  await expect(action.locator('option', { hasText: '/servos/arm/move' })).toBeAttached();
+  await action.selectOption('/servos/arm/move');
+  return panel;
+}
+
+test('a goal that succeeds in the action tab completes that mission, but not one that ended before', async ({ kairos }) => {
+  const panel = await openServoAction(kairos);
+  const status = panel.getByTestId('action-status');
+  const send = async (goal: string) => {
+    await panel.getByRole('textbox', { name: 'ゴール (JSON)' }).fill(goal);
+    await panel.getByRole('button', { name: 'ゴールを送る' }).click();
+    await expect(status).toHaveText('成功 (SUCCEEDED)');
+  };
+
+  // Sent in sandbox mode: the missions first see it already ended.
+  await send('{ "angle": 100, "speed": 60 }');
+  await kairos.openMissions();
+  await kairos.selectMission('アクションでサーボを動かす');
+  await kairos.page.waitForTimeout(1000);
+  await expect(kairos.mission).toContainText('挑戦中');
+
+  await send('{ "angle": 150, "speed": 60 }');
+  await expect(kairos.mission).toContainText('達成！');
+  await expect(kairos.mission).toContainText('途中経過（フィードバック）');
+});
+
+test('cancelling a slow goal in the action tab completes that mission', async ({ kairos }) => {
+  const panel = await openServoAction(kairos);
+  await kairos.openMissions();
+  await kairos.selectMission('アクションを途中で取り消す');
+
+  await panel.getByRole('textbox', { name: 'ゴール (JSON)' }).fill('{ "angle": 180, "speed": 10 }');
+  await panel.getByRole('button', { name: 'ゴールを送る' }).click();
+  await expect(panel.getByLabel('フィードバック', { exact: true })).toContainText('"remaining"');
+  await panel.getByRole('button', { name: 'キャンセル' }).click();
+
+  await expect(panel.getByTestId('action-status')).toHaveText('キャンセル (CANCELED)');
+  await expect(kairos.mission).toContainText('達成！');
+});

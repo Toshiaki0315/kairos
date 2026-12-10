@@ -23,6 +23,8 @@ export interface MissionSnapshot {
   graph: RosGraph;
   /** The latest message received on each watched topic. */
   latest: ReadonlyMap<string, Sample>;
+  /** The first message received on each watched topic since the missions started looking. */
+  first: ReadonlyMap<string, Sample>;
   /** The last value read of each watched parameter, by `<node>:<name>`. */
   parameters: ReadonlyMap<string, ParameterValue>;
   now: number;
@@ -125,6 +127,38 @@ function convertersReading(
       .filter((n) => n.subscribing.some((topic) => published.has(topic) && accepts(topic)))
       .map((n) => n.name),
   );
+}
+
+/** A servo's action: goals go to `<servo>/move`, their states come on its status topic. */
+const actionStatusTopic = (servo: RosGraphNode) => `${servo.name}/move/_action/status`;
+
+/** action_msgs/msg/GoalStatus values of a goal that has ended. */
+const GoalStatus = { succeeded: 4, canceled: 5, aborted: 6 } as const;
+const ENDED: readonly number[] = Object.values(GoalStatus);
+
+interface GoalStatusMessage {
+  goal_info?: { goal_id?: { uuid?: unknown } };
+  status?: number;
+}
+
+const goalsIn = (message: unknown): GoalStatusMessage[] =>
+  (message as { status_list?: GoalStatusMessage[] } | undefined)?.status_list ?? [];
+const goalId = (goal: GoalStatusMessage) => JSON.stringify(goal.goal_info?.goal_id?.uuid);
+
+/**
+ * Whether a servo's action goal ended with `status` while the missions were looking. Subscribing
+ * late brings the goals of the last minutes at once: those that had ended by then do not count.
+ */
+function goalEndedWhileWatching(s: MissionSnapshot, status: number): boolean {
+  return devices(s.graph, 'servos').some((servo) => {
+    const topic = actionStatusTopic(servo);
+    const endedBefore = new Set(
+      goalsIn(s.first.get(topic)?.message)
+        .filter((g) => g.status !== undefined && ENDED.includes(g.status))
+        .map(goalId),
+    );
+    return goalsIn(s.latest.get(topic)?.message).some((g) => g.status === status && !endedBefore.has(goalId(g)));
+  });
 }
 
 /** The safety controller's stop distance as last read, if it has been read. */
@@ -354,6 +388,30 @@ export const MISSIONS: readonly Mission[] = [
       );
     },
   },
+  {
+    id: 'action-goal',
+    title: 'アクションでサーボを動かす',
+    goal: '「アクション」タブで、サーボにゴール（目標の角度）を送り、腕がそこへ着くまで見届ける。',
+    learn: 'アクションは、時間のかかる仕事を頼む仕組み。トピックと違い、途中経過（フィードバック）が届き、終わると結果（成功・失敗）が返る。',
+    hints: [
+      'Emulator の上の欄で「サーボ」を追加する（名前は arm など）。',
+      'ワークベンチの「アクション」タブで /servos/arm/move を選ぶ。ゴールに { "angle": 150, "speed": 30 } と書いて「ゴールを送る」を押す。',
+      '腕が動いている間、フィードバックに今の角度と残りの角度が届く。着いたら状態が「成功 (SUCCEEDED)」になり、結果に止まった角度が入る。',
+    ],
+    isComplete: (s) => goalEndedWhileWatching(s, GoalStatus.succeeded),
+  },
+  {
+    id: 'action-cancel',
+    title: 'アクションを途中で取り消す',
+    goal: 'サーボにゆっくり動くゴールを送り、着く前に取り消して、腕をその場で止める。',
+    learn: 'アクションは途中で取り消せる。頼んだ側が取り消しを送ると、頼まれた側は仕事を止めて「取り消し」で終える（トピックの指令にはない仕組み）。',
+    hints: [
+      '「アクション」タブで、遠くまでゆっくり動くゴール（例: { "angle": 180, "speed": 10 }）を送る。',
+      '腕が動いている間に「キャンセル」を押す。状態が「キャンセル (CANCELED)」になり、腕はその場で止まる。',
+      'すぐ着いてしまうと取り消せない。speed を小さくするか、遠い角度にする。',
+    ],
+    isComplete: (s) => goalEndedWhileWatching(s, GoalStatus.canceled),
+  },
 ];
 
 export function missionById(id: string): Mission {
@@ -372,6 +430,7 @@ export function watchedTopics(graph: RosGraph): { name: string; type: string }[]
   const topics = new Map<string, string>([[EMERGENCY_STOP_TOPIC, MessageTypes.bool]]);
   for (const n of devices(graph, 'sensors')) for (const t of n.publishing) topics.set(t, MessageTypes.float32);
   for (const n of devices(graph, 'motors')) for (const t of n.subscribing) topics.set(t, MessageTypes.twist);
+  for (const n of devices(graph, 'servos')) topics.set(actionStatusTopic(n), MessageTypes.goalStatusArray);
   // An LED or buzzer wired to a sensor or motor topic by mistake must not change how that topic is read.
   for (const outputs of ['leds', 'buzzers'] as const) {
     for (const n of devices(graph, outputs)) {

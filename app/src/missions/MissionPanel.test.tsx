@@ -135,6 +135,21 @@ describe('MissionPanel', () => {
     expect(client.getParameter).not.toHaveBeenCalled();
   });
 
+  it('does not count goals that had already ended when the panel first saw the action\'s status', async () => {
+    const withServo = { ...ONE_SENSOR, nodes: [...ONE_SENSOR.nodes, { name: '/servos/arm', kind: 'device' as const, publishing: [], subscribing: ['/servos/arm/angle'] }] };
+    const { client } = setup(withServo);
+    fireEvent.click(missionButton(/アクションでサーボを動かす/));
+    const goal = (id: string, status: number) => ({ goal_info: { goal_id: { uuid: id } }, status });
+
+    act(() => client.emit('/servos/arm/move/_action/status', { status_list: [goal('old', 4)] }));
+    await tick();
+    expect(within(detail()).getByText('挑戦中')).toBeInTheDocument();
+
+    act(() => client.emit('/servos/arm/move/_action/status', { status_list: [goal('old', 4), goal('new', 4)] }));
+    await tick();
+    expect(within(detail()).getByText('達成！')).toBeInTheDocument();
+  });
+
   it('clears the record', async () => {
     localStorage.setItem(MISSION_STORAGE_KEY, JSON.stringify(['add-sensor', 'rewire']));
     setup();

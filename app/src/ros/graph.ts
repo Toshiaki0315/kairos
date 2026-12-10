@@ -5,6 +5,7 @@ export const MessageTypes = {
   float32: 'std_msgs/msg/Float32',
   bool: 'std_msgs/msg/Bool',
   twist: 'geometry_msgs/msg/Twist',
+  goalStatusArray: 'action_msgs/msg/GoalStatusArray',
 } as const;
 
 export interface Float32Message {

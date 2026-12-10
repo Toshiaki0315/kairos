@@ -39,6 +39,47 @@ def test_servo_turns_to_the_angle_it_receives_within_0_to_180(ros):
     assert spin_until(nodes, lambda: sender.angle(-10.0) or servo.angle == 0.0)
 
 
+class PositionProbe(Node):
+    """Records what a servo reports on /servos/<name>/position."""
+
+    def __init__(self, name='arm'):
+        super().__init__('test_position_probe')
+        self.positions = []
+        self.create_subscription(
+            Float32, f'/servos/{name}/position', lambda m: self.positions.append(m.data), 10
+        )
+
+
+def test_servo_reports_the_angle_its_arm_is_really_at(ros):
+    servo = ros.add(VirtualServoNode('arm'))
+    sender = ros.add(Sender())
+    probe = ros.add(PositionProbe())
+    nodes = [servo, sender, probe]
+
+    def last():
+        return probe.positions[-1] if probe.positions else None
+
+    # Before any command the arm is centred, and the servo says so.
+    assert spin_until(nodes, lambda: last() == 90.0)
+
+    assert spin_until(nodes, lambda: sender.angle(30.0) or last() == 30.0)
+    # A command past the end stop is reported as the angle the arm stopped at.
+    assert spin_until(nodes, lambda: sender.angle(250.0) or last() == 180.0)
+
+
+def test_servo_keeps_reporting_on_its_own_topic_after_its_input_is_remapped(ros):
+    servo = ros.add(VirtualServoNode('arm'))
+    sender = ros.add(Sender(floats='/sensors/front/distance'))
+    probe = ros.add(PositionProbe())
+    nodes = [servo, sender, probe]
+
+    remap = Parameter('topic', value='/sensors/front/distance')
+    assert servo.set_parameters([remap])[0].successful
+
+    assert spin_until(nodes, lambda: sender.angle(50.0) or (probe.positions[-1:] == [50.0]))
+    assert servo.count_publishers('/servos/arm/position') == 1
+
+
 def test_servo_input_can_be_remapped(ros):
     servo = ros.add(VirtualServoNode('arm'))
     sender = ros.add(Sender(floats='/sensors/front/distance'))

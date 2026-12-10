@@ -134,6 +134,18 @@ def test_thermometers_and_converters_are_added_listed_hosted_and_removed(harness
     assert list(response.thermometers) == [] and list(response.converters) == []
 
 
+def test_light_sensors_are_added_listed_hosted_and_removed(harness):
+    assert harness.add_device('light_sensor', 'window').success
+
+    response = harness.call(harness.list, ListDevices.Request())
+    assert list(response.light_sensors) == ['window']
+    assert '/light_sensors/window' in harness.hosted_names()
+
+    assert harness.remove_device('light_sensor', 'window').success
+    response = harness.call(harness.list, ListDevices.Request())
+    assert list(response.light_sensors) == []
+
+
 def test_servos_and_buzzers_are_added_listed_hosted_and_removed(harness):
     assert harness.add_device('servo', 'arm').success
     assert harness.add_device('buzzer', 'alarm').success

@@ -18,31 +18,63 @@ test('the starter node runs, appears in the graph, and goes away when it is stop
   await expect(kairos.graph).not.toContainText('/my_node/value', { timeout: 15_000 });
 });
 
-test('a node of one\'s own can read what a device publishes', async ({ kairos }) => {
+test('the "receive" template reads what a device publishes', async ({ kairos }) => {
   const panel = await kairos.openTab('ノード作成');
   const output = panel.getByRole('log', { name: 'ノードの出力' });
-  await panel.getByRole('textbox', { name: 'ノードの名前' }).fill('listener');
-  await panel.getByRole('textbox', { name: 'コード' }).fill(`import rclpy
-from rclpy.node import Node
-from std_msgs.msg import Float32
-
-rclpy.init()
-node = Node('listener')
-node.create_subscription(Float32, '/sensors/front/distance', lambda m: print(f'距離 {m.data:.0f} cm'), 10)
-try:
-    rclpy.spin(node)
-except BaseException:
-    pass
-`);
+  await panel.getByRole('combobox', { name: 'ひな形' }).selectOption('listener');
+  await panel.getByRole('button', { name: '読み込む', exact: true }).click();
+  await expect(panel.getByRole('textbox', { name: 'ノードの名前' })).toHaveValue('my_listener');
+  await expect(panel.getByRole('textbox', { name: 'コード' })).toContainText('class MyListener(Node):');
 
   await panel.getByRole('button', { name: '実行', exact: true }).click();
-  await expect(output).toContainText('距離 50 cm', { timeout: 15_000 });
+  await expect(output).toContainText('距離: 50 cm', { timeout: 15_000 });
 
   await kairos.setRange('距離センサー front', 30);
-  await expect(output).toContainText('距離 30 cm');
+  await expect(output).toContainText('距離: 30 cm');
 
   await panel.getByRole('button', { name: '停止', exact: true }).click();
   await expect(output).toContainText('[停止しました]');
+  await expect(output).not.toContainText('Traceback');
+});
+
+test('the "receive, work on it, send" template drives an LED wired to its topic', async ({ kairos }) => {
+  await kairos.addDevice('led', 'desk');
+  const panel = await kairos.openTab('ノード作成');
+  const output = panel.getByRole('log', { name: 'ノードの出力' });
+  await panel.getByRole('combobox', { name: 'ひな形' }).selectOption('converter');
+  await panel.getByRole('button', { name: '読み込む', exact: true }).click();
+
+  await panel.getByRole('button', { name: '実行', exact: true }).click();
+  await expect(output).toContainText('距離 50 cm → 遠い', { timeout: 15_000 });
+  await expect(kairos.graph).toContainText('/my_converter/near');
+
+  await kairos.remap(kairos.led('desk'), 'LED desk の結線を変更', 'LED desk の入力トピック', '/my_converter/near');
+  await expect(kairos.led('desk').getByTestId('led-state')).toHaveText('消灯');
+  await kairos.setRange('距離センサー front', 20);
+  await expect(output).toContainText('距離 20 cm → 近い');
+  await expect(kairos.led('desk').getByTestId('led-state')).toHaveText('点灯');
+
+  await panel.getByRole('button', { name: '停止', exact: true }).click();
+  await expect(output).toContainText('[停止しました]');
+});
+
+test('the editor indents the line after a colon, so typed Python runs', async ({ kairos }) => {
+  const panel = await kairos.openTab('ノード作成');
+  const output = panel.getByRole('log', { name: 'ノードの出力' });
+  const editor = panel.getByRole('textbox', { name: 'コード' });
+  await editor.fill('');
+  await editor.click();
+
+  // No spaces are typed before the second line: the editor puts them there.
+  await kairos.page.keyboard.type('for i in range(2):');
+  await kairos.page.keyboard.press('Enter');
+  await kairos.page.keyboard.type('print("line", i)');
+  await expect(editor).toContainText('    print("line", i)');
+
+  await panel.getByRole('button', { name: '実行', exact: true }).click();
+  await expect(output).toContainText('line 0');
+  await expect(output).toContainText('line 1');
+  await expect(output).toContainText('[my_node が終了しました]');
 });
 
 test('a node that fails shows its traceback and exit code', async ({ kairos }) => {

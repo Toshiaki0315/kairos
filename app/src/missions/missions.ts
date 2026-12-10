@@ -181,7 +181,7 @@ export const MISSIONS: readonly Mission[] = [
     goal: '2 台目の距離センサーを追加して、安全制御がその値も読むようにする。',
     learn: 'ノードを足すだけで、安全制御が新しいトピックを自動で見つけて購読する（DDS の自動発見）。',
     hints: [
-      'Emulator の上の欄で「センサー」を選び、名前（例: rear）を入れて「追加」を押す。',
+      'Emulator の上の欄で「距離センサー」を選び、名前（例: rear）を入れて「追加」を押す。',
       'グラフで、新しいセンサーのトピックから /safety_controller へ線が伸びるのを確かめる。',
     ],
     isComplete: (s) => {

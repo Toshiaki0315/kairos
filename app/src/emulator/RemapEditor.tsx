@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 
 export interface RemapEditorProps {
-  /** e.g. "センサー front"; used in the accessible names. */
+  /** e.g. "距離センサー front"; used in the accessible names. */
   device: string;
   /** e.g. "出力トピック" or "入力トピック". */
   role: string;

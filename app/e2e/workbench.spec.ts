@@ -65,7 +65,7 @@ test('changing the threshold in the parameter tab stops the motor, and a bad val
 });
 
 test('turning the controller off in the parameter tab lets the motor run past an obstacle', async ({ kairos }) => {
-  await kairos.setRange('距離センサー front', 10);
+  await kairos.setRange('距離センサー front の距離', 10);
   await expect(kairos.motorMotion('main')).toHaveText('停止');
 
   const panel = await openParameters(kairos, '/safety_controller');

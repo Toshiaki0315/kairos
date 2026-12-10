@@ -65,7 +65,7 @@ export function EmulatorPane({
 
       {/* In the order the data flows: who sends it, who works on it, who receives it. */}
       {devices && (
-        <DeviceGroup title="送る側" kinds="センサー・温度センサー・照度センサー・スイッチ">
+        <DeviceGroup title="送る側" kinds="距離センサー・温度センサー・照度センサー・スイッチ">
           {devices.sensors.map((name) => (
             <SensorCard
               key={name}
@@ -133,7 +133,7 @@ export function EmulatorPane({
       )}
 
       {devices && (
-        <DeviceGroup title="受ける側" kinds="モーター・サーボ・LED・ブザー">
+        <DeviceGroup title="受ける側" kinds="DC モーター・サーボ・LED・ブザー">
           {devices.motors.map((name) => (
             <MotorCard
               key={name}

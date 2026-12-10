@@ -18,7 +18,7 @@ test('the timeline shows the running nodes, then a device starting and ending', 
   await expect(events.last()).toContainText('/sensors/rear');
   await expect(lanes.locator('[data-node="/sensors/rear"] .timeline-bar.running')).toBeVisible();
 
-  await kairos.button('センサー rear を削除').click();
+  await kairos.button('距離センサー rear を削除').click();
   await expect(events.last()).toContainText('終了');
   await expect(events.last()).toContainText('/sensors/rear');
   await expect(lanes.locator('[data-node="/sensors/rear"] .timeline-bar.running')).toHaveCount(0);

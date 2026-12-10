@@ -28,7 +28,7 @@ function slowReads(client: FakeRosClient) {
 const shared = { name: 'front', connected: true, onError: vi.fn(), onRemove: vi.fn() };
 
 const sliders: [string, (client: FakeRosClient) => ReactElement, string, string][] = [
-  ['SensorCard', (client) => <SensorCard client={client} {...shared} />, '距離センサー front', 'distance'],
+  ['SensorCard', (client) => <SensorCard client={client} {...shared} />, '距離センサー front の距離', 'distance'],
   ['ThermometerCard', (client) => <ThermometerCard client={client} {...shared} />, '温度センサー front の温度', 'temperature'],
   ['LightSensorCard', (client) => <LightSensorCard client={client} {...shared} />, '照度センサー front の明るさ', 'illuminance'],
 ];

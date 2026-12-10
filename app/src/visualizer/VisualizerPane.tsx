@@ -11,6 +11,7 @@ import {
 import '@xyflow/react/dist/style.css';
 import type { RosGraph } from '../ros/rosGraph';
 import type { RosClient } from '../ros/types';
+import { applyConnection } from './connection';
 import { RosNodeCard, TopicNodeCard } from './GraphNodes';
 import { PACKET_TRAVEL_MS, PacketEdge } from './PacketEdge';
 import { buildGraph, edgeIdsForTopic, type FlowEdge, type FlowNode } from './graphModel';
@@ -41,9 +42,11 @@ export interface VisualizerPaneProps {
   graph: RosGraph | null;
   /** Whether rosbridge is connected; the topic injector only sends while it is. */
   connected?: boolean;
+  /** Called after a line drawn in the graph rewired a device, so the graph can be re-read right away. */
+  onRewired?: () => void;
 }
 
-export function VisualizerPane({ client, graph, connected = graph !== null }: VisualizerPaneProps) {
+export function VisualizerPane({ client, graph, connected = graph !== null, onRewired }: VisualizerPaneProps) {
   const model = useMemo(() => (graph ? buildGraph(graph) : EMPTY_MODEL), [graph]);
   const modelRef = useRef(model);
   useLayoutEffect(() => {
@@ -143,6 +146,20 @@ export function VisualizerPane({ client, graph, connected = graph !== null }: Vi
     },
   }));
 
+  // What the last line drawn in the graph did, or why it could not be drawn.
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const drawLine = async (sourceId: string, targetId: string) => {
+    if (!graph) return;
+    const problem = await applyConnection(client, graph, sourceId, targetId);
+    if (problem === null) {
+      const name = (id: string) => id.slice(id.indexOf(':') + 1);
+      setNotice({ ok: true, text: `つなぎました: ${name(sourceId)} → ${name(targetId)}` });
+      onRewired?.();
+    } else {
+      setNotice({ ok: false, text: problem });
+    }
+  };
+
   const selected = graph?.topics.find((topic) => topic.name === selectedTopic) ?? null;
   // Remounting React Flow when the shape of the graph changes re-runs fitView for the new layout.
   const layoutKey = model.nodes.map((n) => n.id).join(',');
@@ -162,19 +179,28 @@ export function VisualizerPane({ client, graph, connected = graph !== null }: Vi
             fitView
             fitViewOptions={FIT_VIEW_OPTIONS}
             nodesDraggable={false}
-            nodesConnectable={false}
+            nodesConnectable={connected}
+            onConnect={({ source, target }) => void drawLine(source, target)}
             elementsSelectable={false}
             onNodeClick={(_, node) => {
               if (node.type === 'topic') setSelectedTopic(node.data.label);
             }}
             onEdgeClick={(_, edge) => setSelectedTopic(edge.data?.topic ?? null)}
-            onPaneClick={() => setSelectedTopic(null)}
+            onPaneClick={() => {
+              setSelectedTopic(null);
+              setNotice(null);
+            }}
           >
             <Background color="#2d3748" gap={20} />
             <RefitOnResize />
           </ReactFlow>
         ) : (
           <p className="graph-empty">ROS 2 に接続すると、ノードとトピックのグラフを表示します。</p>
+        )}
+        {graph && notice && (
+          <p role={notice.ok ? 'status' : 'alert'} className={`graph-notice${notice.ok ? '' : ' error'}`}>
+            {notice.text}
+          </p>
         )}
       </div>
       <Workbench

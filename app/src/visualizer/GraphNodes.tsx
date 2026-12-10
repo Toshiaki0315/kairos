@@ -17,10 +17,10 @@ const KIND_TITLES: Partial<Record<NodeKind, string>> = {
 export function RosNodeCard({ data }: NodeProps<Node<RosNodeData, 'rosNode'>>) {
   return (
     <div className={`graph-node ros-node kind-${data.kind}`} title={KIND_TITLES[data.kind]}>
-      <Handle type="target" position={Position.Left} isConnectable={false} />
+      <Handle type="target" position={Position.Left} isConnectable={data.canReceive} />
       <span className="graph-node-kind">{KIND_LABELS[data.kind]}</span>
       <span className="graph-node-label">{data.label}</span>
-      <Handle type="source" position={Position.Right} isConnectable={false} />
+      <Handle type="source" position={Position.Right} isConnectable={data.canSend} />
     </div>
   );
 }
@@ -40,7 +40,8 @@ export function TopicNodeCard({ data }: NodeProps<Node<TopicNodeData, 'topic'>>)
           ⚠ Publisher ×{data.publishers}
         </span>
       )}
-      <Handle type="source" position={Position.Right} isConnectable={false} />
+      {/* A line can start from any topic; it ends on a device (see connection.ts). */}
+      <Handle type="source" position={Position.Right} />
     </div>
   );
 }

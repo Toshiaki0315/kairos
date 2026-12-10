@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { describe, expect, it, vi } from 'vitest';
 import type { DeviceNames } from '../ros/devices';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
+import { setDeviceTopic } from '../ros/wiring';
 import { EmulatorPane } from './EmulatorPane';
 
 const TWIST = (x: number) => ({ linear: { x, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } });
@@ -52,6 +53,17 @@ describe('EmulatorPane', () => {
     expect(toggle()).toBeDisabled();
     expect(screen.getByRole('button', { name: '追加' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'センサー front を削除' })).toBeDisabled();
+  });
+
+  it('follows an input that was rewired from somewhere else, such as a line drawn in the graph', async () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], leds: ['desk'], switches: ['door'] } });
+    const state = within(ledCard('desk')).getByTestId('led-state');
+
+    await act(() => setDeviceTopic(client, '/leds/desk', 'topic', '/switches/door/pressed'));
+    act(() => client.emit('/switches/door/pressed', { data: true }));
+
+    expect(state).toHaveTextContent('点灯');
+    expect(within(ledCard('desk')).getByText('/switches/door/pressed')).toBeInTheDocument();
   });
 
   describe('groups', () => {

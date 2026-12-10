@@ -1,7 +1,9 @@
 import { MarkerType, type Edge, type Node } from '@xyflow/react';
 import type { NodeKind, RosGraph } from '../ros/rosGraph';
+import { canReceive, canSend } from './connection';
 
-export type RosNodeData = { label: string; kind: NodeKind };
+/** canSend / canReceive: whether a line can be drawn from / to the node (see connection.ts). */
+export type RosNodeData = { label: string; kind: NodeKind; canSend: boolean; canReceive: boolean };
 export type TopicNodeData = { label: string; messageType: string; publishers: number };
 export type FlowNode = Node<RosNodeData, 'rosNode'> | Node<TopicNodeData, 'topic'>;
 export type PacketEdgeData = { topic: string };
@@ -66,7 +68,7 @@ export function buildGraph(graph: Pick<RosGraph, 'nodes' | 'topics'>): { nodes: 
       id: nodeId(n.name),
       type: 'rosNode',
       position: { x: 0, y: 0 },
-      data: { label: n.name, kind: n.kind },
+      data: { label: n.name, kind: n.kind, canSend: canSend(n), canReceive: canReceive(n) },
     })),
     ...graph.topics.map((t): FlowNode => ({
       id: topicId(t.name),

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { resolveTopic } from '../ros/devices';
 import type { RosClient } from '../ros/types';
+import { onDeviceTopicChanged, setDeviceTopic } from '../ros/wiring';
 import { errorMessage } from './errors';
 
 /**
@@ -34,11 +35,19 @@ export function useDeviceTopic(
     };
   }, [client, connected, node, onError, parameter]);
 
+  // Follows a change made elsewhere (a line drawn in the graph) as well as its own.
+  useEffect(
+    () =>
+      onDeviceTopicChanged((change) => {
+        if (change.node === node && change.parameter === parameter) setTopic(change.topic);
+      }),
+    [node, parameter],
+  );
+
   const remap = useCallback(
     async (next: string) => {
       try {
-        await client.setParameter(node, parameter, next);
-        setTopic(resolveTopic(node, next));
+        await setDeviceTopic(client, node, parameter, next);
         return true;
       } catch (e) {
         onError(errorMessage(e));

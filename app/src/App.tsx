@@ -35,7 +35,12 @@ export function App() {
         </section>
         <section className="pane visualizer-pane">
           <h2>Visualizer</h2>
-          <VisualizerPane client={client} graph={graph} connected={rosState === 'connected'} />
+          <VisualizerPane
+            client={client}
+            graph={graph}
+            connected={rosState === 'connected'}
+            onRewired={() => void refresh()}
+          />
         </section>
       </main>
     </div>

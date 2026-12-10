@@ -19,6 +19,19 @@ describe('buildGraph', () => {
     ]);
   });
 
+  it('marks where a line can start and end: nodes publishing one topic, and devices with an input', () => {
+    const { nodes } = buildGraph(deviceGraph(['front'], ['main']));
+    const ends = Object.fromEntries(
+      nodes.flatMap((n) => (n.type === 'rosNode' ? [[n.data.label, [n.data.canSend, n.data.canReceive]]] : [])),
+    );
+
+    expect(ends).toEqual({
+      '/motors/main': [false, true],
+      '/safety_controller': [true, false],
+      '/sensors/front': [true, false],
+    });
+  });
+
   it('connects publishers to topics and topics to subscribers, tagged with the topic', () => {
     const { nodes, edges } = buildGraph(deviceGraph(['front'], ['main']));
     const label = new Map(nodes.map((n) => [n.id, n.data.label]));

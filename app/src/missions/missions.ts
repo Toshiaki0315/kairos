@@ -284,6 +284,35 @@ export const MISSIONS: readonly Mission[] = [
       return switchedOnBy(s, 'buzzers', (n) => near.has(n.name));
     },
   },
+  {
+    id: 'own-driver',
+    title: '自分のノードでモーターを動かす',
+    goal: '「ノード作成」タブで、距離センサーの値を読んでモーターへ指令を送るノードを書き、モーターを回す。',
+    learn: '自分で書いたノードも、デバイスと同じくトピック名だけで繋がる。安全制御がしていることも「受けて、加工して、送る」ノード 1 つにすぎない。',
+    hints: [
+      'ワークベンチの「ノード作成」タブで、ひな形「受けて加工して送る」を追加する。距離センサーを読むところは、そのまま使える。',
+      '送る型を Twist（from geometry_msgs.msg import Twist）、送り先を /motors/main/cmd_vel に変える。速さは linear.x に入れる（例: msg = Twist(); msg.linear.x = 0.3）。',
+      '安全制御も同じトピックへ送っていると、どちらの指令かわからない。安全制御カードの「停止（Kill）」で止めるか、モーターの「結線変更」で自分のノードのトピックを読ませる。',
+      '近いときは 0、遠いときは 0.3 を送るようにすれば、安全制御と同じ働きになる。グラフで、自分のノードがセンサーとモーターの間に入ったのを確かめる。',
+    ],
+    isComplete: (s) => {
+      const sensorTopics = new Set(devices(s.graph, 'sensors').flatMap((n) => n.publishing));
+      // A topic the controller (or the GUI) also sends to mixes their commands with the node's own.
+      const sentByOthers = new Set(s.graph.nodes.filter((n) => n.kind !== 'external').flatMap((n) => n.publishing));
+      const ownCommands = new Set(
+        s.graph.nodes
+          .filter((n) => n.kind === 'external' && n.subscribing.some((topic) => sensorTopics.has(topic)))
+          .flatMap((n) => n.publishing)
+          .filter((topic) => !sentByOthers.has(topic)),
+      );
+      return devices(s.graph, 'motors').some((motor) =>
+        motor.subscribing.some((topic) => {
+          const speed = ownCommands.has(topic) ? asNumber(linearXOf(freshMessage(s, topic))) : undefined;
+          return speed !== undefined && speed !== 0;
+        }),
+      );
+    },
+  },
 ];
 
 export function missionById(id: string): Mission {

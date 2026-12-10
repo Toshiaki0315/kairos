@@ -55,7 +55,7 @@ function withDevices(graph: RosGraph, ...wiring: Wiring[]): RosGraph {
 const on = (data: boolean) => ({ data });
 
 describe('missions', () => {
-  it('are ten, each with a goal, what it teaches and at least one hint', () => {
+  it('are eleven, each with a goal, what it teaches and at least one hint', () => {
     expect(MISSIONS.map((m) => m.id)).toEqual([
       'add-sensor',
       'obstacle-stop',
@@ -67,6 +67,7 @@ describe('missions', () => {
       'servo-follow',
       'doorbell',
       'parking-alarm',
+      'own-driver',
     ]);
     for (const mission of MISSIONS) {
       expect(mission.title).not.toBe('');
@@ -158,6 +159,48 @@ describe('missions', () => {
       const old = snapshot(byHand, { '/motors/main/cmd_vel': stale(twist(0.3)) });
       expect(complete('drive-without-controller', stopped)).toBe(false);
       expect(complete('drive-without-controller', old)).toBe(false);
+    });
+  });
+
+  describe('own-driver', () => {
+    const graph = deviceGraph(['front'], ['main']);
+    /** A node of one's own (an external one) that reads `reads` and publishes on `publishes`. */
+    const withOwnNode = (g: RosGraph, reads: string[], publishes: string[]): RosGraph => ({
+      ...g,
+      nodes: [...g.nodes, { name: '/my_driver', kind: 'external', publishing: publishes, subscribing: reads }],
+    });
+    /** The motor reads `topic` instead of its default one. */
+    const motorReading = (g: RosGraph, topic: string): RosGraph => ({
+      ...g,
+      nodes: g.nodes.map((n) => (n.name === '/motors/main' ? { ...n, subscribing: [topic] } : n)),
+    });
+
+    it('is complete when a node of one\'s own reads a sensor and drives a motor the controller no longer drives', () => {
+      const own = withOwnNode(withoutController(graph), ['/sensors/front/distance'], ['/motors/main/cmd_vel']);
+      expect(complete('own-driver', snapshot(own, { '/motors/main/cmd_vel': fresh(twist(0.3)) }))).toBe(true);
+    });
+
+    it('is complete with the controller still running when the motor reads the node\'s own topic', () => {
+      const own = motorReading(withOwnNode(graph, ['/sensors/front/distance'], ['/my_driver/cmd_vel']), '/my_driver/cmd_vel');
+      expect(complete('own-driver', snapshot(own, { '/my_driver/cmd_vel': fresh(twist(0.3)) }))).toBe(true);
+    });
+
+    it('is not complete while the controller sends to the same topic: the commands cannot be told apart', () => {
+      const own = withOwnNode(graph, ['/sensors/front/distance'], ['/motors/main/cmd_vel']);
+      expect(complete('own-driver', snapshot(own, { '/motors/main/cmd_vel': fresh(twist(0.3)) }))).toBe(false);
+    });
+
+    it('is not complete for a node that sends commands without reading a sensor', () => {
+      const own = withOwnNode(withoutController(graph), [], ['/motors/main/cmd_vel']);
+      expect(complete('own-driver', snapshot(own, { '/motors/main/cmd_vel': fresh(twist(0.3)) }))).toBe(false);
+      const byHand = withGuiPublishing(withoutController(graph), '/motors/main/cmd_vel');
+      expect(complete('own-driver', snapshot(byHand, { '/motors/main/cmd_vel': fresh(twist(0.3)) }))).toBe(false);
+    });
+
+    it('is not complete when the motor is not turning: the command is zero or old', () => {
+      const own = withOwnNode(withoutController(graph), ['/sensors/front/distance'], ['/motors/main/cmd_vel']);
+      expect(complete('own-driver', snapshot(own, { '/motors/main/cmd_vel': fresh(twist(0)) }))).toBe(false);
+      expect(complete('own-driver', snapshot(own, { '/motors/main/cmd_vel': stale(twist(0.3)) }))).toBe(false);
     });
   });
 

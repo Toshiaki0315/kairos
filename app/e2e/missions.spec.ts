@@ -10,12 +10,12 @@ test('adding a sensor completes the first mission, and the record survives a rel
 
   await expect(kairos.mission).toContainText('達成！');
   await expect(kairos.mission).toContainText('DDS の自動発見');
-  await expect(kairos.missions).toContainText('達成 1 / 10');
+  await expect(kairos.missions).toContainText(/達成 1 \/ \d+/);
 
   await kairos.page.reload();
   await kairos.waitUntilReady();
   await kairos.button('Sandbox / 自由実験モード').click();
-  await expect(kairos.missions).toContainText('達成 1 / 10');
+  await expect(kairos.missions).toContainText(/達成 1 \/ \d+/);
 });
 
 test('an emergency stop on a clear road completes the emergency stop mission', async ({ kairos }) => {
@@ -165,3 +165,71 @@ test('entering mission mode refits the graph to its smaller area', async ({ kair
     expect(bottom).toBeLessThanOrEqual(area.y + area.height);
   }).toPass({ timeout: 5_000 });
 });
+
+test('a node written in the node editor that reads a sensor and drives the motor completes that mission', async ({
+  kairos,
+}) => {
+  await kairos.openMissions();
+  await kairos.selectMission('自分のノードでモーターを動かす');
+
+  const panel = await kairos.openTab('ノード作成');
+  const output = panel.getByRole('log', { name: 'ノードの出力' });
+  await panel.getByRole('combobox', { name: 'ひな形' }).selectOption('converter');
+  await panel.getByRole('button', { name: 'ひな形から追加', exact: true }).click();
+  await panel.getByRole('textbox', { name: 'コード' }).click();
+  await kairos.page.keyboard.press('ControlOrMeta+a');
+  await kairos.page.keyboard.insertText(DRIVER);
+
+  // The controller sends to the same topic: commands from two nodes cannot be told apart.
+  await panel.getByRole('button', { name: '実行', exact: true }).click();
+  await expect(output).toContainText('速さ 0.3', { timeout: 15_000 });
+  await expect(kairos.mission).toContainText('挑戦中');
+
+  await kairos.button('安全制御を停止').click();
+  await expect(kairos.mission).toContainText('達成！');
+  await expect(kairos.mission).toContainText('「受けて、加工して、送る」ノード');
+
+  // The node now does the controller's job: an obstacle stops the motor.
+  await kairos.setRange('距離センサー front', 10);
+  await expect(output).toContainText('速さ 0.0');
+  await expect(kairos.motorMotion('main')).toHaveText('停止');
+
+  await panel.getByRole('button', { name: '停止', exact: true }).click();
+  await expect(output).toContainText('[停止しました]');
+  await expect(output).not.toContainText('Traceback');
+});
+
+const DRIVER = `import rclpy
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from geometry_msgs.msg import Twist
+from std_msgs.msg import Float32
+
+
+class MyDriver(Node):
+    def __init__(self):
+        super().__init__('my_converter')
+        self.publisher = self.create_publisher(Twist, '/motors/main/cmd_vel', 10)
+        self.create_subscription(Float32, '/sensors/front/distance', self.on_distance, 10)
+        self.speed = None
+
+    def on_distance(self, message):
+        command = Twist()
+        command.linear.x = 0.0 if message.data <= 20.0 else 0.3
+        self.publisher.publish(command)
+        if command.linear.x != self.speed:
+            self.speed = command.linear.x
+            print(f'速さ {self.speed:.1f}')
+
+
+def main():
+    rclpy.init()
+    node = MyDriver()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+
+
+main()
+`;

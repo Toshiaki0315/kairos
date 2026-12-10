@@ -127,6 +127,18 @@ describe('Workbench', () => {
     expect(screen.getByRole('list', { name: 'できごと' })).toHaveTextContent('/device_manager');
   });
 
+  it('has a launch tab next to the timeline', () => {
+    setup();
+
+    fireEvent.click(tab('launch'));
+
+    expect(tab('launch')).toHaveAttribute('aria-selected', 'true');
+    const names = screen.getAllByRole('tab').map((t) => t.textContent);
+    expect(names.indexOf('launch')).toBe(names.indexOf('タイムライン') + 1);
+    // Outside the KaiRos app (as here) there is no container to read from.
+    expect(screen.getByText('launch の表示は KaiRos アプリの中でだけ使えます。')).toBeVisible();
+  });
+
   it('has a tab for writing and running a node of one\'s own', () => {
     setup();
 

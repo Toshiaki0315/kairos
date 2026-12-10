@@ -37,6 +37,19 @@ const api: KairosApi = {
       };
     },
   },
+  launch: {
+    readFile: () => ipcRenderer.invoke(IpcChannels.launchReadFile),
+    lifecycle: () => ipcRenderer.invoke(IpcChannels.launchLifecycle),
+    follow: () => ipcRenderer.invoke(IpcChannels.launchFollow),
+    unfollow: () => ipcRenderer.invoke(IpcChannels.launchUnfollow),
+    onOutput: (listener) => {
+      const handler = (_event: IpcRendererEvent, chunk: string) => listener(chunk);
+      ipcRenderer.on(IpcChannels.launchOutput, handler);
+      return () => {
+        ipcRenderer.removeListener(IpcChannels.launchOutput, handler);
+      };
+    },
+  },
 };
 
 contextBridge.exposeInMainWorld('kairos', api);

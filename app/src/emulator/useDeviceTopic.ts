@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { resolveTopic } from '../ros/devices';
 import type { RosClient } from '../ros/types';
 import { onDeviceTopicChanged, setDeviceTopic } from '../ros/wiring';
@@ -18,14 +18,18 @@ export function useDeviceTopic(
   parameter = 'topic',
 ): [string, (topic: string) => Promise<boolean>] {
   const [topic, setTopic] = useState(defaultTopic);
+  // Whether the device was rewired since the node was last asked for its topic. The answer is
+  // older than that, so it must not put the old topic back.
+  const rewired = useRef(false);
 
   useEffect(() => {
     if (!connected) return;
     let cancelled = false;
+    rewired.current = false;
     client
       .getParameter(node, parameter)
       .then((value) => {
-        if (!cancelled && typeof value === 'string') setTopic(resolveTopic(node, value));
+        if (!cancelled && !rewired.current && typeof value === 'string') setTopic(resolveTopic(node, value));
       })
       .catch((e: unknown) => {
         if (!cancelled) onError(errorMessage(e));
@@ -39,7 +43,9 @@ export function useDeviceTopic(
   useEffect(
     () =>
       onDeviceTopicChanged((change) => {
-        if (change.node === node && change.parameter === parameter) setTopic(change.topic);
+        if (change.node !== node || change.parameter !== parameter) return;
+        rewired.current = true;
+        setTopic(change.topic);
       }),
     [node, parameter],
   );

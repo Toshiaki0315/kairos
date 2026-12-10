@@ -90,6 +90,9 @@ button.mode-mission { color: var(--orange); background: var(--orange-soft); bord
 .slider-label { font-size: 12px; color: var(--muted); }
 .value { width: 56px; text-align: right; font-variant-numeric: tabular-nums; }
 .reading { font-size: 13px; margin: 6px 0 0; font-variant-numeric: tabular-nums; }
+/* How a sensor_msgs/Range was measured, and what an out-of-range value means. */
+.reading.range-how { font-size: 12px; color: var(--muted); }
+.device-note { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
 .toggle-row { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: 6px; }
 .logic { margin: 0 0 8px; padding: 6px 8px; background: var(--bg); border-radius: 6px; font-size: 12px; color: var(--orange); }
 .controller-stopped { font-size: 13px; color: var(--muted); margin: 0; }

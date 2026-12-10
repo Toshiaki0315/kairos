@@ -24,7 +24,7 @@ function setup(
     <EmulatorPane
       client={client}
       connectionState={client.state}
-      devices={next && { switches: [], leds: [], thermometers: [], lightSensors: [], converters: [], servos: [], buzzers: [], ...next }}
+      devices={next && { switches: [], leds: [], thermometers: [], lightSensors: [], ultrasonics: [], converters: [], servos: [], buzzers: [], ...next }}
       controllerRunning={controller}
       onDevicesChanged={onDevicesChanged}
     />
@@ -42,6 +42,7 @@ const switchCard = (name: string) => screen.getByRole('region', { name: `スイ�
 const ledCard = (name: string) => screen.getByRole('region', { name: `LED ${name}` });
 const thermometerCard = (name: string) => screen.getByRole('region', { name: `温度センサー ${name}` });
 const lightSensorCard = (name: string) => screen.getByRole('region', { name: `照度センサー ${name}` });
+const ultrasonicCard = (name: string) => screen.getByRole('region', { name: `超音波距離センサー ${name}` });
 const converterCard = (name: string) => screen.getByRole('region', { name: `変換ノード ${name}` });
 const servoCard = (name: string) => screen.getByRole('region', { name: `サーボ ${name}` });
 const buzzerCard = (name: string) => screen.getByRole('region', { name: `ブザー ${name}` });
@@ -74,6 +75,7 @@ describe('EmulatorPane', () => {
       leds: ['desk'],
       thermometers: ['room'],
       lightSensors: ['window'],
+      ultrasonics: ['rear'],
       converters: ['hot'],
       servos: ['arm'],
       buzzers: ['bell'],
@@ -93,7 +95,7 @@ describe('EmulatorPane', () => {
         '加工する',
         '受ける側',
       ]);
-      expect(cardsIn('送る側')).toEqual(['距離センサー front', '温度センサー room', '照度センサー window', 'スイッチ door']);
+      expect(cardsIn('送る側')).toEqual(['距離センサー front', '超音波距離センサー rear', '温度センサー room', '照度センサー window', 'スイッチ door']);
       expect(cardsIn('加工する')).toEqual(['安全制御', '変換ノード hot']);
       expect(cardsIn('受ける側')).toEqual(['DC モーター main', 'サーボ arm', 'LED desk', 'ブザー bell']);
     });
@@ -101,7 +103,7 @@ describe('EmulatorPane', () => {
     it('says how many cards each group holds', () => {
       setup({ devices: { ...all, sensors: ['front', 'rear'] } });
 
-      expect(header('送る側')).toHaveTextContent('5 台');
+      expect(header('送る側')).toHaveTextContent('6 台');
       expect(header('加工する')).toHaveTextContent('2 台');
       expect(header('受ける側')).toHaveTextContent('4 台');
     });
@@ -309,6 +311,61 @@ describe('EmulatorPane', () => {
     await waitFor(() => expect(screen.getByRole('slider', { name: '照度センサー window の明るさ' })).toHaveValue('120'));
   });
 
+  it('sets an ultrasonic sensor in metres and shows the Range it sends: the range and how it was measured', async () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], ultrasonics: ['front'] } });
+    const card = within(ultrasonicCard('front'));
+    expect(card.getByTestId('ultrasonic-range-front')).toHaveTextContent('—');
+    expect(card.getByText('/ultrasonics/front/range')).toBeInTheDocument();
+
+    // The slider is in cm, like the distance sensor's; the parameter is in m, like Range.
+    fireEvent.change(card.getByRole('slider', { name: '超音波距離センサー front の距離' }), { target: { value: '35' } });
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('/ultrasonics/front', 'distance', 0.35));
+    expect(card.getByText('35 cm')).toBeInTheDocument();
+
+    act(() =>
+      client.emit('/ultrasonics/front/range', {
+        header: { stamp: { sec: 1, nanosec: 0 }, frame_id: 'front_ultrasonic' },
+        radiation_type: 0,
+        field_of_view: 0.2617994,
+        min_range: 0.02,
+        max_range: 4,
+        range: 0.35,
+      }),
+    );
+    expect(card.getByTestId('ultrasonic-range-front')).toHaveTextContent('0.350 m');
+    expect(card.getByTestId('ultrasonic-how-front')).toHaveTextContent('超音波（ULTRASOUND）');
+    expect(card.getByTestId('ultrasonic-how-front')).toHaveTextContent('0.02〜4.00 m');
+    expect(card.getByTestId('ultrasonic-how-front')).toHaveTextContent('15°');
+    expect(card.getByTestId('ultrasonic-how-front')).toHaveTextContent('front_ultrasonic');
+  });
+
+  it('says an ultrasonic range that rosbridge sent as null is out of what the sensor measures', () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], ultrasonics: ['front'] } });
+    const card = within(ultrasonicCard('front'));
+
+    // ROS sends ±inf outside min_range..max_range; JSON has no infinity, so rosbridge sends null.
+    act(() =>
+      client.emit('/ultrasonics/front/range', {
+        header: { stamp: { sec: 1, nanosec: 0 }, frame_id: 'front_ultrasonic' },
+        radiation_type: 0,
+        field_of_view: 0.2617994,
+        min_range: 0.02,
+        max_range: 4,
+        range: null,
+      }),
+    );
+    expect(card.getByTestId('ultrasonic-range-front')).toHaveTextContent('範囲外');
+    expect(card.getByText(/±inf/)).toBeInTheDocument();
+  });
+
+  it('starts an ultrasonic slider from the distance the node already has', async () => {
+    const client = new FakeRosClient();
+    client.params.set('/ultrasonics/front:distance', 2.5);
+    setup({ client, devices: { sensors: [], motors: [], ultrasonics: ['front'] } });
+
+    await waitFor(() => expect(screen.getByRole('slider', { name: '超音波距離センサー front の距離' })).toHaveValue('250'));
+  });
+
   it('shows the input and output of a converter and its rule', async () => {
     const client = new FakeRosClient();
     client.params.set('/converters/hot:threshold', 30);
@@ -496,13 +553,13 @@ describe('EmulatorPane', () => {
     ]);
     expect(groups).toEqual([
       ['モーター', ['DC モーター', 'サーボ']],
-      ['センサー', ['距離センサー', '温度センサー', '照度センサー']],
+      ['センサー', ['距離センサー', '超音波距離センサー', '温度センサー', '照度センサー']],
       ['その他', ['スイッチ', 'LED', 'ブザー', '変換ノード']],
     ]);
     // Every option is in a group, and the distance sensor is still the one chosen at first.
-    expect(select.querySelectorAll('option')).toHaveLength(9);
+    expect(select.querySelectorAll('option')).toHaveLength(10);
     expect(select).toHaveValue('sensor');
-    expect(screen.getByText('距離センサー・温度センサー・照度センサー・スイッチ')).toBeInTheDocument();
+    expect(screen.getByText('距離センサー・超音波距離センサー・温度センサー・照度センサー・スイッチ')).toBeInTheDocument();
     expect(screen.getByText('DC モーター・サーボ・LED・ブザー')).toBeInTheDocument();
   });
 
@@ -511,6 +568,7 @@ describe('EmulatorPane', () => {
     ['led', 'LED'],
     ['thermometer', '温度センサー'],
     ['light_sensor', '照度センサー'],
+    ['ultrasonic', '超音波距離センサー'],
     ['converter', '変換ノード'],
     ['servo', 'サーボ'],
     ['buzzer', 'ブザー'],
@@ -531,6 +589,7 @@ describe('EmulatorPane', () => {
       led: 'leds',
       thermometer: 'thermometers',
       light_sensor: 'lightSensors',
+      ultrasonic: 'ultrasonics',
       converter: 'converters',
       servo: 'servos',
       buzzer: 'buzzers',

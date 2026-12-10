@@ -117,6 +117,7 @@ describe('fetchRosGraph', () => {
       '/leds/desk': { publishing: [], subscribing: ['/leds/desk/on'] },
       '/thermometers/room': { publishing: ['/thermometers/room/temperature'], subscribing: [] },
       '/light_sensors/window': { publishing: ['/light_sensors/window/illuminance'], subscribing: [] },
+      '/ultrasonics/front': { publishing: ['/ultrasonics/front/range'], subscribing: [] },
       '/converters/hot': { publishing: ['/converters/hot/output'], subscribing: ['/converters/hot/input'] },
       '/servos/arm': { publishing: [], subscribing: ['/servos/arm/angle'] },
       '/buzzers/alarm': { publishing: [], subscribing: ['/buzzers/alarm/on'] },
@@ -134,6 +135,7 @@ describe('fetchRosGraph', () => {
       ['/servos/arm', 'device'],
       ['/switches/door', 'device'],
       ['/thermometers/room', 'device'],
+      ['/ultrasonics/front', 'device'],
     ]);
   });
 

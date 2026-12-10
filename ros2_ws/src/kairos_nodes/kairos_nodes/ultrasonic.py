@@ -1,0 +1,99 @@
+"""Virtual ultrasonic range finder: publishes sensor_msgs/Range, the standard message for it."""
+import math
+
+from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor
+import rclpy
+from rclpy.node import Node
+from sensor_msgs.msg import Range
+
+from kairos_nodes.topics import (
+    full_topic_name,
+    on_topic_changed,
+    reject_invalid_topic,
+    TOPIC_PARAMETER,
+)
+
+ULTRASONIC_NAMESPACE = '/ultrasonics'
+DEFAULT_ULTRASONIC_NAME = 'front'
+# What a common hobby ultrasonic sensor (an HC-SR04, say) can measure.
+MIN_RANGE_M = 0.02
+MAX_RANGE_M = 4.0
+FIELD_OF_VIEW_RAD = math.radians(15)
+# The simulated distance may go past what the sensor measures, to show what it sends then.
+MAX_DISTANCE_M = 5.0
+DEFAULT_DISTANCE_M = 1.0
+PUBLISH_RATE_HZ = 10.0
+DEFAULT_TOPIC = '~/range'
+
+
+def measured_range(distance: float) -> float:
+    """Return what the sensor reports for an obstacle `distance` metres away (REP 117).
+
+    Nearer than it can measure is -inf, and nothing within reach (no echo) is +inf.
+    """
+    if distance < MIN_RANGE_M:
+        return -math.inf
+    if distance > MAX_RANGE_M:
+        return math.inf
+    return distance
+
+
+class VirtualUltrasonicNode(Node):
+    """Node /ultrasonics/<name>: publishes /ultrasonics/<name>/range (sensor_msgs/Range).
+
+    The `distance` parameter (0 to 5 m) is how far the obstacle is. Besides the range, each
+    message says how it was measured: ultrasound, a 15° cone, from 0.02 to 4 m, in the frame
+    <name>_ultrasonic. Setting `topic` moves the output.
+    """
+
+    def __init__(self, name: str = DEFAULT_ULTRASONIC_NAME, **kwargs):
+        super().__init__(name, namespace=ULTRASONIC_NAMESPACE, **kwargs)
+        self._frame_id = f'{name}_ultrasonic'
+        self.declare_parameter(
+            'distance',
+            DEFAULT_DISTANCE_M,
+            ParameterDescriptor(
+                description='Simulated distance to the obstacle in m',
+                floating_point_range=[
+                    FloatingPointRange(from_value=0.0, to_value=MAX_DISTANCE_M, step=0.0)
+                ],
+            ),
+        )
+        self.declare_parameter(
+            TOPIC_PARAMETER, DEFAULT_TOPIC, ParameterDescriptor(description='Output topic')
+        )
+        self.add_on_set_parameters_callback(lambda params: reject_invalid_topic(self, params))
+        self.add_post_set_parameters_callback(
+            lambda params: on_topic_changed(params, self._rewire)
+        )
+        self._publisher = None
+        self._rewire(self.get_parameter(TOPIC_PARAMETER).value)
+        self.create_timer(1.0 / PUBLISH_RATE_HZ, self._publish)
+
+    def _rewire(self, topic: str):
+        if self._publisher is not None:
+            self.destroy_publisher(self._publisher)
+        self._publisher = self.create_publisher(Range, full_topic_name(self, topic), 10)
+
+    def _publish(self):
+        message = Range()
+        message.header.stamp = self.get_clock().now().to_msg()
+        message.header.frame_id = self._frame_id
+        message.radiation_type = Range.ULTRASOUND
+        message.field_of_view = FIELD_OF_VIEW_RAD
+        message.min_range = MIN_RANGE_M
+        message.max_range = MAX_RANGE_M
+        message.range = measured_range(float(self.get_parameter('distance').value))
+        self._publisher.publish(message)
+
+
+def main(args=None):
+    rclpy.init(args=args)
+    node = VirtualUltrasonicNode()
+    try:
+        rclpy.spin(node)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()

@@ -17,6 +17,7 @@ setup(
     zip_safe=True,
     description=(
         'Virtual devices (sensors, motors, switches, LEDs, thermometers, light sensors, '
+        'ultrasonic range finders, '
         'converters, servos, buzzers), '
         'a safety controller and a device manager for KaiRos.'
     ),
@@ -30,6 +31,7 @@ setup(
             'virtual_led = kairos_nodes.led:main',
             'virtual_thermometer = kairos_nodes.thermometer:main',
             'virtual_light_sensor = kairos_nodes.light_sensor:main',
+            'virtual_ultrasonic = kairos_nodes.ultrasonic:main',
             'threshold_converter = kairos_nodes.converter:main',
             'virtual_servo = kairos_nodes.servo:main',
             'virtual_buzzer = kairos_nodes.buzzer:main',

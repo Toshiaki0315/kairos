@@ -16,7 +16,7 @@
 
 | 改善 | 大きさ | メモ |
 | :--- | :--- | :--- |
-| npm audit の残り | — | electron-builder の中に moderate / high の指摘が残っている。electron-builder の更新が出たら `npm audit` を見直す |
+| npm audit の残り | — | 指摘（moderate 11・high 1、2026-12-11）は、すべて electron-builder の中の依存（`tar`・`glob`・`minimatch` など）で、DMG を作るときにだけ使う開発用の依存。アプリに入る依存だけを見ると 0 件（`npm audit --omit=dev`）。electron-builder の更新が出たら `npm audit` を見直す |
 
 ## 3. 再開するときのメモ（2026-12-10 更新）
 

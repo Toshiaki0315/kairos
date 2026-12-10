@@ -93,4 +93,13 @@ describe('Workbench', () => {
     expect(tab('コンソール')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('combobox', { name: 'コマンド' })).toBeInTheDocument();
   });
+
+  it('has a tab for writing and running a node of one\'s own', () => {
+    setup();
+
+    fireEvent.click(tab('ノード作成'));
+
+    expect(tab('ノード作成')).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('textbox', { name: 'コード' })).toBeVisible();
+  });
 });

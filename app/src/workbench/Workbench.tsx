@@ -1,20 +1,22 @@
 import { useState } from 'react';
-import type { ConsoleApi } from '../../electron/ipc';
+import type { ConsoleApi, NodeRunnerApi } from '../../electron/ipc';
 import type { RosClient } from '../ros/types';
 import { Inspector } from '../visualizer/Inspector';
 import type { TopicStats } from '../visualizer/TopicMonitor';
 import { ConsolePanel } from './ConsolePanel';
+import { NodeEditorPanel } from './NodeEditorPanel';
 import { ParameterPanel } from './ParameterPanel';
 import { ServiceCaller } from './ServiceCaller';
 import { TopicInjector, type InjectorPreset } from './TopicInjector';
 
-type Tab = 'inspector' | 'injector' | 'service' | 'parameters' | 'console';
+type Tab = 'inspector' | 'injector' | 'service' | 'parameters' | 'console' | 'nodes';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'inspector', label: 'インスペクタ' },
   { id: 'injector', label: 'トピック送信' },
   { id: 'service', label: 'サービス呼び出し' },
   { id: 'parameters', label: 'パラメータ' },
   { id: 'console', label: 'コンソール' },
+  { id: 'nodes', label: 'ノード作成' },
 ];
 
 export interface WorkbenchProps {
@@ -27,9 +29,11 @@ export interface WorkbenchProps {
   stats: TopicStats | null;
   /** Runs commands in the ROS 2 container; defaults to the one the KaiRos app provides. */
   consoleApi?: ConsoleApi;
+  /** Runs a Python node written in the app; defaults to the one the KaiRos app provides. */
+  nodeRunnerApi?: NodeRunnerApi;
 }
 
-/** Tabs under the graph: the inspector, the topic injector, service calls, parameters and a console. */
+/** Tabs under the graph: the inspector, the topic injector, service calls, parameters, a console and a node editor. */
 export function Workbench({
   client,
   connected,
@@ -39,6 +43,7 @@ export function Workbench({
   selectedTopic,
   stats,
   consoleApi = window.kairos?.console,
+  nodeRunnerApi = window.kairos?.nodes,
 }: WorkbenchProps) {
   const [tab, setTab] = useState<Tab>('inspector');
   const [preset, setPreset] = useState<InjectorPreset | null>(null);
@@ -85,6 +90,9 @@ export function Workbench({
       </div>
       <div role="tabpanel" id="workbench-panel-console" aria-labelledby="workbench-tab-console" hidden={tab !== 'console'}>
         <ConsolePanel api={consoleApi} connected={connected} />
+      </div>
+      <div role="tabpanel" id="workbench-panel-nodes" aria-labelledby="workbench-tab-nodes" hidden={tab !== 'nodes'}>
+        <NodeEditorPanel api={nodeRunnerApi} connected={connected} />
       </div>
     </section>
   );

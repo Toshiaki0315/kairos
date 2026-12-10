@@ -219,6 +219,14 @@ button.mode-mission { color: var(--orange); background: var(--orange-soft); bord
 .console-prompt { display: flex; align-items: center; gap: 6px; font-family: var(--mono); color: var(--muted); }
 .console-prompt input { flex: 1; min-width: 0; font-family: var(--mono); }
 .console-notice { margin: 0; font-size: 12px; color: var(--muted); }
+.node-editor { display: flex; flex-direction: column; gap: 8px; height: 100%; }
+.node-editor-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 12px; color: var(--muted); }
+.node-editor-bar label { display: flex; align-items: center; gap: 6px; }
+.node-editor-bar input { width: 14em; font-family: var(--mono); }
+.node-editor-problem { color: var(--orange); }
+.node-editor-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 3fr 2fr; gap: 8px; }
+.node-editor-code { min-height: 0; resize: none; font-family: var(--mono); font-size: 12px; line-height: 1.5; tab-size: 4; white-space: pre; overflow: auto; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
+.node-editor-output { margin: 0; }
 .console-output { flex: 1; min-height: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Learning missions (shown under the header in mission mode) */

@@ -7,6 +7,7 @@ import { Workbench } from './Workbench';
 const TOPICS = [{ name: '/motors/main/cmd_vel', type: 'geometry_msgs/msg/Twist' }];
 const SERVICES = [{ name: '/device_manager/list_devices', type: 'kairos_interfaces/srv/ListDevices' }];
 const PARAMETER_NODES = ['/sensors/front'];
+const ACTIONS = [{ name: '/servos/arm/move', type: 'kairos_interfaces/action/MoveServo' }];
 
 function setup(selected: (typeof TOPICS)[number] | null = null) {
   const client = new FakeRosClient();
@@ -17,6 +18,7 @@ function setup(selected: (typeof TOPICS)[number] | null = null) {
       topics={TOPICS}
       services={SERVICES}
       parameterNodes={PARAMETER_NODES}
+      actions={ACTIONS}
       selectedTopic={selected}
       stats={null}
     />,
@@ -92,6 +94,17 @@ describe('Workbench', () => {
 
     expect(tab('コンソール')).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('combobox', { name: 'コマンド' })).toBeInTheDocument();
+  });
+
+  it('has a tab for sending a goal to an action in the graph', () => {
+    const { client } = setup();
+
+    fireEvent.click(tab('アクション'));
+    expect(tab('アクション')).toHaveAttribute('aria-selected', 'true');
+    fireEvent.change(screen.getByRole('combobox', { name: 'アクション' }), { target: { value: '/servos/arm/move' } });
+    fireEvent.click(screen.getByRole('button', { name: 'ゴールを送る' }));
+
+    expect(client.goals[0]).toMatchObject({ action: '/servos/arm/move', goal: { angle: 30, speed: 30 } });
   });
 
   it('has a tab for writing and running a node of one\'s own', () => {

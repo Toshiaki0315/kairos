@@ -29,5 +29,6 @@ export function deviceGraph(sensors: string[], motors: string[]): RosGraph {
     ].sort((a, b) => a.name.localeCompare(b.name)),
     services: [],
     parameterNodes: [],
+    actions: [],
   };
 }

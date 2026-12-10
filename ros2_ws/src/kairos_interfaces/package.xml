@@ -3,12 +3,13 @@
 <package format="3">
   <name>kairos_interfaces</name>
   <version>0.1.0</version>
-  <description>Service and message definitions for KaiRos: runtime device management and graph inspection.</description>
+  <description>Service, message and action definitions for KaiRos: runtime device management, graph inspection and the servo action.</description>
   <maintainer email="noreply@example.com">KaiRos</maintainer>
   <license>MIT</license>
 
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>rosidl_default_generators</buildtool_depend>
+  <depend>action_msgs</depend>
   <exec_depend>rosidl_default_runtime</exec_depend>
   <member_of_group>rosidl_interface_packages</member_of_group>
 

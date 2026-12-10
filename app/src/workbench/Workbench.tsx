@@ -3,17 +3,19 @@ import type { ConsoleApi, NodeRunnerApi } from '../../electron/ipc';
 import type { RosClient } from '../ros/types';
 import { Inspector } from '../visualizer/Inspector';
 import type { TopicStats } from '../visualizer/TopicMonitor';
+import { ActionPanel } from './ActionPanel';
 import { ConsolePanel } from './ConsolePanel';
 import { NodeEditorPanel } from './NodeEditorPanel';
 import { ParameterPanel } from './ParameterPanel';
 import { ServiceCaller } from './ServiceCaller';
 import { TopicInjector, type InjectorPreset } from './TopicInjector';
 
-type Tab = 'inspector' | 'injector' | 'service' | 'parameters' | 'console' | 'nodes';
+type Tab = 'inspector' | 'injector' | 'service' | 'action' | 'parameters' | 'console' | 'nodes';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'inspector', label: 'インスペクタ' },
   { id: 'injector', label: 'トピック送信' },
   { id: 'service', label: 'サービス呼び出し' },
+  { id: 'action', label: 'アクション' },
   { id: 'parameters', label: 'パラメータ' },
   { id: 'console', label: 'コンソール' },
   { id: 'nodes', label: 'ノード作成' },
@@ -25,6 +27,7 @@ export interface WorkbenchProps {
   topics: readonly { name: string; type: string }[];
   services: readonly { name: string; type: string }[];
   parameterNodes: readonly string[];
+  actions: readonly { name: string; type: string }[];
   selectedTopic: { name: string; type: string } | null;
   stats: TopicStats | null;
   /** Runs commands in the ROS 2 container; defaults to the one the KaiRos app provides. */
@@ -33,13 +36,14 @@ export interface WorkbenchProps {
   nodeRunnerApi?: NodeRunnerApi;
 }
 
-/** Tabs under the graph: the inspector, the topic injector, service calls, parameters, a console and a node editor. */
+/** Tabs under the graph: the inspector, the topic injector, service calls, actions, parameters, a console and a node editor. */
 export function Workbench({
   client,
   connected,
   topics,
   services,
   parameterNodes,
+  actions,
   selectedTopic,
   stats,
   consoleApi = window.kairos?.console,
@@ -80,6 +84,9 @@ export function Workbench({
       </div>
       <div role="tabpanel" id="workbench-panel-service" aria-labelledby="workbench-tab-service" hidden={tab !== 'service'}>
         <ServiceCaller client={client} connected={connected} services={services} />
+      </div>
+      <div role="tabpanel" id="workbench-panel-action" aria-labelledby="workbench-tab-action" hidden={tab !== 'action'}>
+        <ActionPanel client={client} connected={connected} actions={actions} />
       </div>
       <div
         role="tabpanel"

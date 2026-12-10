@@ -15,8 +15,13 @@ function createFakeRoslib() {
     constructor() {
       rosInstances.push(this);
     }
+    sent: Record<string, unknown>[] = [];
+    callOnConnection = vi.fn((message: Record<string, unknown>) => void this.sent.push(message));
     on(event: string, cb: (e: unknown) => void) {
       this.handlers.set(event, [...(this.handlers.get(event) ?? []), cb]);
+    }
+    off(event: string, cb: (e: unknown) => void) {
+      this.handlers.set(event, (this.handlers.get(event) ?? []).filter((h) => h !== cb));
     }
     emit(event: string, payload?: unknown) {
       for (const cb of this.handlers.get(event) ?? []) cb(payload);
@@ -231,5 +236,92 @@ describe('RoslibRosClient', () => {
     });
     fake.services[0].respond({ results: [{ successful: true, reason: '' }] });
     await pending;
+  });
+
+  describe('actions', () => {
+    const ACTION = '/servos/arm/move';
+    const TYPE = 'kairos_interfaces/action/MoveServo';
+
+    function send() {
+      const fake = createFakeRoslib();
+      const client = new RoslibRosClient(fake.lib);
+      const ros = fake.rosInstances[0];
+      const feedback: unknown[] = [];
+      const goal = client.sendActionGoal<{ angle: number }, { angle: number }>(
+        ACTION,
+        TYPE,
+        { angle: 30, speed: 0 },
+        (f) => feedback.push(f),
+      );
+      const id = ros.sent[0].id as string;
+      return { client, ros, goal, feedback, id };
+    }
+
+    it('sends the goal and asks for feedback', () => {
+      const { ros, id } = send();
+
+      expect(ros.sent).toEqual([
+        { op: 'send_action_goal', id, action: ACTION, action_type: TYPE, args: { angle: 30, speed: 0 }, feedback: true },
+      ]);
+    });
+
+    it('gives every goal an id of its own', () => {
+      const fake = createFakeRoslib();
+      const client = new RoslibRosClient(fake.lib);
+      client.sendActionGoal(ACTION, TYPE, {}, () => {});
+      client.sendActionGoal(ACTION, TYPE, {}, () => {});
+
+      const [first, second] = fake.rosInstances[0].sent;
+      expect(first.id).not.toBe(second.id);
+    });
+
+    it('passes on feedback, then resolves with the result of a goal that succeeded', async () => {
+      const { ros, goal, feedback, id } = send();
+
+      ros.emit(id, { op: 'action_feedback', id, action: ACTION, values: { angle: 60, remaining: 30 } });
+      ros.emit(id, { op: 'action_result', id, action: ACTION, values: { angle: 30 }, status: 4, result: true });
+
+      expect(feedback).toEqual([{ angle: 60, remaining: 30 }]);
+      await expect(goal.outcome).resolves.toEqual({ status: 'succeeded', result: { angle: 30 } });
+      // Nothing listens for this goal any more.
+      expect(ros.handlers.get(id)).toEqual([]);
+    });
+
+    it.each([
+      [5, 'canceled'],
+      [6, 'aborted'],
+    ])('resolves with status %i as %s, keeping the result', async (status, name) => {
+      const { ros, goal, id } = send();
+
+      ros.emit(id, { op: 'action_result', id, action: ACTION, values: { angle: 95 }, status, result: true });
+
+      await expect(goal.outcome).resolves.toEqual({ status: name, result: { angle: 95 } });
+    });
+
+    it('rejects when the goal was not carried out at all, with the reason', async () => {
+      const { ros, goal, id } = send();
+
+      ros.emit(id, { op: 'action_result', id, action: ACTION, values: 'Action goal was rejected', status: 0, result: false });
+
+      await expect(goal.outcome).rejects.toThrow('/servos/arm/move failed: Action goal was rejected');
+    });
+
+    it('asks rosbridge to cancel the goal', () => {
+      const { ros, goal, id } = send();
+
+      goal.cancel();
+
+      expect(ros.sent[1]).toEqual({ op: 'cancel_action_goal', id, action: ACTION });
+    });
+
+    it('does not ask to cancel a goal that has ended', async () => {
+      const { ros, goal, id } = send();
+      ros.emit(id, { op: 'action_result', id, action: ACTION, values: { angle: 30 }, status: 4, result: true });
+      await goal.outcome;
+
+      goal.cancel();
+
+      expect(ros.sent).toHaveLength(1);
+    });
   });
 });

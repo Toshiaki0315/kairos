@@ -12,6 +12,7 @@ rosidl_generate_interfaces(${PROJECT_NAME}
   "srv/RemoveDevice.srv"
   "srv/ListDevices.srv"
   "srv/GetGraph.srv"
+  "action/MoveServo.action"
 )
 
 ament_package()

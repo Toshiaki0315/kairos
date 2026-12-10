@@ -51,6 +51,7 @@ describe('fetchRosGraph', () => {
       ],
       services: [],
       parameterNodes: [],
+      actions: [],
     });
   });
 
@@ -68,6 +69,20 @@ describe('fetchRosGraph', () => {
 
     expect(graph.nodes.map((n) => n.name)).toEqual(['/sensors/front']);
     expect(graph.topics.map((t) => t.name)).toEqual(['/sensors/front/distance']);
+  });
+
+  it('hides the topics an action server uses behind the scenes', async () => {
+    const client = clientWithGraph({
+      '/servos/arm': {
+        publishing: ['/servos/arm/move/_action/feedback', '/servos/arm/move/_action/status', '/servos/arm/position'],
+        subscribing: ['/servos/arm/angle'],
+      },
+    });
+
+    const graph = await fetchRosGraph(client);
+
+    expect(graph.nodes[0].publishing).toEqual(['/servos/arm/position']);
+    expect(graph.topics.map((t) => t.name)).toEqual(['/servos/arm/angle', '/servos/arm/position']);
   });
 
   it('shows rosbridge as the GUI injector, with only the topics it publishes', async () => {
@@ -145,6 +160,29 @@ describe('fetchRosGraph', () => {
       srv('/graph_inspector/get_graph', 'kairos_interfaces/srv/GetGraph'),
       srv('/my_node/reset', 'std_srvs/srv/Trigger'),
     ]);
+  });
+
+  it('lists the actions, found by their send_goal services, and keeps those services out of the service list', async () => {
+    const client = new FakeRosClient();
+    client.services.set('/graph_inspector/get_graph', () => ({
+      nodes: [],
+      topics: [],
+      services: [
+        { name: '/servos/b/move/_action/send_goal', type: 'kairos_interfaces/action/MoveServo_SendGoal' },
+        { name: '/servos/a/move/_action/send_goal', type: 'kairos_interfaces/action/MoveServo_SendGoal' },
+        { name: '/servos/a/move/_action/get_result', type: 'kairos_interfaces/action/MoveServo_GetResult' },
+        { name: '/servos/a/move/_action/cancel_goal', type: 'action_msgs/srv/CancelGoal' },
+        { name: '/device_manager/add_device', type: 'kairos_interfaces/srv/AddDevice' },
+      ],
+    }));
+
+    const graph = await fetchRosGraph(client);
+
+    expect(graph.actions).toEqual([
+      { name: '/servos/a/move', type: 'kairos_interfaces/action/MoveServo' },
+      { name: '/servos/b/move', type: 'kairos_interfaces/action/MoveServo' },
+    ]);
+    expect(graph.services.map((s) => s.name)).toEqual(['/device_manager/add_device']);
   });
 
   it('lists the nodes whose parameters can be read, from their list_parameters services', async () => {

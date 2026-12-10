@@ -9,6 +9,23 @@ export interface RosPublisher {
   close(): void;
 }
 
+/** How a goal that an action server accepted came to an end. */
+export type ActionStatus = 'succeeded' | 'canceled' | 'aborted';
+
+export interface ActionOutcome<TResult> {
+  status: ActionStatus;
+  /** The server's result; a cancelled or aborted goal has one too. */
+  result: TResult;
+}
+
+/** A goal sent to an action server. */
+export interface ActionGoal<TResult> {
+  /** Resolves when the goal ends. Rejects when it was not carried out at all (rejected, no server). */
+  outcome: Promise<ActionOutcome<TResult>>;
+  /** Asks the server to stop working on the goal; the outcome then usually ends as 'canceled'. */
+  cancel(): void;
+}
+
 /**
  * Communication layer used by the GUI. Wraps roslibjs so components can be
  * tested with a fake implementation.
@@ -26,4 +43,11 @@ export interface RosClient {
   getParameter(node: string, name: string): Promise<ParameterValue | undefined>;
   /** Calls a ROS service by its full name, e.g. /device_manager/add_device. */
   callService<T>(service: string, serviceType: string, request: Record<string, unknown>): Promise<T>;
+  /** Sends a goal to an action by its full name, e.g. /servos/arm/move; feedback arrives while it runs. */
+  sendActionGoal<TFeedback, TResult>(
+    action: string,
+    actionType: string,
+    goal: Record<string, unknown>,
+    onFeedback: (feedback: TFeedback) => void,
+  ): ActionGoal<TResult>;
 }

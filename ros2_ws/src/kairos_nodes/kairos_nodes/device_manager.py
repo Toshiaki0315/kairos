@@ -5,6 +5,7 @@ from rcl_interfaces.msg import ParameterDescriptor
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
+from rclpy.parameter import Parameter
 
 from kairos_interfaces.srv import AddDevice, ListDevices, RemoveDevice
 from kairos_nodes.buzzer import VirtualBuzzerNode
@@ -30,8 +31,14 @@ DEVICE_FACTORIES = {
     'servo': VirtualServoNode,
     'buzzer': VirtualBuzzerNode,
     # The controller has a fixed name, checked by check_add.
-    'controller': lambda _name: SafetyControllerNode(),
+    'controller': lambda _name, **kwargs: SafetyControllerNode(**kwargs),
 }
+
+# Jazzy's rclpy never takes a node's ~/get_type_description service off the graph when the node
+# is destroyed. Each removed device left one behind, and re-creating a device under the same
+# name (as the GUI's tests do hundreds of times) piled them up until a new process took seconds
+# to get the first message from that device. The devices do not need the service.
+DEVICE_PARAMETERS = [Parameter('start_type_description_service', value=False)]
 
 
 class DeviceManagerNode(Node):
@@ -95,7 +102,7 @@ class DeviceManagerNode(Node):
         error = check_add(kind, name, self._devices.get(kind, {}))
         if error:
             return error
-        node = DEVICE_FACTORIES[kind](name)
+        node = DEVICE_FACTORIES[kind](name, parameter_overrides=DEVICE_PARAMETERS)
         self._devices[kind][name] = node
         self._add_node(node)
         self.get_logger().info(f'{kind} added: {node.get_fully_qualified_name()}')

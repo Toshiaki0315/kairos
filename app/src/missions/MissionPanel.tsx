@@ -39,6 +39,7 @@ export function MissionPanel({ client, graph }: MissionPanelProps) {
   const [selectedId, setSelectedId] = useState(MISSIONS[0].id);
   const [hintsShown, setHintsShown] = useState(0);
   const latest = useRef(new Map<string, Sample>());
+  const first = useRef(new Map<string, Sample>());
   const parameters = useRef<ReadonlyMap<string, ParameterValue>>(new Map());
 
   // A key rather than the topic list, so an unchanged graph does not resubscribe.
@@ -48,7 +49,11 @@ export function MissionPanel({ client, graph }: MissionPanelProps) {
     if (topicsKey === '') return;
     const unsubscribes = topicsKey.split(',').map((entry) => {
       const [name, type] = entry.split('|');
-      return client.subscribe(name, type, (message) => latest.current.set(name, { message, receivedAt: Date.now() }));
+      return client.subscribe(name, type, (message) => {
+        const sample = { message, receivedAt: Date.now() };
+        latest.current.set(name, sample);
+        if (!first.current.has(name)) first.current.set(name, sample);
+      });
     });
     return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
   }, [client, topicsKey]);
@@ -91,7 +96,7 @@ export function MissionPanel({ client, graph }: MissionPanelProps) {
 
   const check = useEffectEvent(() => {
     if (!graph) return;
-    const snapshot = { graph, latest: latest.current, parameters: parameters.current, now: Date.now() };
+    const snapshot = { graph, latest: latest.current, first: first.current, parameters: parameters.current, now: Date.now() };
     const newlyDone = MISSIONS.filter((m) => !completed.has(m.id) && m.isComplete(snapshot));
     if (newlyDone.length === 0) return;
     const next = new Set([...completed, ...newlyDone.map((m) => m.id)]);

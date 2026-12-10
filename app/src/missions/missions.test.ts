@@ -22,8 +22,15 @@ function snapshot(
   graph: RosGraph,
   latest: Record<string, Sample> = {},
   parameters: Record<string, ParameterValue> = {},
+  first: Record<string, Sample> = {},
 ): MissionSnapshot {
-  return { graph, latest: new Map(Object.entries(latest)), parameters: new Map(Object.entries(parameters)), now: NOW };
+  return {
+    graph,
+    latest: new Map(Object.entries(latest)),
+    first: new Map(Object.entries(first)),
+    parameters: new Map(Object.entries(parameters)),
+    now: NOW,
+  };
 }
 
 function withoutController(graph: RosGraph): RosGraph {
@@ -68,7 +75,7 @@ function withDevices(graph: RosGraph, ...wiring: Wiring[]): RosGraph {
 const on = (data: boolean) => ({ data });
 
 describe('missions', () => {
-  it('are twelve, each with a goal, what it teaches and at least one hint', () => {
+  it('are fourteen, each with a goal, what it teaches and at least one hint', () => {
     expect(MISSIONS.map((m) => m.id)).toEqual([
       'add-sensor',
       'obstacle-stop',
@@ -82,6 +89,8 @@ describe('missions', () => {
       'parking-alarm',
       'own-driver',
       'farther-stop',
+      'action-goal',
+      'action-cancel',
     ]);
     for (const mission of MISSIONS) {
       expect(mission.title).not.toBe('');
@@ -246,6 +255,44 @@ describe('missions', () => {
       expect(complete('farther-stop', snapshot(withoutController(graph), at(30, 0), threshold(40)))).toBe(false);
       const braked = { ...at(30, 0), [EMERGENCY_STOP_TOPIC]: fresh(on(true)) };
       expect(complete('farther-stop', snapshot(graph, braked, threshold(40)))).toBe(false);
+    });
+  });
+
+  describe('action-goal and action-cancel', () => {
+    const graph = withDevices(deviceGraph(['front'], ['main']), { name: '/servos/arm', subscribing: ['/servos/arm/angle'] });
+    const STATUS = '/servos/arm/move/_action/status';
+    // action_msgs/msg/GoalStatus: 1 accepted, 2 executing, 3 canceling, 4 succeeded, 5 canceled, 6 aborted.
+    const goal = (id: string, status: number) => ({ goal_info: { goal_id: { uuid: id }, stamp: { sec: 0, nanosec: 0 } }, status });
+    const statuses = (...goals: ReturnType<typeof goal>[]) => ({ status_list: goals });
+    /** The first status the missions saw, and the latest one. */
+    const seen = (first: ReturnType<typeof statuses>, latest: ReturnType<typeof statuses>) =>
+      snapshot(graph, { [STATUS]: fresh(latest) }, {}, { [STATUS]: fresh(first) });
+
+    it('action-goal is complete once a goal that was still going when first seen, or new since, succeeds', () => {
+      expect(complete('action-goal', seen(statuses(goal('old', 4)), statuses(goal('old', 4), goal('new', 4))))).toBe(true);
+      expect(complete('action-goal', seen(statuses(goal('new', 1)), statuses(goal('new', 4))))).toBe(true);
+    });
+
+    it('action-goal is not complete for a goal that had already ended when first seen, or that is still going', () => {
+      // A late subscriber gets the goals of the last minutes at once: those ended before the missions looked.
+      expect(complete('action-goal', seen(statuses(goal('old', 4)), statuses(goal('old', 4))))).toBe(false);
+      expect(complete('action-goal', seen(statuses(), statuses(goal('new', 2))))).toBe(false);
+    });
+
+    it('action-cancel is complete once a goal ends canceled, and action-goal is not', () => {
+      const canceled = seen(statuses(goal('old', 5)), statuses(goal('old', 5), goal('new', 5)));
+      expect(complete('action-cancel', canceled)).toBe(true);
+      expect(complete('action-goal', canceled)).toBe(false);
+    });
+
+    it('action-cancel is not complete for an old cancel, a goal on its way to being canceled, or an aborted goal', () => {
+      expect(complete('action-cancel', seen(statuses(goal('old', 5)), statuses(goal('old', 5))))).toBe(false);
+      expect(complete('action-cancel', seen(statuses(), statuses(goal('new', 3))))).toBe(false);
+      expect(complete('action-cancel', seen(statuses(), statuses(goal('new', 6))))).toBe(false);
+    });
+
+    it('watches each servo\'s action status', () => {
+      expect(watchedTopics(graph)).toContainEqual({ name: STATUS, type: 'action_msgs/msg/GoalStatusArray' });
     });
   });
 

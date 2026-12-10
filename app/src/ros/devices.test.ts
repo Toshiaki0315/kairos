@@ -13,6 +13,7 @@ import {
   removeDevice,
   resolveTopic,
   servoTopic,
+  servoPositionTopic,
   sensorTopic,
   switchTopic,
   thermometerTopic,
@@ -39,6 +40,7 @@ describe('device names', () => {
     expect(deviceNode('servo', 'arm')).toBe('/servos/arm');
     expect(deviceNode('buzzer', 'alarm')).toBe('/buzzers/alarm');
     expect(servoTopic('arm')).toBe('/servos/arm/angle');
+    expect(servoPositionTopic('arm')).toBe('/servos/arm/position');
     expect(buzzerTopic('alarm')).toBe('/buzzers/alarm/on');
   });
 

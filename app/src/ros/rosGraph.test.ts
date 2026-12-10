@@ -52,6 +52,7 @@ describe('fetchRosGraph', () => {
       services: [],
       parameterNodes: [],
       actions: [],
+      allNodes: ['/motors/main', '/safety_controller', '/sensors/front'],
     });
   });
 
@@ -69,6 +70,8 @@ describe('fetchRosGraph', () => {
 
     expect(graph.nodes.map((n) => n.name)).toEqual(['/sensors/front']);
     expect(graph.topics.map((t) => t.name)).toEqual(['/sensors/front/distance']);
+    // The timeline shows the infrastructure too, but not what ROS itself hides.
+    expect(graph.allNodes).toEqual(['/device_manager', '/graph_inspector', '/rosapi', '/rosbridge_websocket', '/sensors/front']);
   });
 
   it('hides the topics an action server uses behind the scenes', async () => {

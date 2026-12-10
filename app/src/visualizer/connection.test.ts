@@ -47,6 +47,7 @@ const graph: RosGraph = {
   services: [],
   parameterNodes: [],
   actions: [],
+  allNodes: [],
 };
 
 const topic = (name: string) => `topic:${name}`;

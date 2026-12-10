@@ -4,6 +4,7 @@ import { ContainerConsole } from './console/ContainerConsole';
 import { ContainerManager } from './container/ContainerManager';
 import { NodeCommandRunner } from './container/NodeCommandRunner';
 import { resolveComposePath } from './composePath';
+import { PythonNodeRunner } from './nodes/PythonNodeRunner';
 import { IpcChannels, type ConsoleOutcome, type IpcResult } from './ipc';
 import { describeColimaStop, shutdownBackend } from './quitFlow';
 
@@ -24,6 +25,16 @@ const containerConsole = new ContainerConsole({
   composePath,
   env: () => containerManager.commandEnv(),
 });
+
+// A node written in the app runs through a console of its own, so it does not block the console tab.
+const pythonNodeRunner = new PythonNodeRunner(
+  new ContainerConsole({
+    streamer: commandRunner,
+    runner: commandRunner,
+    composePath,
+    env: () => containerManager.commandEnv(),
+  }),
+);
 
 containerManager.onStateChange((state) => {
   mainWindow?.webContents.send(IpcChannels.containerStateChanged, state);
@@ -53,6 +64,17 @@ function registerIpcHandlers(): void {
     }
   });
   ipcMain.handle(IpcChannels.consoleStop, () => containerConsole.stop());
+  ipcMain.handle(IpcChannels.nodeRun, async (event, name: unknown, code: unknown): Promise<ConsoleOutcome> => {
+    try {
+      const { exitCode } = await pythonNodeRunner.run(String(name), String(code), (chunk) => {
+        if (!event.sender.isDestroyed()) event.sender.send(IpcChannels.nodeOutput, chunk);
+      });
+      return { ok: true, exitCode };
+    } catch (error) {
+      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    }
+  });
+  ipcMain.handle(IpcChannels.nodeStop, () => pythonNodeRunner.stop());
 }
 
 function createWindow(): void {
@@ -75,8 +97,12 @@ function createWindow(): void {
     void mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
   }
 
-  // A reloaded or closed window can no longer stop its command, so end it here: interrupt, then kill if it is still there.
-  const endConsoleCommand = () => void containerConsole.stop().then(() => containerConsole.stop());
+  // A reloaded or closed window can no longer stop its command or its node, so end them here:
+  // interrupt, then kill if it is still there.
+  const endConsoleCommand = () => {
+    void containerConsole.stop().then(() => containerConsole.stop());
+    void pythonNodeRunner.stop().then(() => pythonNodeRunner.stop());
+  };
   mainWindow.webContents.on('did-start-loading', endConsoleCommand);
 
   mainWindow.on('closed', () => {

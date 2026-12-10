@@ -8,6 +8,9 @@ export const IpcChannels = {
   consoleRun: 'console:run',
   consoleStop: 'console:stop',
   consoleOutput: 'console:output',
+  nodeRun: 'node:run',
+  nodeStop: 'node:stop',
+  nodeOutput: 'node:output',
 } as const;
 
 /** Result of an invoke call; errors are serialized as messages so the renderer can display them. */
@@ -25,6 +28,15 @@ export interface ConsoleApi {
   onOutput(listener: (chunk: string) => void): () => void;
 }
 
+/** Runs a Python node written in the app inside the ROS 2 container, one at a time. */
+export interface NodeRunnerApi {
+  /** Resolves when the node has ended; what it prints arrives through onOutput in the meantime. */
+  run(name: string, code: string): Promise<ConsoleOutcome>;
+  /** Interrupts the running node like Ctrl+C; a second call kills it. */
+  stop(): Promise<void>;
+  onOutput(listener: (chunk: string) => void): () => void;
+}
+
 /** API exposed to the renderer as window.kairos via contextBridge. */
 export interface KairosApi {
   container: {
@@ -34,4 +46,5 @@ export interface KairosApi {
     onStateChange(listener: (state: ContainerState) => void): () => void;
   };
   console: ConsoleApi;
+  nodes: NodeRunnerApi;
 }

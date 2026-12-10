@@ -26,6 +26,17 @@ const api: KairosApi = {
       };
     },
   },
+  nodes: {
+    run: (name, code) => ipcRenderer.invoke(IpcChannels.nodeRun, name, code),
+    stop: () => ipcRenderer.invoke(IpcChannels.nodeStop),
+    onOutput: (listener) => {
+      const handler = (_event: IpcRendererEvent, chunk: string) => listener(chunk);
+      ipcRenderer.on(IpcChannels.nodeOutput, handler);
+      return () => {
+        ipcRenderer.removeListener(IpcChannels.nodeOutput, handler);
+      };
+    },
+  },
 };
 
 contextBridge.exposeInMainWorld('kairos', api);

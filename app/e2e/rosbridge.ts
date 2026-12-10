@@ -21,6 +21,7 @@ interface DeviceList {
   converters: string[];
   servos: string[];
   buzzers: string[];
+  light_sensors: string[];
 }
 
 interface DeviceResponse {
@@ -114,6 +115,7 @@ export class Rosbridge {
       ['switch', current.switches],
       ['led', current.leds],
       ['thermometer', current.thermometers],
+      ['light_sensor', current.light_sensors],
       ['converter', current.converters],
       ['servo', current.servos],
       ['buzzer', current.buzzers],

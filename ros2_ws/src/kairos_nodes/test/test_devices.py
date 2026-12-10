@@ -36,7 +36,7 @@ def test_remove_requires_an_existing_device():
 
 
 @pytest.mark.parametrize(
-    'kind', ['switch', 'led', 'thermometer', 'converter', 'servo', 'buzzer']
+    'kind', ['switch', 'led', 'thermometer', 'light_sensor', 'converter', 'servo', 'buzzer']
 )
 def test_newer_device_kinds_take_the_usual_names(kind):
     assert check_add(kind, 'door', existing=[]) is None

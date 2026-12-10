@@ -12,10 +12,14 @@ test('a ros2 command runs in the container and shows its output', async ({ kairo
   const panel = await kairos.openTab('コンソール');
   const output = panel.getByRole('log', { name: '出力' });
 
-  await run(panel, 'ros2 topic list');
+  // The first ros2 command after the stack starts also starts the ros2 daemon, which has not
+  // discovered the nodes yet and lists only a few topics. Run the command again until it has.
+  await expect(async () => {
+    await run(panel, 'ros2 topic list');
+    await expect(output).toContainText('/sensors/front/distance', { timeout: 3000 });
+  }).toPass({ timeout: 30_000 });
 
   await expect(output).toContainText('$ ros2 topic list');
-  await expect(output).toContainText('/sensors/front/distance');
   await expect(output).toContainText('/motors/main/cmd_vel');
   await expect(panel.getByRole('button', { name: '実行', exact: true })).toBeVisible();
 });

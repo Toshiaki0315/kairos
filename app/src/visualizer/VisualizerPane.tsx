@@ -15,6 +15,7 @@ import { applyConnection } from './connection';
 import { RosNodeCard, TopicNodeCard } from './GraphNodes';
 import { PACKET_TRAVEL_MS, PacketEdge } from './PacketEdge';
 import { buildGraph, edgeIdsForTopic, type FlowEdge, type FlowNode } from './graphModel';
+import { FIT_VIEW_OPTIONS, GRAPH_ARIA_LABELS, GraphZoomControls, MIN_ZOOM } from './GraphZoomControls';
 import { addPacket, prunePackets, type Packet } from './packets';
 import { TopicMonitor } from './TopicMonitor';
 import { useRefitOnResize } from './useRefitOnResize';
@@ -25,9 +26,6 @@ const edgeTypes: EdgeTypes = { packet: PacketEdge };
 const MAX_PACKETS_PER_EDGE = 10;
 const REFRESH_MS = 250;
 const EMPTY_MODEL: { nodes: FlowNode[]; edges: FlowEdge[] } = { nodes: [], edges: [] };
-/** Far enough out for a graph of a dozen columns; React Flow's default (0.5) cuts wide graphs off. */
-const MIN_ZOOM = 0.1;
-const FIT_VIEW_OPTIONS = { maxZoom: 1, minZoom: MIN_ZOOM };
 
 /** Keeps the whole graph in view when its pane is resized (window size, mission panel). */
 function RefitOnResize() {
@@ -181,6 +179,7 @@ export function VisualizerPane({ client, graph, connected = graph !== null, onRe
             fitView
             fitViewOptions={FIT_VIEW_OPTIONS}
             minZoom={MIN_ZOOM}
+            ariaLabelConfig={GRAPH_ARIA_LABELS}
             nodesDraggable={false}
             nodesConnectable={connected}
             onConnect={({ source, target }) => void drawLine(source, target)}
@@ -196,6 +195,7 @@ export function VisualizerPane({ client, graph, connected = graph !== null, onRe
           >
             <Background color="#2d3748" gap={20} />
             <RefitOnResize />
+            <GraphZoomControls />
           </ReactFlow>
         ) : (
           <p className="graph-empty">ROS 2 に接続すると、ノードとトピックのグラフを表示します。</p>

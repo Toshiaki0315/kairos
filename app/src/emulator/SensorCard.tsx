@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { deviceNode, sensorTopic } from '../ros/devices';
 import { MessageTypes, type Float32Message } from '../ros/graph';
 import type { RosClient } from '../ros/types';
@@ -44,14 +44,19 @@ export function SensorCard({ client, name, connected, onError, onRemove }: Senso
     [client, topic],
   );
 
+  // Whether the value was set here since the node was last asked for its own. The answer is
+  // older than that, so it must not put the control back.
+  const touched = useRef(false);
+
   // Reflect the node's current parameter, which may differ from the default.
   useEffect(() => {
     if (!connected) return;
     let cancelled = false;
+    touched.current = false;
     client
       .getParameter(node, 'distance')
       .then((value) => {
-        if (!cancelled && typeof value === 'number') setDistance(value);
+        if (!cancelled && !touched.current && typeof value === 'number') setDistance(value);
       })
       .catch((e: unknown) => {
         if (!cancelled) onError(errorMessage(e));
@@ -82,6 +87,7 @@ export function SensorCard({ client, name, connected, onError, onRemove }: Senso
           aria-label={`距離センサー ${name}`}
           onChange={(e) => {
             const value = Number(e.target.value);
+            touched.current = true;
             setDistance(value);
             sender.push(value);
           }}

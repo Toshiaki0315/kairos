@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { deviceNode, switchTopic } from '../ros/devices';
 import { MessageTypes, type BoolMessage } from '../ros/graph';
 import type { RosClient } from '../ros/types';
@@ -30,14 +30,19 @@ export function SwitchCard({ client, name, connected, onError, onRemove }: Switc
     [client, topic],
   );
 
+  // Whether the value was set here since the node was last asked for its own. The answer is
+  // older than that, so it must not put the control back.
+  const touched = useRef(false);
+
   // Reflect the node's current parameter, which may differ from the default.
   useEffect(() => {
     if (!connected) return;
     let cancelled = false;
+    touched.current = false;
     client
       .getParameter(node, 'pressed')
       .then((value) => {
-        if (!cancelled && typeof value === 'boolean') setPressed(value);
+        if (!cancelled && !touched.current && typeof value === 'boolean') setPressed(value);
       })
       .catch((e: unknown) => {
         if (!cancelled) onError(errorMessage(e));
@@ -52,6 +57,7 @@ export function SwitchCard({ client, name, connected, onError, onRemove }: Switc
     setBusy(true);
     try {
       await client.setParameter(node, 'pressed', next);
+      touched.current = true;
       setPressed(next);
     } catch (e) {
       onError(errorMessage(e));

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { deviceNode, thermometerTopic } from '../ros/devices';
 import { MessageTypes, type Float32Message } from '../ros/graph';
 import type { RosClient } from '../ros/types';
@@ -45,14 +45,19 @@ export function ThermometerCard({ client, name, connected, onError, onRemove }: 
     [client, topic],
   );
 
+  // Whether the value was set here since the node was last asked for its own. The answer is
+  // older than that, so it must not put the control back.
+  const touched = useRef(false);
+
   // Reflect the node's current parameter, which may differ from the default.
   useEffect(() => {
     if (!connected) return;
     let cancelled = false;
+    touched.current = false;
     client
       .getParameter(node, 'temperature')
       .then((value) => {
-        if (!cancelled && typeof value === 'number') setTemperature(value);
+        if (!cancelled && !touched.current && typeof value === 'number') setTemperature(value);
       })
       .catch((e: unknown) => {
         if (!cancelled) onError(errorMessage(e));
@@ -83,6 +88,7 @@ export function ThermometerCard({ client, name, connected, onError, onRemove }: 
           aria-label={`温度センサー ${name} の温度`}
           onChange={(e) => {
             const value = Number(e.target.value);
+            touched.current = true;
             setTemperature(value);
             sender.push(value);
           }}

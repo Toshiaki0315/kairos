@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { deviceNode, lightSensorTopic } from '../ros/devices';
 import { MessageTypes, type Float32Message } from '../ros/graph';
 import type { RosClient } from '../ros/types';
@@ -46,14 +46,19 @@ export function LightSensorCard({ client, name, connected, onError, onRemove }: 
     [client, topic],
   );
 
+  // Whether the value was set here since the node was last asked for its own. The answer is
+  // older than that, so it must not put the control back.
+  const touched = useRef(false);
+
   // Reflect the node's current parameter, which may differ from the default.
   useEffect(() => {
     if (!connected) return;
     let cancelled = false;
+    touched.current = false;
     client
       .getParameter(node, 'illuminance')
       .then((value) => {
-        if (!cancelled && typeof value === 'number') setIlluminance(value);
+        if (!cancelled && !touched.current && typeof value === 'number') setIlluminance(value);
       })
       .catch((e: unknown) => {
         if (!cancelled) onError(errorMessage(e));
@@ -84,6 +89,7 @@ export function LightSensorCard({ client, name, connected, onError, onRemove }: 
           aria-label={`照度センサー ${name} の明るさ`}
           onChange={(e) => {
             const value = Number(e.target.value);
+            touched.current = true;
             setIlluminance(value);
             sender.push(value);
           }}

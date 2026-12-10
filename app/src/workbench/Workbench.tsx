@@ -53,8 +53,9 @@ export function Workbench({
     setTab('injector');
   };
 
+  // Writing code needs more room than the other tabs: the graph above gives some of its own.
   return (
-    <section className="workbench" aria-label="ワークベンチ">
+    <section className={`workbench${tab === 'nodes' ? ' tall' : ''}`} aria-label="ワークベンチ">
       <div className="tabs" role="tablist">
         {TABS.map(({ id, label }) => (
           <button

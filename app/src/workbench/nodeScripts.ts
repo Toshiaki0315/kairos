@@ -1,0 +1,89 @@
+import { NODE_NAME_PATTERN, NODE_TEMPLATES, type NodeTemplate } from './nodeTemplates';
+
+/** A node written in the app: what the editor shows and what is saved between sessions. */
+export interface NodeScript {
+  /** Stays the same when the script is renamed. */
+  id: string;
+  /** The node's name: unique among the scripts, because it names the file and the running node. */
+  name: string;
+  code: string;
+}
+
+export const SCRIPTS_STORAGE_KEY = 'kairos.nodes.scripts';
+export const MAX_SCRIPTS = 10;
+/** The same limit the runner has (PythonNodeRunner.MAX_CODE_BYTES), counted here in characters. */
+const MAX_CODE_CHARS = 64 * 1024;
+
+const newId = (scripts: readonly NodeScript[]) => {
+  const taken = new Set(scripts.map((s) => s.id));
+  let n = scripts.length + 1;
+  while (taken.has(String(n))) n++;
+  return String(n);
+};
+
+function uniqueName(scripts: readonly NodeScript[], wanted: string): string {
+  const taken = new Set(scripts.map((s) => s.name));
+  if (!taken.has(wanted)) return wanted;
+  let n = 2;
+  while (taken.has(`${wanted}_${n}`)) n++;
+  return `${wanted}_${n}`;
+}
+
+export function defaultScripts(): NodeScript[] {
+  return addScript([], NODE_TEMPLATES[0]);
+}
+
+/** Adds a script made from a template. A name that is taken gets a number, also inside the code. */
+export function addScript(scripts: readonly NodeScript[], template: NodeTemplate): NodeScript[] {
+  if (scripts.length >= MAX_SCRIPTS) return [...scripts];
+  const name = uniqueName(scripts, template.name);
+  // The template uses its name for the ROS node and for its topics: a copy gets its own.
+  const code = name === template.name ? template.code : template.code.replaceAll(template.name, name);
+  return [...scripts, { id: newId(scripts), name, code }];
+}
+
+export function updateScript(
+  scripts: readonly NodeScript[],
+  id: string,
+  change: Partial<Pick<NodeScript, 'name' | 'code'>>,
+): NodeScript[] {
+  return scripts.map((s) => (s.id === id ? { ...s, ...change } : s));
+}
+
+/** Removes a script. The last one stays, so the editor always has something to show. */
+export function removeScript(scripts: readonly NodeScript[], id: string): NodeScript[] {
+  if (scripts.length <= 1) return [...scripts];
+  return scripts.filter((s) => s.id !== id);
+}
+
+/** Why the script `id` cannot be called `name`, or null when it can. */
+export function nameProblem(scripts: readonly NodeScript[], id: string, name: string): string | null {
+  if (!NODE_NAME_PATTERN.test(name)) return '名前は小文字で始め、小文字・数字・_ だけを使います（40 文字まで）';
+  if (scripts.some((s) => s.id !== id && s.name === name)) return '同じ名前のノードがあります';
+  return null;
+}
+
+export function serializeScripts(scripts: readonly NodeScript[]): string {
+  return JSON.stringify(scripts.map(({ id, name, code }) => ({ id, name, code })));
+}
+
+/** Reads saved scripts, keeping only what is usable; the default when nothing usable is left. */
+export function parseScripts(stored: string | null): NodeScript[] {
+  let entries: unknown;
+  try {
+    entries = stored === null ? null : JSON.parse(stored);
+  } catch {
+    entries = null;
+  }
+  const scripts: NodeScript[] = [];
+  for (const entry of Array.isArray(entries) ? entries : []) {
+    if (scripts.length >= MAX_SCRIPTS) break;
+    if (typeof entry !== 'object' || entry === null) continue;
+    const { id, name, code } = entry as Record<string, unknown>;
+    if (typeof id !== 'string' || typeof name !== 'string' || typeof code !== 'string') continue;
+    if (!NODE_NAME_PATTERN.test(name) || code.length > MAX_CODE_CHARS) continue;
+    if (scripts.some((s) => s.id === id || s.name === name)) continue;
+    scripts.push({ id, name, code });
+  }
+  return scripts.length > 0 ? scripts : defaultScripts();
+}

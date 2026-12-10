@@ -4,7 +4,7 @@ import { ContainerConsole } from './console/ContainerConsole';
 import { ContainerManager } from './container/ContainerManager';
 import { NodeCommandRunner } from './container/NodeCommandRunner';
 import { resolveComposePath } from './composePath';
-import { PythonNodeRunner } from './nodes/PythonNodeRunner';
+import { PythonNodeManager } from './nodes/PythonNodeManager';
 import { IpcChannels, type ConsoleOutcome, type IpcResult } from './ipc';
 import { describeColimaStop, shutdownBackend } from './quitFlow';
 
@@ -26,14 +26,16 @@ const containerConsole = new ContainerConsole({
   env: () => containerManager.commandEnv(),
 });
 
-// A node written in the app runs through a console of its own, so it does not block the console tab.
-const pythonNodeRunner = new PythonNodeRunner(
-  new ContainerConsole({
-    streamer: commandRunner,
-    runner: commandRunner,
-    composePath,
-    env: () => containerManager.commandEnv(),
-  }),
+// Every node written in the app runs through a console of its own, so nodes run side by side
+// and none of them blocks the console tab.
+const pythonNodes = new PythonNodeManager(
+  () =>
+    new ContainerConsole({
+      streamer: commandRunner,
+      runner: commandRunner,
+      composePath,
+      env: () => containerManager.commandEnv(),
+    }),
 );
 
 containerManager.onStateChange((state) => {
@@ -66,15 +68,16 @@ function registerIpcHandlers(): void {
   ipcMain.handle(IpcChannels.consoleStop, () => containerConsole.stop());
   ipcMain.handle(IpcChannels.nodeRun, async (event, name: unknown, code: unknown): Promise<ConsoleOutcome> => {
     try {
-      const { exitCode } = await pythonNodeRunner.run(String(name), String(code), (chunk) => {
-        if (!event.sender.isDestroyed()) event.sender.send(IpcChannels.nodeOutput, chunk);
+      const nodeName = String(name);
+      const { exitCode } = await pythonNodes.run(nodeName, String(code), (chunk) => {
+        if (!event.sender.isDestroyed()) event.sender.send(IpcChannels.nodeOutput, nodeName, chunk);
       });
       return { ok: true, exitCode };
     } catch (error) {
       return { ok: false, error: error instanceof Error ? error.message : String(error) };
     }
   });
-  ipcMain.handle(IpcChannels.nodeStop, () => pythonNodeRunner.stop());
+  ipcMain.handle(IpcChannels.nodeStop, (_event, name: unknown) => pythonNodes.stop(String(name)));
 }
 
 function createWindow(): void {
@@ -97,11 +100,11 @@ function createWindow(): void {
     void mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
   }
 
-  // A reloaded or closed window can no longer stop its command or its node, so end them here:
+  // A reloaded or closed window can no longer stop its command or its nodes, so end them here:
   // interrupt, then kill if it is still there.
   const endConsoleCommand = () => {
     void containerConsole.stop().then(() => containerConsole.stop());
-    void pythonNodeRunner.stop().then(() => pythonNodeRunner.stop());
+    void pythonNodes.stopAll().then(() => pythonNodes.stopAll());
   };
   mainWindow.webContents.on('did-start-loading', endConsoleCommand);
 

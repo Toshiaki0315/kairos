@@ -28,13 +28,14 @@ export interface ConsoleApi {
   onOutput(listener: (chunk: string) => void): () => void;
 }
 
-/** Runs a Python node written in the app inside the ROS 2 container, one at a time. */
+/** Runs Python nodes written in the app inside the ROS 2 container; several at once, told apart by name. */
 export interface NodeRunnerApi {
   /** Resolves when the node has ended; what it prints arrives through onOutput in the meantime. */
   run(name: string, code: string): Promise<ConsoleOutcome>;
-  /** Interrupts the running node like Ctrl+C; a second call kills it. */
-  stop(): Promise<void>;
-  onOutput(listener: (chunk: string) => void): () => void;
+  /** Interrupts the named node like Ctrl+C; a second call kills it. */
+  stop(name: string): Promise<void>;
+  /** `name` says which node printed the chunk. */
+  onOutput(listener: (name: string, chunk: string) => void): () => void;
 }
 
 /** API exposed to the renderer as window.kairos via contextBridge. */

@@ -55,7 +55,7 @@ function withDevices(graph: RosGraph, ...wiring: Wiring[]): RosGraph {
 const on = (data: boolean) => ({ data });
 
 describe('missions', () => {
-  it('are seven, each with a goal, what it teaches and at least one hint', () => {
+  it('are ten, each with a goal, what it teaches and at least one hint', () => {
     expect(MISSIONS.map((m) => m.id)).toEqual([
       'add-sensor',
       'obstacle-stop',
@@ -64,6 +64,9 @@ describe('missions', () => {
       'rewire',
       'switch-led',
       'heat-lamp',
+      'servo-follow',
+      'doorbell',
+      'parking-alarm',
     ]);
     for (const mission of MISSIONS) {
       expect(mission.title).not.toBe('');
@@ -230,6 +233,121 @@ describe('missions', () => {
       const graph = withDevices(base, room, converter, door, led('/leds/desk/on'));
       expect(complete('heat-lamp', snapshot(graph, { '/leds/desk/on': fresh(on(true)) }))).toBe(false);
     });
+  });
+
+  describe('servo-follow', () => {
+    const base = deviceGraph(['front'], ['main']);
+    const arm = (input: string): Wiring => ({ name: '/servos/arm', subscribing: [input] });
+    const reading = { '/sensors/front/distance': fresh(distance(50)) };
+
+    it('is complete once a servo listens to a distance sensor that is sending', () => {
+      const graph = withDevices(base, arm('/sensors/front/distance'));
+      expect(complete('servo-follow', snapshot(graph, reading))).toBe(true);
+    });
+
+    it('is not complete while the servo listens to its own topic', () => {
+      const graph = withDevices(base, arm('/servos/arm/angle'));
+      expect(complete('servo-follow', snapshot(graph, reading))).toBe(false);
+    });
+
+    it('is not complete while the sensor is silent', () => {
+      const graph = withDevices(base, arm('/sensors/front/distance'));
+      expect(complete('servo-follow', snapshot(graph))).toBe(false);
+      expect(complete('servo-follow', snapshot(graph, { '/sensors/front/distance': stale(distance(50)) }))).toBe(false);
+    });
+
+    it('does not count a servo driven from the topic injector', () => {
+      const graph = withGuiPublishing(withDevices(base, arm('/servos/arm/angle')), '/servos/arm/angle');
+      expect(complete('servo-follow', snapshot(graph, { '/servos/arm/angle': fresh(distance(50)) }))).toBe(false);
+    });
+  });
+
+  describe('doorbell', () => {
+    const base = deviceGraph(['front'], ['main']);
+    const door: Wiring = { name: '/switches/door', publishing: ['/switches/door/pressed'] };
+    const bell = (input: string): Wiring => ({ name: '/buzzers/bell', subscribing: [input] });
+    const wired = withDevices(base, door, bell('/switches/door/pressed'));
+
+    it('is complete once a buzzer sounds because a switch is pressed', () => {
+      expect(complete('doorbell', snapshot(wired, { '/switches/door/pressed': fresh(on(true)) }))).toBe(true);
+    });
+
+    it('is not complete while the switch is released', () => {
+      expect(complete('doorbell', snapshot(wired, { '/switches/door/pressed': fresh(on(false)) }))).toBe(false);
+      expect(complete('doorbell', snapshot(wired, { '/switches/door/pressed': stale(on(true)) }))).toBe(false);
+    });
+
+    it('is not complete while the buzzer listens to its own topic', () => {
+      const graph = withDevices(base, door, bell('/buzzers/bell/on'));
+      expect(complete('doorbell', snapshot(graph, { '/switches/door/pressed': fresh(on(true)) }))).toBe(false);
+    });
+
+    it('does not count a buzzer sounded from the topic injector', () => {
+      const graph = withGuiPublishing(withDevices(base, bell('/buzzers/bell/on')), '/buzzers/bell/on');
+      expect(complete('doorbell', snapshot(graph, { '/buzzers/bell/on': fresh(on(true)) }))).toBe(false);
+    });
+
+    it('does not count an LED lit by the switch', () => {
+      const graph = withDevices(base, door, { name: '/leds/desk', subscribing: ['/switches/door/pressed'] });
+      expect(complete('doorbell', snapshot(graph, { '/switches/door/pressed': fresh(on(true)) }))).toBe(false);
+    });
+  });
+
+  describe('parking-alarm', () => {
+    const base = deviceGraph(['front'], ['main']);
+    const near = (input: string, output: string): Wiring => ({
+      name: '/converters/near',
+      subscribing: [input],
+      publishing: [output],
+    });
+    const beep = (input: string): Wiring => ({ name: '/buzzers/beep', subscribing: [input] });
+    const wired = withDevices(base, near('/sensors/front/distance', '/buzzers/beep/on'), beep('/buzzers/beep/on'));
+    const messages = (cm: number, sounding: boolean) => ({
+      '/sensors/front/distance': fresh(distance(cm)),
+      '/buzzers/beep/on': fresh(on(sounding)),
+    });
+
+    it('is complete once the buzzer sounds because the sensor reads 20 cm or less', () => {
+      expect(complete('parking-alarm', snapshot(wired, messages(15, true)))).toBe(true);
+      expect(complete('parking-alarm', snapshot(wired, messages(20, true)))).toBe(true);
+    });
+
+    it('is not complete while the obstacle is far and the buzzer is quiet', () => {
+      expect(complete('parking-alarm', snapshot(wired, messages(50, false)))).toBe(false);
+    });
+
+    it('is not complete when the buzzer sounds while the obstacle is far, as with the condition left at "at or above"', () => {
+      expect(complete('parking-alarm', snapshot(wired, messages(50, true)))).toBe(false);
+    });
+
+    it('is not complete while the converter does not read a distance sensor', () => {
+      const graph = withDevices(base, near('/converters/near/input', '/buzzers/beep/on'), beep('/buzzers/beep/on'));
+      expect(complete('parking-alarm', snapshot(graph, messages(15, true)))).toBe(false);
+    });
+
+    it('is not complete while the buzzer is driven by something other than the converter', () => {
+      const door: Wiring = { name: '/switches/door', publishing: ['/buzzers/beep/on'] };
+      const converter = near('/sensors/front/distance', '/converters/near/output');
+      const graph = withDevices(base, converter, door, beep('/buzzers/beep/on'));
+      expect(complete('parking-alarm', snapshot(graph, messages(15, true)))).toBe(false);
+    });
+  });
+
+  it('watches what each buzzer listens to, wherever it is wired', () => {
+    const graph = withDevices(deviceGraph([], []), { name: '/buzzers/bell', subscribing: ['/switches/door/pressed'] });
+    expect(watchedTopics(graph)).toEqual([
+      { name: EMERGENCY_STOP_TOPIC, type: 'std_msgs/msg/Bool' },
+      { name: '/switches/door/pressed', type: 'std_msgs/msg/Bool' },
+    ]);
+  });
+
+  it('keeps reading a sensor topic as a number when an LED or a buzzer is wired to it by mistake', () => {
+    const graph = withDevices(
+      deviceGraph(['front'], []),
+      { name: '/buzzers/bell', subscribing: ['/sensors/front/distance'] },
+      { name: '/leds/desk', subscribing: ['/sensors/front/distance'] },
+    );
+    expect(watchedTopics(graph)).toContainEqual({ name: '/sensors/front/distance', type: 'std_msgs/msg/Float32' });
   });
 
   it('watches what each LED listens to, wherever it is wired', () => {

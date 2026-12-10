@@ -13,9 +13,11 @@ import {
   removeDevice,
   resolveTopic,
   servoTopic,
+  servoPositionTopic,
   sensorTopic,
   switchTopic,
   thermometerTopic,
+  lightSensorTopic,
 } from './devices';
 
 describe('device names', () => {
@@ -33,9 +35,12 @@ describe('device names', () => {
     expect(thermometerTopic('room')).toBe('/thermometers/room/temperature');
     expect(converterInputTopic('hot')).toBe('/converters/hot/input');
     expect(converterOutputTopic('hot')).toBe('/converters/hot/output');
+    expect(deviceNode('light_sensor', 'window')).toBe('/light_sensors/window');
+    expect(lightSensorTopic('window')).toBe('/light_sensors/window/illuminance');
     expect(deviceNode('servo', 'arm')).toBe('/servos/arm');
     expect(deviceNode('buzzer', 'alarm')).toBe('/buzzers/alarm');
     expect(servoTopic('arm')).toBe('/servos/arm/angle');
+    expect(servoPositionTopic('arm')).toBe('/servos/arm/position');
     expect(buzzerTopic('alarm')).toBe('/buzzers/alarm/on');
   });
 
@@ -47,6 +52,7 @@ describe('device names', () => {
       switches: [],
       leds: [],
       thermometers: [],
+      lightSensors: [],
       converters: [],
       servos: [],
       buzzers: [],
@@ -61,6 +67,7 @@ describe('device names', () => {
       switches: ['door'],
       leds: ['alarm', 'desk'],
       thermometers: [],
+      lightSensors: [],
       converters: [],
       servos: [],
       buzzers: [],
@@ -70,6 +77,11 @@ describe('device names', () => {
   it('finds thermometers and converters among the node names of the graph', () => {
     const nodes = ['/thermometers/room', '/converters/hot', '/converters/cold'];
     expect(devicesFromGraph(nodes)).toMatchObject({ thermometers: ['room'], converters: ['cold', 'hot'] });
+  });
+
+  it('finds light sensors among the node names of the graph', () => {
+    const nodes = ['/light_sensors/window', '/light_sensors/desk', '/sensors/front'];
+    expect(devicesFromGraph(nodes)).toMatchObject({ lightSensors: ['desk', 'window'], sensors: ['front'] });
   });
 
   it('finds servos and buzzers among the node names of the graph', () => {

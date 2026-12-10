@@ -4,15 +4,20 @@ import { expect, test } from './fixtures';
 
 test('a servo wired to the distance sensor turns with the slider', async ({ kairos }) => {
   await kairos.addDevice('servo', 'arm');
+  const command = kairos.servo('arm').getByTestId('servo-command');
   const angle = kairos.servo('arm').getByTestId('servo-angle');
-  await expect(angle).toHaveText('角度: — （待機中は 90°）');
+  // Nobody commands the servo yet, and it reports that its arm is centred.
+  await expect(command).toHaveText('指令: —');
+  await expect(angle).toHaveText('実際の角度: 90°');
+  await expect(kairos.graph).toContainText('/servos/arm/position');
 
   await kairos.remap(kairos.servo('arm'), 'サーボ arm の結線を変更', 'サーボ arm の入力トピック', '/sensors/front/distance');
-  await expect(angle).toHaveText('角度: 50°');
+  await expect(command).toHaveText('指令: 50.0°');
+  await expect(angle).toHaveText('実際の角度: 50°');
   await expect(kairos.graph).not.toContainText('/servos/arm/angle');
 
   await kairos.setRange('距離センサー front', 30);
-  await expect(angle).toHaveText('角度: 30°');
+  await expect(angle).toHaveText('実際の角度: 30°');
 });
 
 test('a buzzer wired to a switch sounds while the switch is pressed', async ({ kairos }) => {

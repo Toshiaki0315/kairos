@@ -6,6 +6,7 @@ import { BuzzerCard } from './BuzzerCard';
 import { ConverterCard } from './ConverterCard';
 import { errorMessage } from './errors';
 import { LedCard } from './LedCard';
+import { LightSensorCard } from './LightSensorCard';
 import { MotorCard } from './MotorCard';
 import { SafetyControllerCard } from './SafetyControllerCard';
 import { SensorCard } from './SensorCard';
@@ -124,6 +125,17 @@ export function EmulatorPane({
           connected={connected}
           onError={onDeviceError}
           onRemove={() => onRemove('thermometer', name)}
+        />
+      ))}
+
+      {devices?.lightSensors.map((name) => (
+        <LightSensorCard
+          key={name}
+          client={client}
+          name={name}
+          connected={connected}
+          onError={onDeviceError}
+          onRemove={() => onRemove('light_sensor', name)}
         />
       ))}
 

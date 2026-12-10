@@ -206,13 +206,15 @@ button.mode-mission { color: var(--orange); background: var(--orange-soft); bord
 
 /* Learning missions (shown under the header in mission mode) */
 .missions { border-bottom: 1px solid var(--border); background: var(--surface); padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; }
-.mission-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.mission-list { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; }
-.mission-list button { display: inline-flex; align-items: center; gap: 6px; }
+/* Only the list wraps: the progress and the reset button keep their place on the first row. */
+.mission-bar { display: flex; align-items: baseline; gap: 12px; }
+.mission-list { display: flex; gap: 4px 6px; list-style: none; margin: 0; padding: 0; flex-wrap: wrap; flex: 1 1 auto; min-width: 0; }
+.mission-list button { display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; font-size: 12px; }
 .mission-list button[aria-pressed='true'] { border-color: var(--orange); background: var(--orange-soft); }
 .mission-list button.done { color: var(--green); }
 .mission-number { display: inline-grid; place-items: center; width: 18px; height: 18px; border-radius: 50%; font-size: 11px; background: var(--surface); border: 1px solid currentColor; }
-.mission-progress { margin-left: auto; color: var(--muted); font-size: 13px; }
+.mission-progress { flex: none; white-space: nowrap; color: var(--muted); font-size: 13px; }
+.mission-reset { flex: none; white-space: nowrap; }
 .mission-detail { border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); padding: 10px 14px; }
 .mission-detail.done { border-color: var(--green); }
 .mission-heading { display: flex; align-items: center; gap: 10px; }

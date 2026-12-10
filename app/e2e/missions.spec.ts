@@ -85,6 +85,17 @@ test('a thermometer, a converter and an LED wired in a row complete the heat lam
   await expect(kairos.mission).toContainText('達成！');
 });
 
+test('the progress and the reset button stay on the first row of the mission bar', async ({ kairos }) => {
+  await kairos.openMissions();
+  const first = (await kairos.missions.getByRole('button', { name: /^1\. / }).boundingBox())!;
+  const middle = (box: { y: number; height: number }) => box.y + box.height / 2;
+
+  for (const item of [kairos.missions.getByText(/^達成 \d+ \/ \d+$/), kairos.button('記録を消す')]) {
+    const box = (await item.boundingBox())!;
+    expect(Math.abs(middle(box) - middle(first))).toBeLessThan(first.height / 2);
+  }
+});
+
 test('entering mission mode refits the graph to its smaller area', async ({ kairos }) => {
   await kairos.openMissions();
 

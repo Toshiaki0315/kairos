@@ -61,6 +61,10 @@ export class RoslibRosClient implements RosClient {
   private state: RosConnectionState = 'disconnected';
   private readonly listeners = new Set<(state: RosConnectionState) => void>();
   private latchedCount = 0;
+  /** roslib's connect, while it is still making the socket. */
+  private opening: Promise<void> | null = null;
+  /** Whether close was called after the last connect. */
+  private closing = false;
 
   constructor(private readonly lib: RoslibLike = ROSLIB as unknown as RoslibLike) {
     // One Ros instance is reused across reconnects; roslib topics re-subscribe on reconnection.
@@ -70,13 +74,32 @@ export class RoslibRosClient implements RosClient {
     this.ros.on('error', () => this.setState('disconnected'));
   }
 
+  /**
+   * roslib's connect is async and only checks for a socket once it has made one, so a second
+   * call before the first finishes makes a second socket: roslib then reports the first one open
+   * and sends on the second, still connecting, which throws. React's StrictMode connects, closes
+   * and connects again at once in development, so calls made while a socket is being made are
+   * folded into that one.
+   */
   connect(url: string): void {
     this.setState('connecting');
-    // Failures are also reported through the 'error'/'close' events; this just avoids an unhandled rejection.
-    this.ros.connect(url).catch(() => this.setState('disconnected'));
+    this.closing = false;
+    if (this.opening) return;
+    this.opening = this.ros
+      .connect(url)
+      .then(() => {
+        // close() came before roslib had a socket to close.
+        if (this.closing) this.ros.close();
+      })
+      // Failures are also reported through the 'error'/'close' events; this just avoids an unhandled rejection.
+      .catch(() => this.setState('disconnected'))
+      .finally(() => {
+        this.opening = null;
+      });
   }
 
   close(): void {
+    this.closing = true;
     this.ros.close();
   }
 

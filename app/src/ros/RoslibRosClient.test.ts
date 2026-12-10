@@ -85,6 +85,49 @@ describe('RoslibRosClient', () => {
     expect(client.getConnectionState()).toBe('disconnected');
   });
 
+  it('does not open a second socket while the first is still being opened (React StrictMode connects twice)', async () => {
+    const fake = createFakeRoslib();
+    const client = new RoslibRosClient(fake.lib);
+    const ros = fake.rosInstances[0];
+    let opened!: () => void;
+    ros.connect.mockReturnValueOnce(new Promise<void>((resolve) => (opened = resolve)));
+
+    // roslib's connect is async: called again before the first finishes, it would make a second
+    // socket and send on it while only the first is open.
+    client.connect('ws://localhost:9090');
+    client.close();
+    client.connect('ws://localhost:9090');
+    expect(ros.connect).toHaveBeenCalledTimes(1);
+
+    opened();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // Connected again before the socket existed: it is kept (the only close is the one that found no socket).
+    expect(ros.close).toHaveBeenCalledTimes(1);
+    ros.emit('connection');
+    expect(client.getConnectionState()).toBe('connected');
+  });
+
+  it('closes a socket that was still being opened when close was called', async () => {
+    const fake = createFakeRoslib();
+    const client = new RoslibRosClient(fake.lib);
+    const ros = fake.rosInstances[0];
+    let opened!: () => void;
+    ros.connect.mockReturnValueOnce(new Promise<void>((resolve) => (opened = resolve)));
+
+    client.connect('ws://localhost:9090');
+    client.close();
+    expect(ros.close).toHaveBeenCalledTimes(1);
+
+    opened();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    // roslib had no socket to close the first time; now it has one, which nobody wants.
+    expect(ros.close).toHaveBeenCalledTimes(2);
+
+    // A later connect opens a new socket.
+    client.connect('ws://localhost:9090');
+    expect(ros.connect).toHaveBeenCalledTimes(2);
+  });
+
   it('treats a rejected connect as disconnected instead of an unhandled rejection', async () => {
     const fake = createFakeRoslib();
     const client = new RoslibRosClient(fake.lib);

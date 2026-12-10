@@ -1,5 +1,6 @@
 import { MessageTypes } from '../ros/graph';
 import type { RosGraph, RosGraphNode } from '../ros/rosGraph';
+import type { TfTree } from '../ros/tf';
 import type { ParameterValue } from '../ros/types';
 
 /**
@@ -25,6 +26,8 @@ export interface MissionSnapshot {
   latest: ReadonlyMap<string, Sample>;
   /** The first message received on each watched topic since the missions started looking. */
   first: ReadonlyMap<string, Sample>;
+  /** Every fixed frame that came on /tf_static: each node that has some sends its own, once. */
+  staticFrames: TfTree;
   /** The last value read of each watched parameter, by `<node>:<name>`. */
   parameters: ReadonlyMap<string, ParameterValue>;
   now: number;
@@ -411,6 +414,26 @@ export const MISSIONS: readonly Mission[] = [
       'すぐ着いてしまうと取り消せない。speed を小さくするか、遠い角度にする。',
     ],
     isComplete: (s) => goalEndedWhileWatching(s, GoalStatus.canceled),
+  },
+  {
+    id: 'static-frame',
+    title: '座標系を足す',
+    goal: 'コンソールで static_transform_publisher を動かして、サーボの腕の先（<名前>_tip）に新しい座標系（たとえば手先の gripper）を足す。',
+    learn: '座標系は、どのノードからでも木に足せる。動かない座標系は /tf_static に一度だけ流せばよい。親の腕が回ると、足した座標系も一緒に動く（親からたどって位置を求めるから）。',
+    hints: [
+      'Emulator の上の欄で「サーボ」を追加する（名前は arm など）。ワークベンチの「座標系 (tf)」タブで、base → arm_arm → arm_tip の木を確かめる。',
+      'コンソールで ros2 run tf2_ros static_transform_publisher --x 0.05 --frame-id arm_tip --child-frame-id gripper を実行する（「停止」を押すまで動き続ける）。',
+      '座標系タブの木で、arm_tip の下に gripper（固定）が増える。「どこを」で gripper を選んでサーボを動かすと、gripper も一緒に回る。',
+    ],
+    isComplete: (s) => {
+      const servoFrames = new Set(
+        devices(s.graph, 'servos').flatMap((n) => {
+          const name = n.name.slice(n.name.lastIndexOf('/') + 1);
+          return [`${name}_arm`, `${name}_tip`];
+        }),
+      );
+      return [...s.staticFrames.values()].some((frame) => servoFrames.has(frame.parent));
+    },
   },
 ];
 

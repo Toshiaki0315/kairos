@@ -26,6 +26,15 @@ export interface ActionGoal<TResult> {
   cancel(): void;
 }
 
+export interface SubscribeOptions {
+  /**
+   * Also receive what publishers sent before they were matched with us (transient local), as
+   * on /tf_static, where each publisher sends once. Without it, rosbridge decides from the
+   * publishers there are when it first subscribes, and one that appears later is missed.
+   */
+  latched?: boolean;
+}
+
 /**
  * Communication layer used by the GUI. Wraps roslibjs so components can be
  * tested with a fake implementation.
@@ -36,7 +45,7 @@ export interface RosClient {
   getConnectionState(): RosConnectionState;
   onConnectionChange(listener: (state: RosConnectionState) => void): () => void;
   /** Returns a function that cancels the subscription. */
-  subscribe<T>(topic: string, messageType: string, callback: (message: T) => void): () => void;
+  subscribe<T>(topic: string, messageType: string, callback: (message: T) => void, options?: SubscribeOptions): () => void;
   /** Publishes through rosbridge, which appears in the graph as /rosbridge_websocket. */
   createPublisher(topic: string, messageType: string): RosPublisher;
   setParameter(node: string, name: string, value: ParameterValue): Promise<void>;

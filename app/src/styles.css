@@ -227,6 +227,7 @@ button.mode-mission { color: var(--orange); background: var(--orange-soft); bord
 .tf-panel { display: grid; grid-template-columns: 200px 1fr 230px; gap: 16px; height: 100%; min-height: 0; }
 .tf-tree { display: flex; flex-direction: column; gap: 6px; min-height: 0; }
 .tf-tree ul { flex: 1; min-height: 0; overflow: auto; list-style: none; margin: 0; padding: 8px; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; font-family: var(--mono); font-size: 12px; line-height: 1.7; }
+.tf-fixed { color: var(--muted); }
 .tf-lookup { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
 .tf-values { display: flex; gap: 18px; font-family: var(--mono); font-size: 15px; font-variant-numeric: tabular-nums; }
 .tf-view { height: 100%; max-height: 230px; aspect-ratio: 1; justify-self: end; background: var(--bg); border: 1px solid var(--border); border-radius: 6px; }

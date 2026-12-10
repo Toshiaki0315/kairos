@@ -49,15 +49,33 @@ describe('TfPanel', () => {
     expect(screen.queryByRole('list', { name: '座標系の木' })).not.toBeInTheDocument();
   });
 
-  it('listens to /tf only while connected', () => {
+  it('listens to /tf and /tf_static only while connected', () => {
     const { client, rerender } = setup(false);
     expect(client.subscriberCount('/tf')).toBe(0);
+    expect(client.subscriberCount('/tf_static')).toBe(0);
 
     rerender(<TfPanel client={client} connected />);
     expect(client.subscriberCount('/tf')).toBe(1);
+    expect(client.subscriberCount('/tf_static')).toBe(1);
+    // Fixed frames are sent once: a static_transform_publisher started later must still reach us.
+    expect(client.latchedTopics).toEqual(new Set(['/tf_static']));
 
     rerender(<TfPanel client={client} connected={false} />);
     expect(client.subscriberCount('/tf')).toBe(0);
+    expect(client.subscriberCount('/tf_static')).toBe(0);
+  });
+
+  it('shows a fixed frame from /tf_static in the tree, marked, and keeps it although it is sent only once', () => {
+    const { client, publish } = setup();
+    publish(servo('arm', 90));
+    act(() => client.emit('/tf_static', { transforms: [stamped('arm_tip', 'gripper', 0.05, 0, 0)] }));
+
+    for (let i = 0; i < 5; i++) {
+      act(() => vi.advanceTimersByTime(1000));
+      publish(servo('arm', 90));
+    }
+
+    expect(rows()).toEqual(['0:base', '1:arm_arm', '2:arm_tip', '3:gripper（固定）']);
   });
 
   it('shows the frames as a tree and, to begin with, where the tip is seen from the base', () => {

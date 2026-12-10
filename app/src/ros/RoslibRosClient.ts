@@ -1,6 +1,15 @@
 import * as ROSLIB from 'roslib';
 import { fromParameterValue, toParameterValue, type RosParameterValue } from './parameters';
-import type { ActionGoal, ActionOutcome, ActionStatus, ParameterValue, RosClient, RosConnectionState, RosPublisher } from './types';
+import type {
+  ActionGoal,
+  ActionOutcome,
+  ActionStatus,
+  ParameterValue,
+  RosClient,
+  RosConnectionState,
+  RosPublisher,
+  SubscribeOptions,
+} from './types';
 
 interface RosLike {
   connect(url: string): Promise<void>;
@@ -51,6 +60,7 @@ export class RoslibRosClient implements RosClient {
   private readonly ros: RosLike;
   private state: RosConnectionState = 'disconnected';
   private readonly listeners = new Set<(state: RosConnectionState) => void>();
+  private latchedCount = 0;
 
   constructor(private readonly lib: RoslibLike = ROSLIB as unknown as RoslibLike) {
     // One Ros instance is reused across reconnects; roslib topics re-subscribe on reconnection.
@@ -81,11 +91,41 @@ export class RoslibRosClient implements RosClient {
     };
   }
 
-  subscribe<T>(topic: string, messageType: string, callback: (message: T) => void): () => void {
+  subscribe<T>(topic: string, messageType: string, callback: (message: T) => void, options?: SubscribeOptions): () => void {
+    if (options?.latched) return this.subscribeLatched(topic, messageType, callback);
     const handle = new this.lib.Topic({ ros: this.ros, name: topic, messageType });
     const handler = (message: unknown) => callback(message as T);
     handle.subscribe(handler);
     return () => handle.unsubscribe(handler);
+  }
+
+  /**
+   * roslib's Topic cannot ask for a QoS, so this speaks rosbridge's subscribe op itself, with
+   * transient local durability. rosbridge forgets subscriptions with the connection: each new
+   * connection subscribes again.
+   */
+  private subscribeLatched<T>(topic: string, messageType: string, callback: (message: T) => void): () => void {
+    const id = `subscribe:${topic}:latched:${++this.latchedCount}`;
+    const request = {
+      op: 'subscribe',
+      id,
+      topic,
+      type: messageType,
+      qos: { durability: 'transient_local', reliability: 'reliable' },
+    };
+    const onMessage = (event: unknown) => {
+      const message = event as { op?: string; msg?: unknown };
+      if (message.op === 'publish') callback(message.msg as T);
+    };
+    const send = () => this.ros.callOnConnection(request);
+    this.ros.on(topic, onMessage);
+    this.ros.on('connection', send);
+    if (this.state === 'connected') send();
+    return () => {
+      this.ros.off(topic, onMessage);
+      this.ros.off('connection', send);
+      if (this.state === 'connected') this.ros.callOnConnection({ op: 'unsubscribe', id, topic });
+    };
   }
 
   createPublisher(topic: string, messageType: string): RosPublisher {

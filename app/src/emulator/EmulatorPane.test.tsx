@@ -487,20 +487,21 @@ describe('EmulatorPane', () => {
     expect(state).toHaveTextContent('静か');
   });
 
-  it('names every kind of device concretely in the add form, in the order of the cards', () => {
+  it('groups the kinds of device in the add form: motors, sensors, then the others', () => {
     setup();
-    const options = Array.from(screen.getByRole('combobox', { name: '種類' }).querySelectorAll('option')).map((o) => o.textContent);
-    expect(options).toEqual([
-      '距離センサー',
-      'DC モーター',
-      'スイッチ',
-      'LED',
-      '温度センサー',
-      '照度センサー',
-      '変換ノード',
-      'サーボ',
-      'ブザー',
+    const select = screen.getByRole('combobox', { name: '種類' });
+    const groups = Array.from(select.querySelectorAll('optgroup')).map((group) => [
+      group.label,
+      Array.from(group.querySelectorAll('option')).map((o) => o.textContent),
     ]);
+    expect(groups).toEqual([
+      ['モーター', ['DC モーター', 'サーボ']],
+      ['センサー', ['距離センサー', '温度センサー', '照度センサー']],
+      ['その他', ['スイッチ', 'LED', 'ブザー', '変換ノード']],
+    ]);
+    // Every option is in a group, and the distance sensor is still the one chosen at first.
+    expect(select.querySelectorAll('option')).toHaveLength(9);
+    expect(select).toHaveValue('sensor');
     expect(screen.getByText('距離センサー・温度センサー・照度センサー・スイッチ')).toBeInTheDocument();
     expect(screen.getByText('DC モーター・サーボ・LED・ブザー')).toBeInTheDocument();
   });

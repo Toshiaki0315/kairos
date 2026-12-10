@@ -1,5 +1,33 @@
 import { useState, type FormEvent } from 'react';
-import type { DeviceKind } from '../ros/devices';
+import type { DeviceKind, HardwareKind } from '../ros/devices';
+
+/** The kinds the form offers, grouped: what moves, what measures, and the rest. */
+const KIND_GROUPS: { label: string; kinds: [HardwareKind, string][] }[] = [
+  {
+    label: 'モーター',
+    kinds: [
+      ['motor', 'DC モーター'],
+      ['servo', 'サーボ'],
+    ],
+  },
+  {
+    label: 'センサー',
+    kinds: [
+      ['sensor', '距離センサー'],
+      ['thermometer', '温度センサー'],
+      ['light_sensor', '照度センサー'],
+    ],
+  },
+  {
+    label: 'その他',
+    kinds: [
+      ['switch', 'スイッチ'],
+      ['led', 'LED'],
+      ['buzzer', 'ブザー'],
+      ['converter', '変換ノード'],
+    ],
+  },
+];
 
 export interface AddDeviceFormProps {
   connected: boolean;
@@ -27,15 +55,15 @@ export function AddDeviceForm({ connected, onAdd }: AddDeviceFormProps) {
   return (
     <form className="add-device" onSubmit={submit}>
       <select aria-label="種類" value={kind} disabled={!connected} onChange={(e) => setKind(e.target.value as DeviceKind)}>
-        <option value="sensor">距離センサー</option>
-        <option value="motor">DC モーター</option>
-        <option value="switch">スイッチ</option>
-        <option value="led">LED</option>
-        <option value="thermometer">温度センサー</option>
-        <option value="light_sensor">照度センサー</option>
-        <option value="converter">変換ノード</option>
-        <option value="servo">サーボ</option>
-        <option value="buzzer">ブザー</option>
+        {KIND_GROUPS.map((group) => (
+          <optgroup key={group.label} label={group.label}>
+            {group.kinds.map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </optgroup>
+        ))}
       </select>
       <input
         type="text"

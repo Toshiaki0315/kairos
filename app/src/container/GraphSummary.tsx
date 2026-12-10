@@ -1,9 +1,9 @@
-import type { RosGraph } from '../ros/rosGraph';
+import { hasCompetingPublishers, type RosGraph } from '../ros/rosGraph';
 
 /** Header counters: how big the ROS graph is, and whether any topic has competing publishers. */
 export function GraphSummary({ graph }: { graph: RosGraph | null }) {
   if (!graph) return null;
-  const crowded = graph.topics.filter((t) => t.publishers > 1).length;
+  const crowded = graph.topics.filter(hasCompetingPublishers).length;
   return (
     <dl className="graph-summary">
       <dt>ノード</dt>

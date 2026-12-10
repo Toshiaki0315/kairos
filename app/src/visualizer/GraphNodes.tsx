@@ -32,7 +32,7 @@ export function TopicNodeCard({ data }: NodeProps<Node<TopicNodeData, 'topic'>>)
       <span className="graph-node-kind">Topic</span>
       <span className="graph-node-label">{data.label}</span>
       <span className="graph-node-type">{data.messageType}</span>
-      {data.publishers > 1 && (
+      {data.competing && (
         <span
           className="graph-node-warning"
           title="同じトピックに Publisher が複数あると、受け取る側には両方の指令が混ざって届きます"

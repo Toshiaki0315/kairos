@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { FakeRosClient } from './testing/FakeRosClient';
-import { fetchRosGraph } from './rosGraph';
+import { fetchRosGraph, hasCompetingPublishers } from './rosGraph';
 
 type Details = Record<string, { publishing: string[]; subscribing: string[] }>;
 
@@ -206,5 +206,17 @@ describe('fetchRosGraph', () => {
     const graph = await fetchRosGraph(client);
 
     expect(graph.parameterNodes).toEqual(['/device_manager', '/safety_controller', '/sensors/front']);
+  });
+});
+
+describe('hasCompetingPublishers', () => {
+  it('is true for a topic several nodes publish on', () => {
+    expect(hasCompetingPublishers({ name: '/motors/main/cmd_vel', publishers: 2 })).toBe(true);
+    expect(hasCompetingPublishers({ name: '/motors/main/cmd_vel', publishers: 1 })).toBe(false);
+  });
+
+  it('is false for /tf, which every node with a coordinate frame publishes on', () => {
+    expect(hasCompetingPublishers({ name: '/tf', publishers: 3 })).toBe(false);
+    expect(hasCompetingPublishers({ name: '/tf_static', publishers: 2 })).toBe(false);
   });
 });

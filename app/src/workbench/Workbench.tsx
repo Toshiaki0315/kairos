@@ -8,14 +8,16 @@ import { ConsolePanel } from './ConsolePanel';
 import { NodeEditorPanel } from './NodeEditorPanel';
 import { ParameterPanel } from './ParameterPanel';
 import { ServiceCaller } from './ServiceCaller';
+import { TfPanel } from './TfPanel';
 import { TopicInjector, type InjectorPreset } from './TopicInjector';
 
-type Tab = 'inspector' | 'injector' | 'service' | 'action' | 'parameters' | 'console' | 'nodes';
+type Tab = 'inspector' | 'injector' | 'service' | 'action' | 'tf' | 'parameters' | 'console' | 'nodes';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'inspector', label: 'インスペクタ' },
   { id: 'injector', label: 'トピック送信' },
   { id: 'service', label: 'サービス呼び出し' },
   { id: 'action', label: 'アクション' },
+  { id: 'tf', label: '座標系 (tf)' },
   { id: 'parameters', label: 'パラメータ' },
   { id: 'console', label: 'コンソール' },
   { id: 'nodes', label: 'ノード作成' },
@@ -36,7 +38,7 @@ export interface WorkbenchProps {
   nodeRunnerApi?: NodeRunnerApi;
 }
 
-/** Tabs under the graph: the inspector, the topic injector, service calls, actions, parameters, a console and a node editor. */
+/** Tabs under the graph: the inspector, the topic injector, service calls, actions, coordinate frames, parameters, a console and a node editor. */
 export function Workbench({
   client,
   connected,
@@ -87,6 +89,9 @@ export function Workbench({
       </div>
       <div role="tabpanel" id="workbench-panel-action" aria-labelledby="workbench-tab-action" hidden={tab !== 'action'}>
         <ActionPanel client={client} connected={connected} actions={actions} />
+      </div>
+      <div role="tabpanel" id="workbench-panel-tf" aria-labelledby="workbench-tab-tf" hidden={tab !== 'tf'}>
+        <TfPanel client={client} connected={connected} />
       </div>
       <div
         role="tabpanel"

@@ -99,6 +99,19 @@ describe('buildGraph', () => {
   });
 });
 
+describe('buildGraph: competing publishers', () => {
+  const competing = (graph: ReturnType<typeof deviceGraph>) =>
+    buildGraph(graph).nodes.flatMap((n) => (n.type === 'topic' && n.data.competing ? [n.data.label] : []));
+
+  it('marks a topic with two publishers, but not /tf', () => {
+    const graph = deviceGraph(['front'], ['main']);
+    graph.topics.find((t) => t.name === '/motors/main/cmd_vel')!.publishers = 2;
+    graph.topics.push({ name: '/tf', type: 'tf2_msgs/msg/TFMessage', publishers: 2 });
+
+    expect(competing(graph)).toEqual(['/motors/main/cmd_vel']);
+  });
+});
+
 describe('edgeIdsForTopic', () => {
   it('returns the publish and subscribe edges of a topic', () => {
     const { edges } = buildGraph(deviceGraph(['front'], ['left', 'right']));

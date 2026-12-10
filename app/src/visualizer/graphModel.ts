@@ -1,10 +1,16 @@
 import { MarkerType, type Edge, type Node } from '@xyflow/react';
-import type { NodeKind, RosGraph } from '../ros/rosGraph';
+import { hasCompetingPublishers, type NodeKind, type RosGraph } from '../ros/rosGraph';
 import { canReceive, canSend } from './connection';
 
 /** canSend / canReceive: whether a line can be drawn from / to the node (see connection.ts). */
 export type RosNodeData = { label: string; kind: NodeKind; canSend: boolean; canReceive: boolean };
-export type TopicNodeData = { label: string; messageType: string; publishers: number };
+export type TopicNodeData = {
+  label: string;
+  messageType: string;
+  publishers: number;
+  /** Several publishers whose messages get mixed (not so for /tf). */
+  competing: boolean;
+};
 export type FlowNode = Node<RosNodeData, 'rosNode'> | Node<TopicNodeData, 'topic'>;
 export type PacketEdgeData = { topic: string };
 export type FlowEdge = Edge<PacketEdgeData, 'packet'>;
@@ -74,7 +80,7 @@ export function buildGraph(graph: Pick<RosGraph, 'nodes' | 'topics'>): { nodes: 
       id: topicId(t.name),
       type: 'topic',
       position: { x: 0, y: 0 },
-      data: { label: t.name, messageType: t.type, publishers: t.publishers },
+      data: { label: t.name, messageType: t.type, publishers: t.publishers, competing: hasCompetingPublishers(t) },
     })),
   ];
 

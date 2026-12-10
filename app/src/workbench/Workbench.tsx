@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import type { ConsoleApi, NodeRunnerApi } from '../../electron/ipc';
+import type { ConsoleApi, LaunchApi, NodeRunnerApi } from '../../electron/ipc';
 import type { RosClient } from '../ros/types';
 import { Inspector } from '../visualizer/Inspector';
 import type { TopicStats } from '../visualizer/TopicMonitor';
 import { ActionPanel } from './ActionPanel';
 import { ConsolePanel } from './ConsolePanel';
+import { LaunchPanel } from './LaunchPanel';
 import { NodeEditorPanel } from './NodeEditorPanel';
 import { ParameterPanel } from './ParameterPanel';
 import { ServiceCaller } from './ServiceCaller';
@@ -12,7 +13,17 @@ import { TfPanel } from './TfPanel';
 import { TimelinePanel } from './TimelinePanel';
 import { TopicInjector, type InjectorPreset } from './TopicInjector';
 
-type Tab = 'inspector' | 'injector' | 'service' | 'action' | 'tf' | 'timeline' | 'parameters' | 'console' | 'nodes';
+type Tab =
+  | 'inspector'
+  | 'injector'
+  | 'service'
+  | 'action'
+  | 'tf'
+  | 'timeline'
+  | 'launch'
+  | 'parameters'
+  | 'console'
+  | 'nodes';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'inspector', label: 'インスペクタ' },
   { id: 'injector', label: 'トピック送信' },
@@ -20,6 +31,7 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'action', label: 'アクション' },
   { id: 'tf', label: '座標系 (tf)' },
   { id: 'timeline', label: 'タイムライン' },
+  { id: 'launch', label: 'launch' },
   { id: 'parameters', label: 'パラメータ' },
   { id: 'console', label: 'コンソール' },
   { id: 'nodes', label: 'ノード作成' },
@@ -40,9 +52,11 @@ export interface WorkbenchProps {
   consoleApi?: ConsoleApi;
   /** Runs a Python node written in the app; defaults to the one the KaiRos app provides. */
   nodeRunnerApi?: NodeRunnerApi;
+  /** Reads what ros2 launch runs and says; defaults to the one the KaiRos app provides. */
+  launchApi?: LaunchApi;
 }
 
-/** Tabs under the graph: the inspector, the topic injector, service calls, actions, coordinate frames, a node timeline, parameters, a console and a node editor. */
+/** Tabs under the graph: the inspector, the topic injector, service calls, actions, coordinate frames, a node timeline, what ros2 launch runs, parameters, a console and a node editor. */
 export function Workbench({
   client,
   connected,
@@ -55,6 +69,7 @@ export function Workbench({
   stats,
   consoleApi = window.kairos?.console,
   nodeRunnerApi = window.kairos?.nodes,
+  launchApi = window.kairos?.launch,
 }: WorkbenchProps) {
   const [tab, setTab] = useState<Tab>('inspector');
   const [preset, setPreset] = useState<InjectorPreset | null>(null);
@@ -64,9 +79,10 @@ export function Workbench({
     setTab('injector');
   };
 
-  // Writing code needs more room than the other tabs: the graph above gives some of its own.
+  // Writing code and reading the launch file and its log need more room than the other tabs:
+  // the graph above gives some of its own.
   return (
-    <section className={`workbench${tab === 'nodes' ? ' tall' : ''}`} aria-label="ワークベンチ">
+    <section className={`workbench${tab === 'nodes' || tab === 'launch' ? ' tall' : ''}`} aria-label="ワークベンチ">
       <div className="tabs" role="tablist">
         {TABS.map(({ id, label }) => (
           <button
@@ -100,6 +116,9 @@ export function Workbench({
       </div>
       <div role="tabpanel" id="workbench-panel-timeline" aria-labelledby="workbench-tab-timeline" hidden={tab !== 'timeline'}>
         <TimelinePanel nodes={nodeNames} />
+      </div>
+      <div role="tabpanel" id="workbench-panel-launch" aria-labelledby="workbench-tab-launch" hidden={tab !== 'launch'}>
+        <LaunchPanel api={launchApi} connected={connected} />
       </div>
       <div
         role="tabpanel"

@@ -2,10 +2,11 @@ import { app, BrowserWindow, dialog, ipcMain, type MessageBoxOptions } from 'ele
 import path from 'node:path';
 import { ContainerConsole } from './console/ContainerConsole';
 import { ContainerManager } from './container/ContainerManager';
+import { LAUNCH_COMMAND, LAUNCH_FILE, LaunchLog } from './launch/LaunchLog';
 import { NodeCommandRunner } from './container/NodeCommandRunner';
 import { resolveComposePath } from './composePath';
 import { PythonNodeManager } from './nodes/PythonNodeManager';
-import { IpcChannels, type ConsoleOutcome, type IpcResult } from './ipc';
+import { IpcChannels, type ConsoleOutcome, type IpcResult, type LaunchFileResult, type LaunchLinesResult } from './ipc';
 import { describeColimaStop, shutdownBackend } from './quitFlow';
 
 let mainWindow: BrowserWindow | null = null;
@@ -38,16 +39,25 @@ const pythonNodes = new PythonNodeManager(
     }),
 );
 
+const launchLog = new LaunchLog({
+  streamer: commandRunner,
+  runner: commandRunner,
+  composePath,
+  env: () => containerManager.commandEnv(),
+});
+
 containerManager.onStateChange((state) => {
   mainWindow?.webContents.send(IpcChannels.containerStateChanged, state);
 });
+
+const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 async function toIpcResult(task: () => Promise<void>): Promise<IpcResult> {
   try {
     await task();
     return { ok: true };
   } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+    return { ok: false, error: messageOf(error) };
   }
 }
 
@@ -62,7 +72,7 @@ function registerIpcHandlers(): void {
       });
       return { ok: true, exitCode };
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      return { ok: false, error: messageOf(error) };
     }
   });
   ipcMain.handle(IpcChannels.consoleStop, () => containerConsole.stop());
@@ -74,10 +84,32 @@ function registerIpcHandlers(): void {
       });
       return { ok: true, exitCode };
     } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : String(error) };
+      return { ok: false, error: messageOf(error) };
     }
   });
   ipcMain.handle(IpcChannels.nodeStop, (_event, name: unknown) => pythonNodes.stop(String(name)));
+  ipcMain.handle(IpcChannels.launchReadFile, async (): Promise<LaunchFileResult> => {
+    try {
+      return { ok: true, command: LAUNCH_COMMAND, path: LAUNCH_FILE, text: await launchLog.readFile() };
+    } catch (error) {
+      return { ok: false, error: messageOf(error) };
+    }
+  });
+  ipcMain.handle(IpcChannels.launchLifecycle, async (): Promise<LaunchLinesResult> => {
+    try {
+      return { ok: true, lines: await launchLog.lifecycle() };
+    } catch (error) {
+      return { ok: false, error: messageOf(error) };
+    }
+  });
+  ipcMain.handle(IpcChannels.launchFollow, (event) =>
+    toIpcResult(() =>
+      launchLog.follow((chunk) => {
+        if (!event.sender.isDestroyed()) event.sender.send(IpcChannels.launchOutput, chunk);
+      }),
+    ),
+  );
+  ipcMain.handle(IpcChannels.launchUnfollow, () => launchLog.unfollow());
 }
 
 function createWindow(): void {
@@ -105,6 +137,7 @@ function createWindow(): void {
   const endConsoleCommand = () => {
     void containerConsole.stop().then(() => containerConsole.stop());
     void pythonNodes.stopAll().then(() => pythonNodes.stopAll());
+    launchLog.unfollow();
   };
   mainWindow.webContents.on('did-start-loading', endConsoleCommand);
 

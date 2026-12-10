@@ -11,6 +11,11 @@ export const IpcChannels = {
   nodeRun: 'node:run',
   nodeStop: 'node:stop',
   nodeOutput: 'node:output',
+  launchReadFile: 'launch:read-file',
+  launchLifecycle: 'launch:lifecycle',
+  launchFollow: 'launch:follow',
+  launchUnfollow: 'launch:unfollow',
+  launchOutput: 'launch:output',
 } as const;
 
 /** Result of an invoke call; errors are serialized as messages so the renderer can display them. */
@@ -38,6 +43,26 @@ export interface NodeRunnerApi {
   onOutput(listener: (name: string, chunk: string) => void): () => void;
 }
 
+/** How many of the last log lines LaunchApi.follow() starts from; the launch tab keeps no more than this. */
+export const LAUNCH_TAIL_LINES = 1000;
+
+/** The launch file the ROS 2 container runs, with the command that runs it. */
+export type LaunchFileResult = { ok: true; command: string; path: string; text: string } | { ok: false; error: string };
+
+/** Log lines, or why they could not be read. */
+export type LaunchLinesResult = { ok: true; lines: string[] } | { ok: false; error: string };
+
+/** What `ros2 launch` in the ROS 2 container runs and says. */
+export interface LaunchApi {
+  readFile(): Promise<LaunchFileResult>;
+  /** launch's own lines from the whole log: when each process started and ended. */
+  lifecycle(): Promise<LaunchLinesResult>;
+  /** Starts (or starts over) sending the last lines of the log, then every new line, through onOutput. */
+  follow(): Promise<IpcResult>;
+  unfollow(): Promise<void>;
+  onOutput(listener: (chunk: string) => void): () => void;
+}
+
 /** API exposed to the renderer as window.kairos via contextBridge. */
 export interface KairosApi {
   container: {
@@ -48,4 +73,5 @@ export interface KairosApi {
   };
   console: ConsoleApi;
   nodes: NodeRunnerApi;
+  launch: LaunchApi;
 }

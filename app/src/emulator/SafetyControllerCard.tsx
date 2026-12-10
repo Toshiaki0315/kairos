@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { SAFETY_CONTROLLER_NODE } from '../ros/graph';
 import type { ParameterValue, RosClient } from '../ros/types';
 import { errorMessage } from './errors';
@@ -31,6 +31,9 @@ export function SafetyControllerCard({ client, connected, running, onKill, onSta
   const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
   const [wiring, setWiring] = useState<{ sensors: string; motors: string } | null>(null);
   const live = connected && running;
+  // What the person has set since the controller was last asked for its parameters. The answer
+  // is older than that, so it must not put the control back.
+  const touched = useRef({ enabled: false, threshold: false });
 
   const thresholdSender = useMemo(
     () =>
@@ -45,9 +48,14 @@ export function SafetyControllerCard({ client, connected, running, onKill, onSta
   useEffect(() => {
     if (!live) return;
     let cancelled = false;
-    const load = async <T extends ParameterValue>(name: string, apply: (value: T) => void, isType: (v: unknown) => boolean) => {
+    touched.current = { enabled: false, threshold: false };
+    const load = async <T extends ParameterValue>(
+      name: 'enabled' | 'threshold',
+      apply: (value: T) => void,
+      isType: (v: unknown) => boolean,
+    ) => {
       const value = await client.getParameter(SAFETY_CONTROLLER_NODE, name);
-      if (!cancelled && isType(value)) apply(value as T);
+      if (!cancelled && !touched.current[name] && isType(value)) apply(value as T);
     };
     Promise.all([
       load<boolean>('enabled', setEnabled, (v) => typeof v === 'boolean'),
@@ -61,6 +69,7 @@ export function SafetyControllerCard({ client, connected, running, onKill, onSta
   }, [client, live, onError]);
 
   const onEnabledChange = (next: boolean) => {
+    touched.current.enabled = true;
     setEnabled(next);
     client.setParameter(SAFETY_CONTROLLER_NODE, 'enabled', next).catch((e: unknown) => {
       setEnabled(!next);
@@ -130,6 +139,7 @@ export function SafetyControllerCard({ client, connected, running, onKill, onSta
               aria-label="しきい値"
               onChange={(e) => {
                 const value = Number(e.target.value);
+                touched.current.threshold = true;
                 setThreshold(value);
                 thresholdSender.push(value);
               }}

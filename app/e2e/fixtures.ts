@@ -179,7 +179,9 @@ export class KaiRos {
   }
 
   async selectMission(title: string): Promise<void> {
-    await this.missions.getByRole('button', { name: new RegExp(`^\\d+\\. ${title}`) }).click();
+    const picker = this.missions.getByRole('combobox', { name: 'ミッションを選ぶ' });
+    const value = await picker.getByRole('option', { name: new RegExp(`^\\d+\\. ${title}`) }).getAttribute('value');
+    await picker.selectOption(value!);
   }
 
   /** Waits for the launch configuration: rosbridge connected and the motor cruising. */

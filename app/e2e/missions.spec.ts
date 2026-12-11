@@ -138,15 +138,18 @@ test('a distance sensor, a converter set to "at or below" and a buzzer complete 
   await expect(kairos.mission).toContainText('達成！');
 });
 
-test('the progress and the reset button stay on the first row of the mission bar', async ({ kairos }) => {
+test('the mission bar takes one row: the mission picker, the progress and the reset button', async ({ kairos }) => {
   await kairos.openMissions();
-  const first = (await kairos.missions.getByRole('button', { name: /^1\. / }).boundingBox())!;
+  const picker = (await kairos.missions.getByRole('combobox', { name: 'ミッションを選ぶ' }).boundingBox())!;
   const middle = (box: { y: number; height: number }) => box.y + box.height / 2;
 
   for (const item of [kairos.missions.getByText(/^達成 \d+ \/ \d+$/), kairos.button('記録を消す')]) {
     const box = (await item.boundingBox())!;
-    expect(Math.abs(middle(box) - middle(first))).toBeLessThan(first.height / 2);
+    expect(Math.abs(middle(box) - middle(picker))).toBeLessThan(picker.height / 2);
   }
+  // The selected mission comes right under that row, not under rows of mission buttons.
+  const detail = (await kairos.mission.boundingBox())!;
+  expect(detail.y - (picker.y + picker.height)).toBeLessThan(picker.height);
 });
 
 test('entering mission mode refits the graph to its smaller area', async ({ kairos }) => {

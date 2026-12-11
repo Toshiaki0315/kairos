@@ -24,7 +24,7 @@ function setup(
     <EmulatorPane
       client={client}
       connectionState={client.state}
-      devices={next && { switches: [], leds: [], thermometers: [], lightSensors: [], ultrasonics: [], imus: [], lidars: [], gps: [], steppers: [], bldcMotors: [], colorSensors: [], converters: [], servos: [], buzzers: [], ...next }}
+      devices={next && { switches: [], leds: [], thermometers: [], lightSensors: [], ultrasonics: [], imus: [], lidars: [], gps: [], steppers: [], bldcMotors: [], linearActuators: [], colorSensors: [], converters: [], servos: [], buzzers: [], ...next }}
       controllerRunning={controller}
       onDevicesChanged={onDevicesChanged}
     />
@@ -49,6 +49,7 @@ const lidarCard = (name: string) => screen.getByRole('region', { name: `LiDAR ${
 const gpsCard = (name: string) => screen.getByRole('region', { name: `GPS ${name}` });
 const stepperCard = (name: string) => screen.getByRole('region', { name: `ステッピングモーター ${name}` });
 const bldcCard = (name: string) => screen.getByRole('region', { name: `BLDC モーター ${name}` });
+const actuatorCard = (name: string) => screen.getByRole('region', { name: `リニアアクチュエーター ${name}` });
 const converterCard = (name: string) => screen.getByRole('region', { name: `変換ノード ${name}` });
 const servoCard = (name: string) => screen.getByRole('region', { name: `サーボ ${name}` });
 const buzzerCard = (name: string) => screen.getByRole('region', { name: `ブザー ${name}` });
@@ -87,6 +88,7 @@ describe('EmulatorPane', () => {
       gps: ['roof'],
       steppers: ['table'],
       bldcMotors: ['wheel'],
+      linearActuators: ['lift'],
       colorSensors: ['eye'],
       converters: ['hot'],
       servos: ['arm'],
@@ -109,7 +111,7 @@ describe('EmulatorPane', () => {
       ]);
       expect(cardsIn('送る側')).toEqual(['距離センサー front', '超音波距離センサー rear', 'IMU body', 'LiDAR top', 'GPS roof', '温度センサー room', '照度センサー window', 'カラーセンサー eye', 'スイッチ door']);
       expect(cardsIn('加工する')).toEqual(['安全制御', '変換ノード hot']);
-      expect(cardsIn('受ける側')).toEqual(['DC モーター main', 'サーボ arm', 'ステッピングモーター table', 'BLDC モーター wheel', 'LED desk', 'ブザー bell']);
+      expect(cardsIn('受ける側')).toEqual(['DC モーター main', 'サーボ arm', 'ステッピングモーター table', 'BLDC モーター wheel', 'リニアアクチュエーター lift', 'LED desk', 'ブザー bell']);
     });
 
     it('says how many cards each group holds', () => {
@@ -117,7 +119,7 @@ describe('EmulatorPane', () => {
 
       expect(header('送る側')).toHaveTextContent('10 台');
       expect(header('加工する')).toHaveTextContent('2 台');
-      expect(header('受ける側')).toHaveTextContent('6 台');
+      expect(header('受ける側')).toHaveTextContent('7 台');
     });
 
     it('folds a group away and opens it again, keeping what its cards show', () => {
@@ -570,6 +572,71 @@ describe('EmulatorPane', () => {
     expect(card.getByTestId('gps-certainty-roof')).toHaveTextContent('分からない（UNKNOWN）');
   });
 
+  it('slides a linear actuator rod and shows where it is and its frames', async () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], linearActuators: ['lift'] } });
+    const card = within(actuatorCard('lift'));
+    expect(card.getByTestId('linear-command-lift')).toHaveTextContent('—');
+    expect(card.getByTestId('linear-position-lift')).toHaveTextContent('—');
+    expect(card.getByText('/linear_actuators/lift/command')).toBeInTheDocument();
+    expect(card.getByText('/linear_actuators/lift/joint_states')).toBeInTheDocument();
+
+    fireEvent.change(card.getByRole('slider', { name: 'リニアアクチュエーター lift の目標位置' }), { target: { value: '42' } });
+    expect(client.published.at(-1)).toEqual({
+      topic: '/linear_actuators/lift/command',
+      messageType: 'std_msgs/msg/Float64',
+      message: { data: 0.042 },
+    });
+    fireEvent.click(card.getByRole('button', { name: 'リニアアクチュエーター lift を伸ばしきる' }));
+    expect(client.published.at(-1)).toMatchObject({ message: { data: 0.1 } });
+    expect(card.getByRole('slider', { name: 'リニアアクチュエーター lift の目標位置' })).toHaveValue('100');
+    fireEvent.click(card.getByRole('button', { name: 'リニアアクチュエーター lift を縮めきる' }));
+    expect(client.published.at(-1)).toMatchObject({ message: { data: 0 } });
+
+    fireEvent.change(card.getByRole('slider', { name: 'リニアアクチュエーター lift の速さ' }), { target: { value: '50' } });
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('/linear_actuators/lift', 'speed', 0.05));
+
+    act(() => client.emit('/linear_actuators/lift/command', { data: 0.06 }));
+    act(() =>
+      client.emit('/linear_actuators/lift/joint_states', {
+        header: { stamp: { sec: 1, nanosec: 0 }, frame_id: '' },
+        name: ['lift_joint'],
+        position: [0.025],
+        velocity: [0.02],
+        effort: [],
+      }),
+    );
+    expect(card.getByTestId('linear-command-lift')).toHaveTextContent('60.0 mm（0.0600 m）');
+    expect(card.getByTestId('linear-position-lift')).toHaveTextContent('25.0 mm（0.0250 m）');
+    expect(card.getByTestId('linear-gap-lift')).toHaveTextContent('目標まであと 35.0 mm');
+    expect(card.getByTestId('linear-velocity-lift')).toHaveTextContent('20.0 mm/s（0.0200 m/s）・直動の関節 lift_joint');
+    expect(card.getByTestId('linear-frames-lift')).toHaveTextContent('base → lift_body → lift_rod（x = 25.0 mm）');
+    expect(card.getByRole('img', { name: 'リニアアクチュエーター lift のロッド' })).toBeInTheDocument();
+
+    act(() =>
+      client.emit('/linear_actuators/lift/joint_states', {
+        header: { stamp: { sec: 3, nanosec: 0 }, frame_id: '' },
+        name: ['lift_joint'],
+        position: [0.06],
+        velocity: [0],
+        effort: [],
+      }),
+    );
+    expect(card.getByTestId('linear-gap-lift')).toHaveTextContent('目標どおり');
+  });
+
+  it('commands a linear actuator on the topic it was rewired to, from the speed the node has', async () => {
+    const client = new FakeRosClient();
+    client.params.set('/linear_actuators/lift:topic', '/my_position');
+    client.params.set('/linear_actuators/lift:speed', 0.08);
+    setup({ client, devices: { sensors: [], motors: [], linearActuators: ['lift'] } });
+    const card = within(actuatorCard('lift'));
+    await waitFor(() => expect(card.getByText('/my_position')).toBeInTheDocument());
+    await waitFor(() => expect(card.getByRole('slider', { name: 'リニアアクチュエーター lift の速さ' })).toHaveValue('80'));
+
+    fireEvent.change(card.getByRole('slider', { name: 'リニアアクチュエーター lift の目標位置' }), { target: { value: '10' } });
+    expect(client.published.at(-1)).toEqual({ topic: '/my_position', messageType: 'std_msgs/msg/Float64', message: { data: 0.01 } });
+  });
+
   it('commands a BLDC motor and shows the command next to the velocity it measures', async () => {
     const { client } = setup({ devices: { sensors: [], motors: [], bldcMotors: ['wheel'] } });
     const card = within(bldcCard('wheel'));
@@ -917,15 +984,15 @@ describe('EmulatorPane', () => {
       Array.from(group.querySelectorAll('option')).map((o) => o.textContent),
     ]);
     expect(groups).toEqual([
-      ['モーター', ['DC モーター', 'サーボ', 'ステッピングモーター', 'BLDC モーター']],
+      ['モーター', ['DC モーター', 'サーボ', 'ステッピングモーター', 'BLDC モーター', 'リニアアクチュエーター']],
       ['センサー', ['距離センサー', '超音波距離センサー', 'IMU', 'LiDAR', 'GPS', '温度センサー', '照度センサー', 'カラーセンサー']],
       ['その他', ['スイッチ', 'LED', 'ブザー', '変換ノード']],
     ]);
     // Every option is in a group, and the distance sensor is still the one chosen at first.
-    expect(select.querySelectorAll('option')).toHaveLength(16);
+    expect(select.querySelectorAll('option')).toHaveLength(17);
     expect(select).toHaveValue('sensor');
     expect(screen.getByText('距離センサー・超音波距離センサー・IMU・LiDAR・GPS・温度センサー・照度センサー・カラーセンサー・スイッチ')).toBeInTheDocument();
-    expect(screen.getByText('DC モーター・サーボ・ステッピングモーター・BLDC モーター・LED・ブザー')).toBeInTheDocument();
+    expect(screen.getByText('DC モーター・サーボ・ステッピングモーター・BLDC モーター・リニアアクチュエーター・LED・ブザー')).toBeInTheDocument();
   });
 
   it.each([
@@ -939,6 +1006,7 @@ describe('EmulatorPane', () => {
     ['gps', 'GPS'],
     ['stepper', 'ステッピングモーター'],
     ['bldc_motor', 'BLDC モーター'],
+    ['linear_actuator', 'リニアアクチュエーター'],
     ['color_sensor', 'カラーセンサー'],
     ['converter', '変換ノード'],
     ['servo', 'サーボ'],
@@ -966,6 +1034,7 @@ describe('EmulatorPane', () => {
       gps: 'gps',
       stepper: 'steppers',
       bldc_motor: 'bldcMotors',
+      linear_actuator: 'linearActuators',
       color_sensor: 'colorSensors',
       converter: 'converters',
       servo: 'servos',

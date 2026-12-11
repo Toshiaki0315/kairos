@@ -17,3 +17,4 @@ string[] lidars
 string[] gps
 string[] steppers
 string[] bldc_motors
+string[] linear_actuators

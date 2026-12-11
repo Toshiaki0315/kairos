@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useRef, useState } from 'react';
+import { SAMPLES } from '../emulator/samples';
 import type { RosGraph } from '../ros/rosGraph';
 import type { RosClient } from '../ros/types';
 import { TF_MESSAGE_TYPE, TF_STATIC_TOPIC, applyTfMessage, type TfMessage, type TfTree } from '../ros/tf';
@@ -29,16 +30,20 @@ export interface MissionPanelProps {
   client: RosClient;
   /** null while disconnected: nothing is checked then. */
   graph: RosGraph | null;
+  /** Opens a sample in place of the devices running; missing where samples cannot be opened. */
+  onOpenSample?: (id: string) => void;
 }
 
 /**
  * Shows the learning missions and checks them against the live graph and the messages on the
  * devices' topics. A mission stays completed once its goal was met, also across restarts.
  */
-export function MissionPanel({ client, graph }: MissionPanelProps) {
+export function MissionPanel({ client, graph, onOpenSample }: MissionPanelProps) {
   const [completed, setCompleted] = useState<ReadonlySet<string>>(loadCompleted);
   const [selectedId, setSelectedId] = useState(MISSIONS[0].id);
   const [hintsShown, setHintsShown] = useState(0);
+  // Opening a sample replaces the devices running, so it is asked once more first.
+  const [askingSample, setAskingSample] = useState(false);
   const latest = useRef(new Map<string, Sample>());
   const first = useRef(new Map<string, Sample>());
   const staticFrames = useRef<TfTree>(new Map());
@@ -134,6 +139,7 @@ export function MissionPanel({ client, graph }: MissionPanelProps) {
   const select = (id: string) => {
     setSelectedId(id);
     setHintsShown(0);
+    setAskingSample(false);
   };
 
   const reset = () => {
@@ -146,6 +152,7 @@ export function MissionPanel({ client, graph }: MissionPanelProps) {
   const mission = MISSIONS[index];
   const done = completed.has(mission.id);
   const nextUnfinished = [...MISSIONS.slice(index + 1), ...MISSIONS.slice(0, index)].find((m) => !completed.has(m.id));
+  const sample = onOpenSample && SAMPLES.find((s) => s.id === mission.sample);
 
   return (
     <section className="missions" aria-label="ミッション">
@@ -186,6 +193,24 @@ export function MissionPanel({ client, graph }: MissionPanelProps) {
           </span>
         </div>
         <p className="mission-goal">{mission.goal}</p>
+        {sample && askingSample && (
+          <div className="mission-sample-confirm">
+            <span>いま動いているデバイスは、サンプルのデバイスと入れ替わります。</span>
+            <button
+              type="button"
+              className="primary"
+              onClick={() => {
+                setAskingSample(false);
+                onOpenSample(sample.id);
+              }}
+            >
+              入れ替えて開く
+            </button>
+            <button type="button" onClick={() => setAskingSample(false)}>
+              やめる
+            </button>
+          </div>
+        )}
         {hintsShown > 0 && (
           <ul className="mission-hints">
             {mission.hints.slice(0, hintsShown).map((hint) => (
@@ -194,6 +219,11 @@ export function MissionPanel({ client, graph }: MissionPanelProps) {
           </ul>
         )}
         <div className="mission-actions">
+          {sample && !askingSample && (
+            <button type="button" onClick={() => setAskingSample(true)}>
+              サンプル「{sample.title}」を開く
+            </button>
+          )}
           {hintsShown < mission.hints.length && (
             <button type="button" onClick={() => setHintsShown(hintsShown + 1)}>
               ヒントを見る ({hintsShown + 1}/{mission.hints.length})

@@ -353,6 +353,7 @@ path.diff-truth { fill: none; stroke: var(--muted); stroke-dasharray: 2 1.5; vec
 .mission-goal { margin: 6px 0; }
 .mission-hints { margin: 4px 0 8px; padding-left: 20px; color: var(--muted); font-size: 13px; }
 .mission-actions { display: flex; gap: 8px; }
+.mission-sample-confirm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 0 0 8px; font-size: 13px; color: var(--orange); }
 .mission-learn { margin: 8px 0 0; font-size: 13px; color: var(--green); }
 
 /* launch tab: the processes ros2 launch started, its launch file and its output */

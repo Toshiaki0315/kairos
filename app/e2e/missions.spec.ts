@@ -335,12 +335,14 @@ test('a fixed frame added under the servo\'s tip from the console completes that
 
 test('raising both thresholds of the self-driving car sample completes the early brake mission', async ({
   kairos,
-  electronApp,
 }) => {
   await kairos.openMissions();
   await kairos.selectMission('自動運転車のブレーキを早める');
-  await chooseMenuItem(electronApp, 'sample-car');
-  await expect(kairos.page.getByRole('status')).toContainText('自動運転車', { timeout: 30_000 });
+  // The mission opens its own sample, once told the devices running are replaced.
+  await kairos.button('サンプル「自動運転車」を開く').click();
+  await expect(kairos.page.getByText(/サンプルのデバイスと入れ替わります/)).toBeVisible();
+  await kairos.button('入れ替えて開く').click();
+  await expect(kairos.page.getByRole('status')).toContainText('サンプル「自動運転車」を読み込みました', { timeout: 30_000 });
   const twist = kairos.diffDrive('base').getByTestId('diff-twist-base');
   const lamp = kairos.led('brake').getByTestId('led-state');
 

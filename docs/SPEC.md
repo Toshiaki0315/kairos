@@ -13,7 +13,7 @@
 | `/leds/<name>` | Publisher | `/leds/<name>/light` | `std_msgs/msg/ColorRGBA` | 出している光を 10 Hz で送る: 点灯中は `color` の色、消灯中は黒（r・g・b が 0）。`a` は 1。結線変更では動かない |
 | `/thermometers/<name>` | Publisher | `/thermometers/<name>/temperature` | `std_msgs/msg/Float32` | パラメータ `temperature`（-20〜60 °C、既定 20）を 10 Hz で送る |
 | `/light_sensors/<name>` | Publisher | `/light_sensors/<name>/illuminance` | `std_msgs/msg/Float32` | パラメータ `illuminance`（0〜1000 lx、既定 500）を 10 Hz で送る |
-| `/ultrasonics/<name>` | Publisher | `/ultrasonics/<name>/range` | `sensor_msgs/msg/Range` | パラメータ `distance`（障害物までの距離。0〜5 m、既定 1.0）を 10 Hz で送る。`radiation_type` は ULTRASOUND、`field_of_view` は 15°、`min_range` 0.02 m・`max_range` 4.0 m、`header.frame_id` は `<name>_ultrasonic`。`min_range` より近いと `-inf`、`max_range` より遠いと `+inf`（REP 117）。rosbridge は JSON に inf がないため `null` で送る。安全制御は既定のトピックのあいだ自分で見つけて読み、m を cm に直して距離センサーと同じに扱う。`+inf` は障害物なし、`-inf` は近すぎるので止める、NaN は読まなかったことにする（`extra_sensor_topics` は `Float32` として読むので、トピックを変えた超音波距離センサーはつなぎ直せない） |
+| `/ultrasonics/<name>` | Publisher | `/ultrasonics/<name>/range` | `sensor_msgs/msg/Range` | パラメータ `distance`（障害物までの距離。0〜5 m、既定 1.0）を 10 Hz で送る。`radiation_type` は ULTRASOUND、`field_of_view` は 15°、`min_range` 0.02 m・`max_range` 4.0 m、`header.frame_id` は `<name>_ultrasonic`。`min_range` より近いと `-inf`、`max_range` より遠いと `+inf`（REP 117）。rosbridge は JSON に inf がないため `null` で送る。安全制御は既定のトピックのあいだ自分で見つけて読み、m を cm に直して距離センサーと同じに扱う。`+inf` は障害物なし、`-inf` は近すぎるので止める、NaN は読まなかったことにする。トピックを変えたときは `extra_sensor_topics` に足せば、送り手の型を見て `Range` として読む |
 | `/imus/<name>` | Publisher | `/imus/<name>/data` | `sensor_msgs/msg/Imu` | パラメータ `roll`・`pitch`・`yaw`（度）の傾きへ毎秒 90° で回りながら、10 Hz で送る。`orientation` はクォータニオン（x → y → z の順に回す）、`angular_velocity` は IMU 自身の軸での回る速さ（rad/s。止まると 0）、`linear_acceleration` は感じる加速度（止まっていると重力だけ。水平なら z が 9.81 m/s²）。3 つの共分散は対角だけ（向き (2°)²、角速度 0.02²、加速度 0.1²）。`header.frame_id` は `<name>_imu` |
 | `/lidars/<name>` | Publisher | `/lidars/<name>/scan` | `sensor_msgs/msg/LaserScan` | 6 m × 4 m の仮想の部屋の真ん中で +x を向き、1° ごとに 360 本の距離を 10 Hz で送る（`angle_min` -π、`angle_increment` 1°、`range_min` 0.12 m・`range_max` 3.5 m、`scan_time` 0.1 s）。部屋には半径 0.25 m の柱が 1 本あり、パラメータ `obstacle_angle`・`obstacle_distance` の位置に立つ。`range_max` より遠い向き（部屋の四隅）は `+inf`。rosbridge は `null` で送る。`intensities` は空。`header.frame_id` は `<name>_laser` |
 | `/gps/<name>` | Publisher | `/gps/<name>/fix` | `sensor_msgs/msg/NavSatFix` | パラメータ `latitude`・`longitude`・`altitude` の位置を 1 秒に 1 回送る。`status.service` は GPS。パラメータ `fix` で状態と確かさが変わる: `no_fix`（NO_FIX。位置は NaN、`position_covariance_type` は UNKNOWN）、`fix`（FIX。水平 ±3 m・垂直 ±5 m）、`sbas`（SBAS_FIX。±1 m・±2 m）、`gbas`（GBAS_FIX。±0.02 m・±0.05 m）。共分散は対角（east・north・up の分散）で、型は DIAGONAL_KNOWN。rosbridge は NaN を `null` で送る。`header.frame_id` は `<name>_gps` |
@@ -31,6 +31,7 @@
 
 - 安全制御はファンイン（複数センサー → 1 ノード）とファンアウト（1 ノード → モーターごとの別トピック）を担う。
 - 安全制御は 0.5 秒ごとに ROS グラフを調べてデバイスを見つける。センサーは `/sensors/<name>/distance`（`Float32`、cm）か `/ultrasonics/<name>/range`（`sensor_msgs/msg/Range`、m）に Publisher があるあいだ、モーターはノード `/motors/<name>` が `/motors/<name>/cmd_vel` を購読しているあいだ、差動二輪はノード `/diff_drives/<name>` が `/diff_drives/<name>/cmd_vel` を購読しているあいだ有効とみなす（rosbridge や `ros2 topic echo` の購読はモーターとみなさない）。指令は 10 Hz で全モーターと全差動二輪に送る（差動二輪には `angular.z` が 0 の `Twist` なので、まっすぐ進む）。
+- センサーのトピック（自動で見つけたものと `extra_sensor_topics`）は、送り手がいるあいだだけ購読し、送り手の型で読む（`Float32` は cm、`sensor_msgs/msg/Range` は m）。送り手がいないトピックや、ほかの型のトピックは購読しない。送り手の型が変わったら購読し直す。`/device_manager` はデバイスと安全制御を同じプロセスで動かしていて、同じプロセスの中では、購読しているトピックに別の型の Publisher を作れないため（先に購読していると、あとから付け替えたデバイスが送れなくなる）。
 
 ### 1.1 Parameters (GUI からの操作手段)
 GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_interfaces/srv/SetParameters`）を呼び出してノードを操作する。
@@ -173,7 +174,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | `/leds/<name>` | `color` | string | `red` | 点灯したときの色。red / blue / green / yellow / orange / white のほかは拒否する。カードのプルダウンで変える |
 | `/motors/<name>` | `cmd_timeout` | double | `0.5` | この秒数のあいだ指令が来なければ停止する（ウォッチドッグ）。`0` で無効。負の値は拒否する |
 | `/safety_controller` | `sensor_timeout` | double | `1.0` | この秒数より古いセンサー値は使わない |
-| `/safety_controller` | `extra_sensor_topics` | string[] | `[]` | 自動で見つけるもの以外に購読する距離トピック |
+| `/safety_controller` | `extra_sensor_topics` | string[] | `[]` | 自動で見つけるもの以外に購読する距離トピック。送り手が `Float32` なら cm、`sensor_msgs/msg/Range` なら m として読む |
 | `/safety_controller` | `extra_motor_topics` | string[] | `[]` | 自動で見つけるもの以外に指令を送るトピック |
 | `/device_manager` | `start_safety_controller` | bool | `true` | 起動時に安全制御を動かすか |
 
@@ -212,6 +213,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | 16 | 自動運転車のブレーキを早める（サンプル「自動運転車」） | 安全制御が動いていて、非常停止がかかっておらず、すべての距離センサーが 20 cm より遠く、どれかが安全制御の `threshold` 以下。差動二輪がすべて止まる指令（`linear.x` が 0）を受けていて、距離センサーを読む変換ノード（条件が「以下で true」）が LED を点けている | 「止まる距離」は安全制御と変換ノードがそれぞれのパラメータで持つ。ノードは互いの設定を知らないので、値をそろえるのは作る人の仕事 |
 | 17 | 赤い印で止まる（サンプル「搬送ロボット」） | 外部のノードが、いま赤（`red`）を見ているカラーセンサーの色の名前（`/color_sensors/<name>/name`、`std_msgs/msg/String`）を購読し、安全制御が購読しているトピックへ送っている。差動二輪がすべて止まる指令を受けている | 安全制御は Float32 の距離を受けるだけで、送り手を気にしない。標準の型を読んで変換するノードを挟めば、止める理由を増やせる |
 | 18 | 4 つのプロペラを 1 つの指令で回す（サンプル「ドローン」） | BLDC モーターが 2 台以上あり、すべてが同じトピックを入力にしていて、どれも測った速さ（`/bldc_motors/<name>/joint_states` の velocity）が 10 rad/s 以上 | 受ける側の入力トピックをそろえれば、1 つのメッセージが全員に届く。指令を送っても、測った速さはすぐには追いつかない |
+| 19 | 超音波距離センサーで止める | 既定（`/ultrasonics/<name>/range`）以外のトピックに Publish している超音波距離センサーがあり、安全制御がそのトピックを購読していて、その最新の `range`（m）が安全制御の `threshold`（cm、読めていないときは 20）以下。非常停止がかかっておらず、すべての距離センサーが `threshold` より遠く、全モーターへの指令が 0 | 超音波距離センサーは `sensor_msgs/Range` で m を、距離センサーは `Float32` で cm を送る。安全制御は送り手の型を見て読み方を変え、cm にそろえて比べる。トピック名だけでなく型も、送り手と受け手の約束 |
 
 - `/emergency_stop` は安全制御が最後の値を保持するため、古い `true` でも有効とみなす。
 - ミッション 4 は、安全制御を止めた直後に残っている安全制御の最後の指令で達成にならないよう、ほかのノードが実際に Publish しているトピックの指令だけを数える。
@@ -228,6 +230,6 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 - LED・ブザーの入力トピックは `Bool` として読む。ただし、センサーやモーターのトピックに誤ってつないだ場合は、そのトピックの本来の型のまま読む。
 
 ### 5.2 画面
-- 18 個のミッションのボタン（達成したものは ✓）、達成数、「記録を消す」ボタンを並べる。ボタンが 1 行に収まらないときはボタンだけが折り返し、達成数と「記録を消す」は 1 行目の右端に残る。
+- 19 個のミッションのボタン（達成したものは ✓）、達成数、「記録を消す」ボタンを並べる。ボタンが 1 行に収まらないときはボタンだけが折り返し、達成数と「記録を消す」は 1 行目の右端に残る。
 - 選んだミッションの目標と、ヒント（「ヒントを見る」で 1 つずつ開く）を表示する。サンプルから始めるミッションには「サンプル「<名前>」を開く」ボタンを出す。押すと「いま動いているデバイスは、サンプルのデバイスと入れ替わります。」と「入れ替えて開く」「やめる」を出し、「入れ替えて開く」でメニューの「サンプルを開く」と同じ処理で開く（結果は Emulator の追加の欄の下に出る）。別のミッションを選ぶと、答えていない確認は消す。ファイルを扱えない環境（KaiRos のアプリの外）ではボタンを出さない。達成すると「達成！」と学べることを表示し、未達成のミッションがあれば「次のミッションへ」を出す。
 - 判定は 0.25 秒ごとに行う。一度達成したミッションは、条件が崩れても達成のままにする。達成の記録は `localStorage`（キー `kairos.missions.completed`）に保存する。

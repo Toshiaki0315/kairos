@@ -17,6 +17,7 @@ from kairos_nodes.safety_logic import (
     range_to_cm,
     receiver_from_topic,
     sensor_name_from_topic,
+    sensor_type,
     ultrasonic_name_from_topic,
 )
 
@@ -24,6 +25,7 @@ DISCOVERY_PERIOD_S = 0.5
 PUBLISH_RATE_HZ = 10.0
 EMERGENCY_STOP_TOPIC = '/emergency_stop'
 _TOPIC_LISTS = ('extra_sensor_topics', 'extra_motor_topics')
+_MESSAGE_TYPES = {'float32': Float32, 'range': Range}
 
 
 class SafetyControllerNode(Node):
@@ -36,6 +38,10 @@ class SafetyControllerNode(Node):
     subscribes to /motors/<name>/cmd_vel, and a diff drive base the same way under
     /diff_drives. Topics listed in extra_sensor_topics and
     extra_motor_topics are used as well, so remapped devices can be wired back in.
+    A sensor topic is listened to only while someone sends on it, as the type they
+    send (Float32 in cm or Range in m): the device manager hosts the devices and the
+    controller in one process, where a sender of another type could not be created on
+    a topic the controller already listens to.
 
     Parameters (changeable at runtime from the GUI):
       enabled (bool): when false the safety stop is bypassed.
@@ -74,6 +80,7 @@ class SafetyControllerNode(Node):
         self.add_on_set_parameters_callback(self._validate_parameters)
 
         self._sensor_subscriptions = {}
+        self._sensor_types = {}
         self._readings = {}
         self._motor_publishers = {}
         self._emergency_stop = False
@@ -102,17 +109,25 @@ class SafetyControllerNode(Node):
         return SetParametersResult(successful=True)
 
     def _discover(self):
-        # Each topic with the message type it is read as.
-        sensor_topics = {topic: Float32 for topic in self._topic_list('extra_sensor_topics')}
+        candidates = set(self._topic_list('extra_sensor_topics'))
         motor_topics = set(self._topic_list('extra_motor_topics'))
         for topic, _types in self.get_topic_names_and_types():
-            if sensor_name_from_topic(topic) and self.count_publishers(topic) > 0:
-                sensor_topics[topic] = Float32
-            elif ultrasonic_name_from_topic(topic) and self.count_publishers(topic) > 0:
-                sensor_topics[topic] = Range
+            if sensor_name_from_topic(topic) or ultrasonic_name_from_topic(topic):
+                candidates.add(topic)
             receiver = receiver_from_topic(topic)
             if receiver and self._receiver_node_subscribes(*receiver, topic):
                 motor_topics.add(topic)
+
+        # Each topic someone sends a reading on, with the message type they send.
+        sensor_topics = {}
+        for topic in candidates:
+            senders = self.get_publishers_info_by_topic(topic)
+            kind = sensor_type(info.topic_type for info in senders)
+            if kind:
+                sensor_topics[topic] = _MESSAGE_TYPES[kind]
+        for topic, message_type in sensor_topics.items():
+            if topic in self._sensor_types and self._sensor_types[topic] is not message_type:
+                self._remove_sensor(topic)
 
         for topic in sensor_topics.keys() - self._sensor_subscriptions.keys():
             if sensor_topics[topic] is Range:
@@ -122,11 +137,10 @@ class SafetyControllerNode(Node):
             self._sensor_subscriptions[topic] = self.create_subscription(
                 sensor_topics[topic], topic, callback, 10
             )
+            self._sensor_types[topic] = sensor_topics[topic]
             self.get_logger().info(f'sensor topic added: {topic}')
         for topic in self._sensor_subscriptions.keys() - sensor_topics.keys():
-            self.destroy_subscription(self._sensor_subscriptions.pop(topic))
-            self._readings.pop(topic, None)
-            self.get_logger().info(f'sensor topic removed: {topic}')
+            self._remove_sensor(topic)
 
         for topic in motor_topics - self._motor_publishers.keys():
             self._motor_publishers[topic] = self.create_publisher(Twist, topic, 10)
@@ -134,6 +148,12 @@ class SafetyControllerNode(Node):
         for topic in self._motor_publishers.keys() - motor_topics:
             self.destroy_publisher(self._motor_publishers.pop(topic))
             self.get_logger().info(f'motor topic removed: {topic}')
+
+    def _remove_sensor(self, topic: str):
+        self.destroy_subscription(self._sensor_subscriptions.pop(topic))
+        del self._sensor_types[topic]
+        self._readings.pop(topic, None)
+        self.get_logger().info(f'sensor topic removed: {topic}')
 
     def _receiver_node_subscribes(self, namespace: str, name: str, topic: str) -> bool:
         # Only the node <namespace>/<name> counts. Observers such as rosbridge (which

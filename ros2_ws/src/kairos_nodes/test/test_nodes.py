@@ -331,6 +331,61 @@ def test_extra_sensor_topics_are_used_too(ros):
     assert spin_until(nodes, cruising)
 
 
+def test_extra_sensor_topics_read_an_ultrasonic_sensor_in_metres(ros):
+    controller = ros.add(
+        SafetyControllerNode(
+            parameter_overrides=[
+                Parameter('extra_sensor_topics', Parameter.Type.STRING_ARRAY, ['/my_sonar'])
+            ]
+        )
+    )
+    motor = ros.add(MotorProbe('main'))
+    assert spin_until([controller, motor], lambda: len(motor.values) >= 3)
+    # Nobody sends on it yet, so the controller does not listen: in one process (the
+    # device manager hosts devices and the controller) a sender of another type
+    # could not be created on a topic it listens to.
+    assert controller.count_subscribers('/my_sonar') == 0
+
+    overrides = [Parameter('distance', value=1.0), Parameter('topic', value='/my_sonar')]
+    sonar = ros.add(VirtualUltrasonicNode('front', parameter_overrides=overrides))
+    nodes = [controller, sonar, motor]
+    assert spin_until(nodes, lambda: motor.last() == 0.5)
+
+    sonar.set_parameters([Parameter('distance', value=0.15)])
+    assert spin_until(nodes, lambda: motor.last() == 0.0)
+
+    # Once the sonar is gone the controller lets go, and a distance sensor taking the
+    # topic over is read as Float32 (cm).
+    ros.destroy(sonar)
+    assert spin_until([controller, motor], lambda: controller.count_subscribers('/my_sonar') == 0)
+    front = sensor(ros, 'front', 80.0)
+    assert front.set_parameters([Parameter('topic', value='/my_sonar')])[0].successful
+    assert spin_until([controller, front, motor], lambda: motor.last() == 0.5)
+
+
+def test_a_sensor_topic_carrying_something_else_is_left_alone(ros):
+    controller = ros.add(
+        SafetyControllerNode(
+            parameter_overrides=[
+                Parameter('extra_sensor_topics', Parameter.Type.STRING_ARRAY, ['/my_switch'])
+            ]
+        )
+    )
+    motor = ros.add(MotorProbe('main'))
+    injector = ros.add(Injector())
+    nodes = [controller, motor, injector]
+
+    def send():
+        injector.send('/my_switch', Bool(data=True))
+        injector.send('/sensors/odd/distance', Bool(data=True))
+        return False
+
+    spin_until(nodes, send, timeout=1.5)
+    assert controller.count_subscribers('/my_switch') == 0
+    assert controller.count_subscribers('/sensors/odd/distance') == 0
+    assert set(motor.values) == {0.0}
+
+
 def test_extra_motor_topics_receive_commands(ros):
     controller = ros.add(
         SafetyControllerNode(

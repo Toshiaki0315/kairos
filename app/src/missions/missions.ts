@@ -59,7 +59,10 @@ type DeviceNamespace =
   | 'thermometers'
   | 'converters'
   | 'servos'
-  | 'buzzers';
+  | 'buzzers'
+  | 'diff_drives'
+  | 'color_sensors'
+  | 'bldc_motors';
 
 const isDevice = (n: RosGraphNode, namespace: DeviceNamespace) =>
   n.name.startsWith(`/${namespace}/`) && n.kind === 'device';
@@ -118,6 +121,24 @@ function switchedOnBy(s: MissionSnapshot, outputs: 'leds' | 'buzzers', drivers: 
   );
 }
 
+/** Whether there is a diff drive and every one is getting a command to stand still right now. */
+function everyDiffDriveStopped(s: MissionSnapshot): boolean {
+  const bases = devices(s.graph, 'diff_drives');
+  return (
+    bases.length > 0 &&
+    bases.every((n) => n.subscribing.some((topic) => asNumber(linearXOf(freshMessage(s, topic))) === 0))
+  );
+}
+
+/** Where a color sensor sends the name of the nearest color (std_msgs/String); remapping does not move it. */
+const colorNameTopic = (sensor: RosGraphNode) => `${sensor.name}/name`;
+/** Where a BLDC motor sends what it measures (sensor_msgs/JointState). */
+const jointStatesTopic = (motor: RosGraphNode) => `${motor.name}/joint_states`;
+/** sensor_msgs/msg/JointState: the first joint's velocity. */
+const velocityOf = (message: unknown) => asNumber((message as { velocity?: unknown[] } | undefined)?.velocity?.[0]);
+/** A rotor that turns at least this fast (rad/s) counts as spinning. */
+const SPINNING = 10;
+
 /** Converters that read a topic one of the `sources` publishes; `accepts` can also look at that topic. */
 function convertersReading(
   graph: RosGraph,
@@ -131,6 +152,10 @@ function convertersReading(
       .map((n) => n.name),
   );
 }
+
+/** A converter's mode (above or below) as last read, if it has been read. */
+const converterMode = (s: MissionSnapshot, converter: string) =>
+  s.parameters.get(parameterKey({ node: converter, name: 'mode' }));
 
 /** A servo's action: goals go to `<servo>/move`, their states come on its status topic. */
 const actionStatusTopic = (servo: RosGraphNode) => `${servo.name}/move/_action/status`;
@@ -435,6 +460,87 @@ export const MISSIONS: readonly Mission[] = [
       return [...s.staticFrames.values()].some((frame) => servoFrames.has(frame.parent));
     },
   },
+  {
+    id: 'car-early-brake',
+    title: '自動運転車のブレーキを早める',
+    goal: `サンプル「自動運転車」で、障害物が ${STOP_DISTANCE} cm より遠いうちに、車体が止まってブレーキランプも点くようにする。`,
+    learn: '「止まる距離」は、止める安全制御と、ランプを点ける変換ノードがそれぞれのパラメータで持っている。ノードは互いの設定を知らないので、仕組み全体で値をそろえるのは作る人の仕事。',
+    hints: [
+      'メニューの「ファイル」→「サンプルを開く」→「自動運転車」を開く。',
+      `安全制御カードの「しきい値」を 30 にする（止まる距離）。距離センサー front を 25 cm にすると車体は止まるが、ブレーキランプはまだ点かない。`,
+      '変換ノード brake のしきい値も 30 にする（条件は「以下で true」のまま）。両方そろうと、25 cm で止まってランプも点く。',
+    ],
+    isComplete: (s) => {
+      const threshold = controllerThreshold(s);
+      const readings = sensorReadings(s);
+      const near = (topic: string) => {
+        const reading = asNumber(dataOf(freshMessage(s, topic)));
+        return reading !== undefined && reading > STOP_DISTANCE;
+      };
+      const brakes = new Set(
+        [...convertersReading(s.graph, 'sensors', near)].filter((name) => converterMode(s, name) === 'below'),
+      );
+      return (
+        controller(s.graph) !== undefined &&
+        threshold !== undefined &&
+        !emergencyStopOn(s) &&
+        readings.length > 0 &&
+        readings.every((d) => d > STOP_DISTANCE) &&
+        readings.some((d) => d <= threshold) &&
+        everyDiffDriveStopped(s) &&
+        switchedOnBy(s, 'leds', (n) => brakes.has(n.name))
+      );
+    },
+  },
+  {
+    id: 'amr-red-mark',
+    title: '赤い印で止まる',
+    goal: 'サンプル「搬送ロボット」で、床の色センサーが赤を見たら安全制御に車体を止めさせる。色を読んで安全制御へ送るノードは、自分で書く。',
+    learn: '安全制御は「Float32 の距離」を受けるだけで、送り手が距離センサーかどうかを気にしない。色の名前（標準の型 String）を距離に変えるノードを挟めば、プログラムを変えずに止める理由を増やせる。',
+    hints: [
+      'メニューの「ファイル」→「サンプルを開く」→「搬送ロボット」を開く。カラーセンサー floor は、見ている色の名前を /color_sensors/floor/name（std_msgs/String）に送っている。',
+      '「ノード作成」で、ひな形「受けて加工して送る」を追加する。受けるのを String（from std_msgs.msg import String）の /color_sensors/floor/name に、送るのを Float32 の /floor_mark/distance に変える。',
+      "受けた msg.data が 'red' なら Float32(data=0.0)、そうでなければ Float32(data=100.0) を送る。実行したら、グラフにノードが現れるのを確かめる。",
+      '安全制御の入力の「結線変更」で /floor_mark/distance を追加する（パラメータ extra_sensor_topics）。カラーセンサー floor の色を赤にすると止まる。',
+      '/emergency_stop は非常停止スイッチ estop がいつも false を送っているので、そこへ true を送っても打ち消される。',
+    ],
+    isComplete: (s) => {
+      const red = new Set(
+        devices(s.graph, 'color_sensors')
+          .map(colorNameTopic)
+          .filter((topic) => dataOf(freshMessage(s, topic)) === 'red'),
+      );
+      const listening = new Set(controller(s.graph)?.subscribing ?? []);
+      const ownInput = s.graph.nodes.some(
+        (n) =>
+          n.kind === 'external' &&
+          n.subscribing.some((topic) => red.has(topic)) &&
+          n.publishing.some((topic) => listening.has(topic)),
+      );
+      return ownInput && everyDiffDriveStopped(s);
+    },
+  },
+  {
+    id: 'drone-throttle',
+    title: '4 つのプロペラを 1 つの指令で回す',
+    goal: 'サンプル「ドローン」で、4 つのブラシレスモーターが同じ 1 つのトピックの指令を受けるようにつなぎ変え、そのトピックに 1 回送ってプロペラを全部回す。',
+    learn: '受ける側の入力トピックを同じ名前にそろえれば、1 つのメッセージが全員に届く。また、指令（command）を送っても、測った速さ（joint_states）はすぐには追いつかない。',
+    hints: [
+      'メニューの「ファイル」→「サンプルを開く」→「ドローン」を開く。',
+      '4 つの BLDC モーターの「結線変更」で、入力トピックをすべて同じ名前（例: /drone/throttle）にする。',
+      '「トピック送信」でトピックに /drone/throttle を選び、{ "data": 50 } を「単発送信」する（型は std_msgs/msg/Float64）。',
+      'カードで、指令は 50 rad/s なのに、実際の速さが少しずつ追いつくのを確かめる。',
+    ],
+    isComplete: (s) => {
+      const rotors = devices(s.graph, 'bldc_motors');
+      if (rotors.length < 2) return false;
+      const shared = rotors[0].subscribing.filter((topic) => rotors.every((r) => r.subscribing.includes(topic)));
+      return (
+        shared.length > 0 &&
+        rotors.every((r) => Math.abs(velocityOf(freshMessage(s, jointStatesTopic(r))) ?? 0) >= SPINNING)
+      );
+    },
+  },
 ];
 
 export function missionById(id: string): Mission {
@@ -445,7 +551,9 @@ export function missionById(id: string): Mission {
 
 /** Parameters the missions look at: only those of nodes that are running. */
 export function watchedParameters(graph: RosGraph): WatchedParameter[] {
-  return controller(graph) ? [{ node: CONTROLLER, name: 'threshold' }] : [];
+  const watched: WatchedParameter[] = controller(graph) ? [{ node: CONTROLLER, name: 'threshold' }] : [];
+  for (const n of devices(graph, 'converters')) watched.push({ node: n.name, name: 'mode' });
+  return watched;
 }
 
 /** Topics whose messages the missions look at, with the type each one carries. */
@@ -454,6 +562,9 @@ export function watchedTopics(graph: RosGraph): { name: string; type: string }[]
   for (const n of devices(graph, 'sensors')) for (const t of n.publishing) topics.set(t, MessageTypes.float32);
   for (const n of devices(graph, 'motors')) for (const t of n.subscribing) topics.set(t, MessageTypes.twist);
   for (const n of devices(graph, 'servos')) topics.set(actionStatusTopic(n), MessageTypes.goalStatusArray);
+  for (const n of devices(graph, 'diff_drives')) for (const t of n.subscribing) topics.set(t, MessageTypes.twist);
+  for (const n of devices(graph, 'color_sensors')) topics.set(colorNameTopic(n), MessageTypes.string);
+  for (const n of devices(graph, 'bldc_motors')) topics.set(jointStatesTopic(n), MessageTypes.jointState);
   // An LED or buzzer wired to a sensor or motor topic by mistake must not change how that topic is read.
   for (const outputs of ['leds', 'buzzers'] as const) {
     for (const n of devices(graph, outputs)) {

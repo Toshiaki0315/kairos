@@ -65,4 +65,23 @@ describe('SafetyControllerCard', () => {
 
     expect(screen.getByRole('checkbox', { name: '安全制御' })).not.toBeChecked();
   });
+
+  it('lets the wiring be edited only once the topics wired now have been read', async () => {
+    // Typed in before the read came back, the form used to drop what it read and clear the rest.
+    const client = new FakeRosClient();
+    const reads = slowReads(client);
+    renderCard(client);
+    fireEvent.click(screen.getByRole('button', { name: '安全制御の結線を変更' }));
+
+    expect(screen.getByRole('textbox', { name: '追加の入力トピック' })).toBeDisabled();
+    expect(screen.getByRole('textbox', { name: '追加の出力トピック' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: '結線を適用' })).toBeDisabled();
+
+    await reads.answer('extra_sensor_topics', []);
+    await reads.answer('extra_motor_topics', ['/diff_drives/base/cmd_vel']);
+
+    expect(screen.getByRole('textbox', { name: '追加の入力トピック' })).toBeEnabled();
+    expect(screen.getByRole('textbox', { name: '追加の出力トピック' })).toHaveValue('/diff_drives/base/cmd_vel');
+    expect(screen.getByRole('button', { name: '結線を適用' })).toBeEnabled();
+  });
 });

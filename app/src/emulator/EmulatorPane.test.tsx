@@ -1259,6 +1259,8 @@ describe('EmulatorPane', () => {
   it('wires extra topics into the safety controller', async () => {
     const { client } = setup();
     fireEvent.click(screen.getByRole('button', { name: '安全制御の結線を変更' }));
+    // The form opens once the topics wired now have been read.
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '追加の入力トピック' })).toBeEnabled());
 
     fireEvent.change(screen.getByRole('textbox', { name: '追加の入力トピック' }), {
       target: { value: '/my_custom_distance, /other ' },

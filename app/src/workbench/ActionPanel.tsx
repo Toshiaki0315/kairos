@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { errorMessage } from '../emulator/errors';
-import type { ActionGoal, ActionStatus, RosClient } from '../ros/types';
+import { ActionConnectionLostError, type ActionGoal, type ActionStatus, type RosClient } from '../ros/types';
 import { appendLog, formatMessage, parseMessageJson, type Message } from './injector';
 
 export interface ActionPanelProps {
@@ -32,6 +32,8 @@ const PHASE_LABELS: Record<Phase, string> = {
 };
 const LOG_LABELS: Record<ActionStatus, string> = { succeeded: '成功', canceled: 'キャンセル', aborted: '中断' };
 
+const CONNECTION_LOST = '接続が切れました。ゴールの結果は受け取れません。';
+
 const clock = () => new Date().toLocaleTimeString('ja-JP', { hour12: false });
 const show = (value: unknown) => JSON.stringify(value, null, 2);
 
@@ -61,7 +63,7 @@ export function ActionPanel({ client, connected, actions }: ActionPanelProps) {
     if (connected || current.current === null) return;
     current.current = null;
     setPhase('failed');
-    setFailure('接続が切れました。ゴールの結果は受け取れません。');
+    setFailure(CONNECTION_LOST);
   }, [connected]);
 
   const onPick = (name: string) => {
@@ -91,7 +93,8 @@ export function ActionPanel({ client, connected, actions }: ActionPanelProps) {
       setLog((prev) => appendLog(prev, `${clock()} ${action} → ${LOG_LABELS[outcome.status]}`));
     } catch (e) {
       if (current.current !== goal) return;
-      const error = errorMessage(e);
+      // The client may give up on the goal before the panel hears the connection is gone.
+      const error = e instanceof ActionConnectionLostError ? CONNECTION_LOST : errorMessage(e);
       setPhase('failed');
       setFailure(error);
       setLog((prev) => appendLog(prev, `${clock()} ${action} → 失敗: ${error}`));

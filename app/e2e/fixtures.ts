@@ -240,3 +240,12 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 });
 
 export { expect };
+
+/** Chooses an item of the application menu by its id, as the user would. */
+export async function chooseMenuItem(electronApp: ElectronApplication, id: string): Promise<void> {
+  await electronApp.evaluate(({ Menu }, itemId) => {
+    const item = Menu.getApplicationMenu()?.getMenuItemById(itemId);
+    if (!item) throw new Error(`no menu item ${itemId}`);
+    item.click();
+  }, id);
+}

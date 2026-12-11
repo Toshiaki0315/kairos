@@ -1,14 +1,15 @@
 import * as ROSLIB from 'roslib';
 import { fromParameterValue, toParameterValue, type RosParameterValue } from './parameters';
-import type {
-  ActionGoal,
-  ActionOutcome,
-  ActionStatus,
-  ParameterValue,
-  RosClient,
-  RosConnectionState,
-  RosPublisher,
-  SubscribeOptions,
+import {
+  ActionConnectionLostError,
+  type ActionGoal,
+  type ActionOutcome,
+  type ActionStatus,
+  type ParameterValue,
+  type RosClient,
+  type RosConnectionState,
+  type RosPublisher,
+  type SubscribeOptions,
 } from './types';
 
 interface RosLike {
@@ -211,6 +212,12 @@ export class RoslibRosClient implements RosClient {
     const id = `send_action_goal:${action}:${++this.goals}`;
     let ended = false;
     const outcome = new Promise<ActionOutcome<TResult>>((resolve, reject) => {
+      const end = () => {
+        ended = true;
+        this.ros.off(id, handler);
+        this.ros.off('close', lost);
+        this.ros.off('error', lost);
+      };
       const handler = (event: unknown) => {
         const message = event as ActionMessage;
         if (message.op === 'action_feedback') {
@@ -218,13 +225,21 @@ export class RoslibRosClient implements RosClient {
           return;
         }
         if (message.op !== 'action_result') return;
-        ended = true;
-        this.ros.off(id, handler);
+        end();
         const status = FINAL_STATUS[message.status];
         if (message.result && status) resolve({ status, result: message.values as TResult });
         else reject(new Error(`${action} failed: ${describeFailure(message.values)}`));
       };
+      // The Ros is reused after a reconnect, where the result of this goal never comes: without
+      // this the handler would stay registered for good.
+      const lost = () => {
+        if (ended) return;
+        end();
+        reject(new ActionConnectionLostError(action));
+      };
       this.ros.on(id, handler);
+      this.ros.on('close', lost);
+      this.ros.on('error', lost);
     });
     this.ros.callOnConnection({ op: 'send_action_goal', id, action, action_type: actionType, args: goal, feedback: true });
     return {

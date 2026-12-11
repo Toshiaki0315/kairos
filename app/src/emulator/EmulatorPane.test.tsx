@@ -24,7 +24,7 @@ function setup(
     <EmulatorPane
       client={client}
       connectionState={client.state}
-      devices={next && { switches: [], leds: [], thermometers: [], lightSensors: [], ultrasonics: [], colorSensors: [], converters: [], servos: [], buzzers: [], ...next }}
+      devices={next && { switches: [], leds: [], thermometers: [], lightSensors: [], ultrasonics: [], imus: [], colorSensors: [], converters: [], servos: [], buzzers: [], ...next }}
       controllerRunning={controller}
       onDevicesChanged={onDevicesChanged}
     />
@@ -44,6 +44,7 @@ const colorSensorCard = (name: string) => screen.getByRole('region', { name: `�
 const thermometerCard = (name: string) => screen.getByRole('region', { name: `温度センサー ${name}` });
 const lightSensorCard = (name: string) => screen.getByRole('region', { name: `照度センサー ${name}` });
 const ultrasonicCard = (name: string) => screen.getByRole('region', { name: `超音波距離センサー ${name}` });
+const imuCard = (name: string) => screen.getByRole('region', { name: `IMU ${name}` });
 const converterCard = (name: string) => screen.getByRole('region', { name: `変換ノード ${name}` });
 const servoCard = (name: string) => screen.getByRole('region', { name: `サーボ ${name}` });
 const buzzerCard = (name: string) => screen.getByRole('region', { name: `ブザー ${name}` });
@@ -77,6 +78,7 @@ describe('EmulatorPane', () => {
       thermometers: ['room'],
       lightSensors: ['window'],
       ultrasonics: ['rear'],
+      imus: ['body'],
       colorSensors: ['eye'],
       converters: ['hot'],
       servos: ['arm'],
@@ -97,7 +99,7 @@ describe('EmulatorPane', () => {
         '加工する',
         '受ける側',
       ]);
-      expect(cardsIn('送る側')).toEqual(['距離センサー front', '超音波距離センサー rear', '温度センサー room', '照度センサー window', 'カラーセンサー eye', 'スイッチ door']);
+      expect(cardsIn('送る側')).toEqual(['距離センサー front', '超音波距離センサー rear', 'IMU body', '温度センサー room', '照度センサー window', 'カラーセンサー eye', 'スイッチ door']);
       expect(cardsIn('加工する')).toEqual(['安全制御', '変換ノード hot']);
       expect(cardsIn('受ける側')).toEqual(['DC モーター main', 'サーボ arm', 'LED desk', 'ブザー bell']);
     });
@@ -105,7 +107,7 @@ describe('EmulatorPane', () => {
     it('says how many cards each group holds', () => {
       setup({ devices: { ...all, sensors: ['front', 'rear'] } });
 
-      expect(header('送る側')).toHaveTextContent('7 台');
+      expect(header('送る側')).toHaveTextContent('8 台');
       expect(header('加工する')).toHaveTextContent('2 台');
       expect(header('受ける側')).toHaveTextContent('4 台');
     });
@@ -434,6 +436,53 @@ describe('EmulatorPane', () => {
     expect(card.getByText(/±inf/)).toBeInTheDocument();
   });
 
+  it('tilts an IMU through its roll, pitch and yaw, and shows the Imu it sends', async () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], imus: ['body'] } });
+    const card = within(imuCard('body'));
+    expect(card.getByTestId('imu-attitude-body')).toHaveTextContent('—');
+    expect(card.getByText('/imus/body/data')).toBeInTheDocument();
+
+    fireEvent.change(card.getByRole('slider', { name: 'IMU body のロール' }), { target: { value: '30' } });
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('/imus/body', 'roll', 30));
+    expect(card.getByText('30°')).toBeInTheDocument();
+    fireEvent.change(card.getByRole('slider', { name: 'IMU body のピッチ' }), { target: { value: '-20' } });
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('/imus/body', 'pitch', -20));
+    fireEvent.change(card.getByRole('slider', { name: 'IMU body のヨー' }), { target: { value: '90' } });
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('/imus/body', 'yaw', 90));
+
+    const diagonal = (v: number) => [v, 0, 0, 0, v, 0, 0, 0, v];
+    act(() =>
+      client.emit('/imus/body/data', {
+        header: { stamp: { sec: 1, nanosec: 0 }, frame_id: 'body_imu' },
+        // Halfway through the turn: roll 30° and turning about x at 90°/s.
+        orientation: { x: 0.2588, y: 0, z: 0, w: 0.9659 },
+        orientation_covariance: diagonal(0.0012),
+        angular_velocity: { x: 1.5708, y: 0, z: 0 },
+        angular_velocity_covariance: diagonal(0.0004),
+        linear_acceleration: { x: 0, y: 4.9033, z: 8.4927 },
+        linear_acceleration_covariance: diagonal(0.01),
+      }),
+    );
+    expect(card.getByTestId('imu-attitude-body')).toHaveTextContent('ロール 30.0°・ピッチ 0.0°・ヨー 0.0°');
+    expect(card.getByTestId('imu-orientation-body')).toHaveTextContent('x 0.2588・y 0.0000・z 0.0000・w 0.9659');
+    expect(card.getByTestId('imu-angular-body')).toHaveTextContent('x 1.57・y 0.00・z 0.00 rad/s');
+    expect(card.getByTestId('imu-acceleration-body')).toHaveTextContent('x 0.00・y 4.90・z 8.49 m/s²');
+    expect(card.getByTestId('imu-covariance-body')).toHaveTextContent('向き 0.0012・角速度 0.0004・加速度 0.0100');
+    expect(card.getByTestId('imu-covariance-body')).toHaveTextContent('body_imu');
+  });
+
+  it('starts the IMU sliders from the attitude the node already has', async () => {
+    const client = new FakeRosClient();
+    client.params.set('/imus/body:roll', 15);
+    client.params.set('/imus/body:pitch', -45);
+    client.params.set('/imus/body:yaw', 170);
+    setup({ client, devices: { sensors: [], motors: [], imus: ['body'] } });
+
+    await waitFor(() => expect(screen.getByRole('slider', { name: 'IMU body のロール' })).toHaveValue('15'));
+    expect(screen.getByRole('slider', { name: 'IMU body のピッチ' })).toHaveValue('-45');
+    expect(screen.getByRole('slider', { name: 'IMU body のヨー' })).toHaveValue('170');
+  });
+
   it('starts an ultrasonic slider from the distance the node already has', async () => {
     const client = new FakeRosClient();
     client.params.set('/ultrasonics/front:distance', 2.5);
@@ -629,13 +678,13 @@ describe('EmulatorPane', () => {
     ]);
     expect(groups).toEqual([
       ['モーター', ['DC モーター', 'サーボ']],
-      ['センサー', ['距離センサー', '超音波距離センサー', '温度センサー', '照度センサー', 'カラーセンサー']],
+      ['センサー', ['距離センサー', '超音波距離センサー', 'IMU', '温度センサー', '照度センサー', 'カラーセンサー']],
       ['その他', ['スイッチ', 'LED', 'ブザー', '変換ノード']],
     ]);
     // Every option is in a group, and the distance sensor is still the one chosen at first.
-    expect(select.querySelectorAll('option')).toHaveLength(11);
+    expect(select.querySelectorAll('option')).toHaveLength(12);
     expect(select).toHaveValue('sensor');
-    expect(screen.getByText('距離センサー・超音波距離センサー・温度センサー・照度センサー・カラーセンサー・スイッチ')).toBeInTheDocument();
+    expect(screen.getByText('距離センサー・超音波距離センサー・IMU・温度センサー・照度センサー・カラーセンサー・スイッチ')).toBeInTheDocument();
     expect(screen.getByText('DC モーター・サーボ・LED・ブザー')).toBeInTheDocument();
   });
 
@@ -645,6 +694,7 @@ describe('EmulatorPane', () => {
     ['thermometer', '温度センサー'],
     ['light_sensor', '照度センサー'],
     ['ultrasonic', '超音波距離センサー'],
+    ['imu', 'IMU'],
     ['color_sensor', 'カラーセンサー'],
     ['converter', '変換ノード'],
     ['servo', 'サーボ'],
@@ -667,6 +717,7 @@ describe('EmulatorPane', () => {
       thermometer: 'thermometers',
       light_sensor: 'lightSensors',
       ultrasonic: 'ultrasonics',
+      imu: 'imus',
       color_sensor: 'colorSensors',
       converter: 'converters',
       servo: 'servos',

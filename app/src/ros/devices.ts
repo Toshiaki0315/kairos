@@ -12,6 +12,7 @@ export type DeviceKind =
   | 'servo'
   | 'buzzer'
   | 'ultrasonic'
+  | 'imu'
   | 'color_sensor'
   | 'controller';
 export type HardwareKind = Exclude<DeviceKind, 'controller'>;
@@ -29,6 +30,7 @@ export interface DeviceNames {
   servos: string[];
   buzzers: string[];
   ultrasonics: string[];
+  imus: string[];
   colorSensors: string[];
 }
 
@@ -48,6 +50,7 @@ const NAMESPACES: Record<HardwareKind, string> = {
   servo: '/servos',
   buzzer: '/buzzers',
   ultrasonic: '/ultrasonics',
+  imu: '/imus',
   color_sensor: '/color_sensors',
 };
 
@@ -113,6 +116,11 @@ export function ultrasonicTopic(name: string): string {
   return `/ultrasonics/${name}/range`;
 }
 
+/** Where an IMU publishes what it feels (sensor_msgs/Imu). */
+export function imuTopic(name: string): string {
+  return `/imus/${name}/data`;
+}
+
 /** What a converter reads (std_msgs/Float32) by default. */
 export function converterInputTopic(name: string): string {
   return `/converters/${name}/input`;
@@ -156,6 +164,7 @@ export function devicesFromGraph(nodeNames: string[]): DeviceNames {
     servos: pick('/servos'),
     buzzers: pick('/buzzers'),
     ultrasonics: pick('/ultrasonics'),
+    imus: pick('/imus'),
     colorSensors: pick('/color_sensors'),
   };
 }

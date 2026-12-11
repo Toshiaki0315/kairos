@@ -7,6 +7,7 @@ export const MessageTypes = {
   twist: 'geometry_msgs/msg/Twist',
   goalStatusArray: 'action_msgs/msg/GoalStatusArray',
   range: 'sensor_msgs/msg/Range',
+  imu: 'sensor_msgs/msg/Imu',
   colorRGBA: 'std_msgs/msg/ColorRGBA',
   string: 'std_msgs/msg/String',
 } as const;
@@ -32,6 +33,25 @@ export interface RangeMessage {
   min_range: number;
   max_range: number;
   range: number | null;
+}
+
+interface Vector3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** sensor_msgs/Imu. Each covariance is a row-major 3×3 matrix. */
+export interface ImuMessage {
+  header: { stamp: { sec: number; nanosec: number }; frame_id: string };
+  orientation: { x: number; y: number; z: number; w: number };
+  orientation_covariance: number[];
+  /** rad/s, in the IMU's own axes. */
+  angular_velocity: Vector3;
+  angular_velocity_covariance: number[];
+  /** m/s², in the IMU's own axes; at rest, only the push against gravity. */
+  linear_acceleration: Vector3;
+  linear_acceleration_covariance: number[];
 }
 
 /** std_msgs/ColorRGBA: each channel from 0 to 1. */

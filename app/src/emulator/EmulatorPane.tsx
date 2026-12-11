@@ -7,6 +7,7 @@ import { ConverterCard } from './ConverterCard';
 import { DeviceGroup } from './DeviceGroup';
 import { errorMessage } from './errors';
 import { LedCard } from './LedCard';
+import { ImuCard } from './ImuCard';
 import { LightSensorCard } from './LightSensorCard';
 import { ColorSensorCard } from './ColorSensorCard';
 import { MotorCard } from './MotorCard';
@@ -67,7 +68,7 @@ export function EmulatorPane({
 
       {/* In the order the data flows: who sends it, who works on it, who receives it. */}
       {devices && (
-        <DeviceGroup title="送る側" kinds="距離センサー・超音波距離センサー・温度センサー・照度センサー・カラーセンサー・スイッチ">
+        <DeviceGroup title="送る側" kinds="距離センサー・超音波距離センサー・IMU・温度センサー・照度センサー・カラーセンサー・スイッチ">
           {devices.sensors.map((name) => (
             <SensorCard
               key={name}
@@ -86,6 +87,16 @@ export function EmulatorPane({
               connected={connected}
               onError={onDeviceError}
               onRemove={() => onRemove('ultrasonic', name)}
+            />
+          ))}
+          {devices.imus.map((name) => (
+            <ImuCard
+              key={name}
+              client={client}
+              name={name}
+              connected={connected}
+              onError={onDeviceError}
+              onRemove={() => onRemove('imu', name)}
             />
           ))}
           {devices.thermometers.map((name) => (

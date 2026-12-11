@@ -19,6 +19,7 @@ import {
   thermometerTopic,
   lightSensorTopic,
   ultrasonicTopic,
+  imuTopic,
   ledLightTopic,
   colorSensorInputTopic,
   colorSensorOutputTopic,
@@ -44,6 +45,8 @@ describe('device names', () => {
     expect(lightSensorTopic('window')).toBe('/light_sensors/window/illuminance');
     expect(deviceNode('ultrasonic', 'front')).toBe('/ultrasonics/front');
     expect(ultrasonicTopic('front')).toBe('/ultrasonics/front/range');
+    expect(deviceNode('imu', 'body')).toBe('/imus/body');
+    expect(imuTopic('body')).toBe('/imus/body/data');
     expect(ledLightTopic('desk')).toBe('/leds/desk/light');
     expect(deviceNode('color_sensor', 'eye')).toBe('/color_sensors/eye');
     expect(colorSensorInputTopic('eye')).toBe('/color_sensors/eye/input');
@@ -66,6 +69,7 @@ describe('device names', () => {
       thermometers: [],
       lightSensors: [],
       ultrasonics: [],
+      imus: [],
       colorSensors: [],
       converters: [],
       servos: [],
@@ -83,6 +87,7 @@ describe('device names', () => {
       thermometers: [],
       lightSensors: [],
       ultrasonics: [],
+      imus: [],
       colorSensors: [],
       converters: [],
       servos: [],
@@ -98,6 +103,11 @@ describe('device names', () => {
   it('finds light sensors among the node names of the graph', () => {
     const nodes = ['/light_sensors/window', '/light_sensors/desk', '/sensors/front'];
     expect(devicesFromGraph(nodes)).toMatchObject({ lightSensors: ['desk', 'window'], sensors: ['front'] });
+  });
+
+  it('finds IMUs among the node names of the graph', () => {
+    const nodes = ['/imus/body', '/imus/arm', '/sensors/front'];
+    expect(devicesFromGraph(nodes)).toMatchObject({ imus: ['arm', 'body'], sensors: ['front'] });
   });
 
   it('finds ultrasonic sensors among the node names of the graph', () => {

@@ -8,6 +8,7 @@ import { DeviceGroup } from './DeviceGroup';
 import { errorMessage } from './errors';
 import { LedCard } from './LedCard';
 import { LightSensorCard } from './LightSensorCard';
+import { ColorSensorCard } from './ColorSensorCard';
 import { MotorCard } from './MotorCard';
 import { SafetyControllerCard } from './SafetyControllerCard';
 import { SensorCard } from './SensorCard';
@@ -65,7 +66,7 @@ export function EmulatorPane({
 
       {/* In the order the data flows: who sends it, who works on it, who receives it. */}
       {devices && (
-        <DeviceGroup title="送る側" kinds="距離センサー・温度センサー・照度センサー・スイッチ">
+        <DeviceGroup title="送る側" kinds="距離センサー・温度センサー・照度センサー・カラーセンサー・スイッチ">
           {devices.sensors.map((name) => (
             <SensorCard
               key={name}
@@ -94,6 +95,16 @@ export function EmulatorPane({
               connected={connected}
               onError={onDeviceError}
               onRemove={() => onRemove('light_sensor', name)}
+            />
+          ))}
+          {devices.colorSensors.map((name) => (
+            <ColorSensorCard
+              key={name}
+              client={client}
+              name={name}
+              connected={connected}
+              onError={onDeviceError}
+              onRemove={() => onRemove('color_sensor', name)}
             />
           ))}
           {devices.switches.map((name) => (

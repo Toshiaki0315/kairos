@@ -18,6 +18,10 @@ import {
   switchTopic,
   thermometerTopic,
   lightSensorTopic,
+  ledLightTopic,
+  colorSensorInputTopic,
+  colorSensorOutputTopic,
+  colorSensorNameTopic,
 } from './devices';
 
 describe('device names', () => {
@@ -37,6 +41,11 @@ describe('device names', () => {
     expect(converterOutputTopic('hot')).toBe('/converters/hot/output');
     expect(deviceNode('light_sensor', 'window')).toBe('/light_sensors/window');
     expect(lightSensorTopic('window')).toBe('/light_sensors/window/illuminance');
+    expect(ledLightTopic('desk')).toBe('/leds/desk/light');
+    expect(deviceNode('color_sensor', 'eye')).toBe('/color_sensors/eye');
+    expect(colorSensorInputTopic('eye')).toBe('/color_sensors/eye/input');
+    expect(colorSensorOutputTopic('eye')).toBe('/color_sensors/eye/color');
+    expect(colorSensorNameTopic('eye')).toBe('/color_sensors/eye/name');
     expect(deviceNode('servo', 'arm')).toBe('/servos/arm');
     expect(deviceNode('buzzer', 'alarm')).toBe('/buzzers/alarm');
     expect(servoTopic('arm')).toBe('/servos/arm/angle');
@@ -53,6 +62,7 @@ describe('device names', () => {
       leds: [],
       thermometers: [],
       lightSensors: [],
+      colorSensors: [],
       converters: [],
       servos: [],
       buzzers: [],
@@ -68,6 +78,7 @@ describe('device names', () => {
       leds: ['alarm', 'desk'],
       thermometers: [],
       lightSensors: [],
+      colorSensors: [],
       converters: [],
       servos: [],
       buzzers: [],
@@ -82,6 +93,11 @@ describe('device names', () => {
   it('finds light sensors among the node names of the graph', () => {
     const nodes = ['/light_sensors/window', '/light_sensors/desk', '/sensors/front'];
     expect(devicesFromGraph(nodes)).toMatchObject({ lightSensors: ['desk', 'window'], sensors: ['front'] });
+  });
+
+  it('finds color sensors among the node names of the graph', () => {
+    const nodes = ['/color_sensors/eye', '/color_sensors/arm', '/leds/desk'];
+    expect(devicesFromGraph(nodes)).toMatchObject({ colorSensors: ['arm', 'eye'], leds: ['desk'] });
   });
 
   it('finds servos and buzzers among the node names of the graph', () => {

@@ -146,6 +146,18 @@ def test_light_sensors_are_added_listed_hosted_and_removed(harness):
     assert list(response.light_sensors) == []
 
 
+def test_color_sensors_are_added_listed_hosted_and_removed(harness):
+    assert harness.add_device('color_sensor', 'eye').success
+
+    response = harness.call(harness.list, ListDevices.Request())
+    assert list(response.color_sensors) == ['eye']
+    assert '/color_sensors/eye' in harness.hosted_names()
+
+    assert harness.remove_device('color_sensor', 'eye').success
+    response = harness.call(harness.list, ListDevices.Request())
+    assert list(response.color_sensors) == []
+
+
 def test_servos_and_buzzers_are_added_listed_hosted_and_removed(harness):
     assert harness.add_device('servo', 'arm').success
     assert harness.add_device('buzzer', 'alarm').success

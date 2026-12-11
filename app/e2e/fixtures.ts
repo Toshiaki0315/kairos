@@ -39,6 +39,10 @@ export class KaiRos {
     return this.page.getByRole('region', { name: `温度センサー ${name}`, exact: true });
   }
 
+  colorSensor(name: string): Locator {
+    return this.page.getByRole('region', { name: `カラーセンサー ${name}`, exact: true });
+  }
+
   lightSensor(name: string): Locator {
     return this.page.getByRole('region', { name: `照度センサー ${name}`, exact: true });
   }
@@ -65,7 +69,17 @@ export class KaiRos {
 
   /** Adds a device through the form at the top of the emulator. */
   async addDevice(
-    kind: 'sensor' | 'motor' | 'switch' | 'led' | 'thermometer' | 'light_sensor' | 'converter' | 'servo' | 'buzzer',
+    kind:
+      | 'sensor'
+      | 'motor'
+      | 'switch'
+      | 'led'
+      | 'thermometer'
+      | 'light_sensor'
+      | 'converter'
+      | 'servo'
+      | 'buzzer'
+      | 'color_sensor',
     name: string,
   ): Promise<void> {
     await this.label('種類').selectOption(kind);

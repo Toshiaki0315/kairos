@@ -9,13 +9,16 @@
 | `/safety_controller` | Sub / Pub | Sub: 全 `/sensors/*/distance`<br>Pub: 全 `/motors/*/cmd_vel` | `Float32` -> `Twist` | 最も近いセンサーの距離 <= 20.0 で `linear.x = 0.0`、それ以外は `0.5`。センサーが 0 台のとき、`/emergency_stop` が `true` のときは停止（4 章） |
 | `/motors/<name>` | Sub / Pub | Sub: `/motors/<name>/cmd_vel`<br>Pub: `/motors/<name>/speed` | `Twist` -> `Float32` | `{"linear": {"x": 0.5, "y": 0, "z": 0}}` を受け、実際の速度 `{"data": 0.5}` を 10 Hz で送る |
 | `/switches/<name>` | Publisher | `/switches/<name>/pressed` | `std_msgs/msg/Bool` | パラメータ `pressed` を 10 Hz で送る（`{"data": true}`）。GUI のボタンで押す・離す |
-| `/leds/<name>` | Subscriber | `/leds/<name>/on` | `std_msgs/msg/Bool` | `true` を受けている間だけ点灯する。点灯・消灯が変わるとログに出す |
+| `/leds/<name>` | Subscriber | `/leds/<name>/on` | `std_msgs/msg/Bool` | `true` を受けている間だけ、パラメータ `color` の色で点灯する。点灯・消灯が変わるとログに出す |
+| `/leds/<name>` | Publisher | `/leds/<name>/light` | `std_msgs/msg/ColorRGBA` | 出している光を 10 Hz で送る: 点灯中は `color` の色、消灯中は黒（r・g・b が 0）。`a` は 1。結線変更では動かない |
 | `/thermometers/<name>` | Publisher | `/thermometers/<name>/temperature` | `std_msgs/msg/Float32` | パラメータ `temperature`（-20〜60 °C、既定 20）を 10 Hz で送る |
 | `/light_sensors/<name>` | Publisher | `/light_sensors/<name>/illuminance` | `std_msgs/msg/Float32` | パラメータ `illuminance`（0〜1000 lx、既定 500）を 10 Hz で送る |
+| `/color_sensors/<name>` | Publisher | `/color_sensors/<name>/color`, `/color_sensors/<name>/name` | `std_msgs/msg/ColorRGBA`, `std_msgs/msg/String` | 見ている色を 10 Hz で送る。ふだんは前にある物の色（パラメータ `color`）を見る。入力（`topic`）に光（`ColorRGBA`）が届いている間は、その光を見る。最後の光から 0.5 秒届かないと、前にある物に戻る。`name` には、いちばん近い色の名前（red / blue / green / yellow / orange / white / black）を送る |
+| `/color_sensors/<name>` | Subscriber | `/color_sensors/<name>/input` | `std_msgs/msg/ColorRGBA` | 見る光。LED の `/leds/<name>/light` につなぐと、その LED の光を測る |
 | `/converters/<name>` | Sub / Pub | Sub: `/converters/<name>/input`<br>Pub: `/converters/<name>/output` | `Float32` -> `Bool` | 入力を受けるたびに、しきい値以上（`mode: below` のときは以下）なら `true`、それ以外なら `false` を送る（変換ノード） |
 | `/servos/<name>` | Sub / Pub | Sub: `/servos/<name>/angle`<br>Pub: `/servos/<name>/position` | `std_msgs/msg/Float32` | 受けた角度に腕を回す。0〜180° の外は端で止め、範囲を出るたびに 1 回警告する。起動時は 90°。腕の実際の角度を `/servos/<name>/position` に 10 Hz で送る（入力を結線変更しても、このトピックは動かない） |
 | `/buzzers/<name>` | Subscriber | `/buzzers/<name>/on` | `std_msgs/msg/Bool` | `true` を受けている間だけ鳴る。鳴る・止まるが変わるとログに出す。GUI ではカードの表示で示す。カードの「音を出す」（既定はオフ、保存しない）を入れると、鳴っている間だけ Web Audio で 880 Hz の音を出す |
-| `/device_manager` | Service | — | `kairos_interfaces/srv/*` | センサー・モーター・スイッチ・LED・温度センサー・照度センサー・変換ノード・サーボ・ブザーの起動と停止（1.2 参照） |
+| `/device_manager` | Service | — | `kairos_interfaces/srv/*` | センサー・モーター・スイッチ・LED・温度センサー・照度センサー・変換ノード・サーボ・ブザー・カラーセンサーの起動と停止（1.2 参照） |
 | `/graph_inspector` | Service | — | `kairos_interfaces/srv/GetGraph` | GUI が描くグラフを 1 回の呼び出しで返す（1.3 参照） |
 
 - 安全制御はファンイン（複数センサー → 1 ノード）とファンアウト（1 ノード → モーターごとの別トピック）を担う。
@@ -40,9 +43,9 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 
 | Service | Type | Request | Response |
 | :--- | :--- | :--- | :--- |
-| `/device_manager/add_device` | `kairos_interfaces/srv/AddDevice` | `kind` (`sensor` / `motor` / `switch` / `led` / `thermometer` / `light_sensor` / `converter` / `servo` / `buzzer`), `name` | `success`, `message` |
+| `/device_manager/add_device` | `kairos_interfaces/srv/AddDevice` | `kind` (`sensor` / `motor` / `switch` / `led` / `thermometer` / `light_sensor` / `converter` / `servo` / `buzzer` / `color_sensor`), `name` | `success`, `message` |
 | `/device_manager/remove_device` | `kairos_interfaces/srv/RemoveDevice` | `kind`, `name` | `success`, `message` |
-| `/device_manager/list_devices` | `kairos_interfaces/srv/ListDevices` | — | `sensors[]`, `motors[]`, `controllers[]`, `switches[]`, `leds[]`, `thermometers[]`, `converters[]`, `servos[]`, `buzzers[]`, `light_sensors[]` |
+| `/device_manager/list_devices` | `kairos_interfaces/srv/ListDevices` | — | `sensors[]`, `motors[]`, `controllers[]`, `switches[]`, `leds[]`, `thermometers[]`, `converters[]`, `servos[]`, `buzzers[]`, `light_sensors[]`, `color_sensors[]` |
 
 - 名前は英小文字・数字・`_` の 1〜16 文字で、英小文字から始める。同じ種類で同じ名前は使えない。種類ごとに最大 8 台。
 - 失敗時は `success = false` と理由を `message` に返す。
@@ -57,16 +60,16 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 ## 2. GUI Layout
 - **Header**: Colima / ROS 2 の接続ステータス表示、起動・停止コントロール
 - **Left Pane (Emulator)**:
-  - デバイスの追加フォーム（種類と名前）。種類の名前は、カードの見出しと同じ具体的な名前にする。種類はグループに分けて並べる: 「モーター」（DC モーター・サーボ）、「センサー」（距離センサー・温度センサー・照度センサー）、「その他」（スイッチ・LED・ブザー・変換ノード）。最初に選ばれているのは距離センサー
+  - デバイスの追加フォーム（種類と名前）。種類の名前は、カードの見出しと同じ具体的な名前にする。種類はグループに分けて並べる: 「モーター」（DC モーター・サーボ）、「センサー」（距離センサー・温度センサー・照度センサー・カラーセンサー）、「その他」（スイッチ・LED・ブザー・変換ノード）。最初に選ばれているのは距離センサー
   - 距離センサーごとのスライダー（0cm 〜 100cm）と削除ボタン
   - 安全制御ノードの有効/無効トグル
   - DC モーターごとの回転アニメーション（`linear.x` に比例して回転速度が変化）と削除ボタン
-  - カードは、データの流れの順に 3 つのグループに分けて並べる: 「送る側」（距離センサー・温度センサー・照度センサー・スイッチ）→「加工する」（安全制御・変換ノード）→「受ける側」（DC モーター・サーボ・LED・ブザー）。見出しには台数を表示し、押すとグループを折りたためる。折りたたんでもカードは動き続け、表示していた値を保つ。デバイスのないグループは表示しない。折りたたみの状態は保存しない
+  - カードは、データの流れの順に 3 つのグループに分けて並べる: 「送る側」（距離センサー・温度センサー・照度センサー・カラーセンサー・スイッチ）→「加工する」（安全制御・変換ノード）→「受ける側」（DC モーター・サーボ・LED・ブザー）。見出しには台数を表示し、押すとグループを折りたためる。折りたたんでもカードは動き続け、表示していた値を保つ。デバイスのないグループは表示しない。折りたたみの状態は保存しない
 - **Right Pane (Visualizer)**:
   - React Flow によるノード・トピックグラフ（実際の ROS グラフから描画し、デバイスの増減に追従する）
   - グラフは、最初は全体が枠に収まる大きさで表示する（この自動の大きさは 1 倍まで、縮小は 0.1 倍まで）。デバイスが増えて横に広がっても、端が切れない。グラフの形が変わったとき（ノードやトピックの増減）と、枠の大きさが変わったとき（ウィンドウ・ミッションの欄）は、全体表示に戻る
   - グラフの右下に、表示を変えるボタンを置く: 拡大・縮小（1 回ごとに 1.2 倍。0.1〜2 倍）、全体表示、等倍（1 倍。ノードの文字が本来の大きさになる）と、いまの倍率（%）。ボタンは React Flow の `Controls` を使い、名前は日本語にする（`ariaLabelConfig`）。ホイールかピンチで拡大・縮小、ドラッグで移動、ダブルクリックで拡大もできる（React Flow の既定の操作）
-  - 線を引いて結線する（Create Edge）: トピック（または、トピックを 1 つだけ Publish しているノード）の右の端子から、入力を持つデバイス（モーター・LED・ブザー・サーボ・変換ノード）の左の端子へドラッグすると、受け手の `topic` パラメータをそのトピックに変える。受け手の入力は 1 つなので、元の線は消える
+  - 線を引いて結線する（Create Edge）: トピック（または、トピックを 1 つだけ Publish しているノード）の右の端子から、入力を持つデバイス（モーター・LED・ブザー・サーボ・変換ノード・カラーセンサー）の左の端子へドラッグすると、受け手の `topic` パラメータをそのトピックに変える。受け手の入力は 1 つなので、元の線は消える
     - 型が合わない線（例: `Float32` のトピックから LED）は引かず、両方の型を示して理由を表示する。すでにある線、自分の出力を自分の入力につなぐ線も同じ
     - 安全制御は入力が複数あるため対象にしない（カードの「結線変更」で追加する）。出力トピックを変える操作も、カードの「結線変更」で行う
     - 結果（「つなぎました: … → …」または理由）はグラフの左下に表示し、グラフの余白をクリックすると消える。Emulator のカードの入力トピックの表示も追従する
@@ -120,6 +123,9 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | `/thermometers/<name>` | `topic` | string | `~/temperature` | 出力トピック |
 | `/light_sensors/<name>` | `illuminance` | double | `500.0` | 明るさ（lx）。0〜1000 の外は拒否する |
 | `/light_sensors/<name>` | `topic` | string | `~/illuminance` | 出力トピック |
+| `/color_sensors/<name>` | `color` | string | `white` | 前にある物の色。red / blue / green / yellow / orange / white / black のほかは拒否する |
+| `/color_sensors/<name>` | `topic` | string | `~/input` | 入力トピック（`ColorRGBA`）。LED の `/leds/<name>/light` にすると、その LED の光を測る |
+| `/color_sensors/<name>` | `output_topic` | string | `~/color` | 出力トピック（`ColorRGBA`）。色の名前の `~/name` は動かない |
 | `/converters/<name>` | `threshold` | double | `30.0` | 入力と比べる値 |
 | `/converters/<name>` | `mode` | string | `above` | `above`: しきい値以上で `true`（暑い）。`below`: しきい値以下で `true`（近い・暗い）。ほかの値は拒否する |
 | `/converters/<name>` | `topic` | string | `~/input` | 入力トピック（`Float32`）。温度センサー・照度センサー・距離センサーの出力にする |
@@ -127,6 +133,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | `/servos/<name>` | `topic` | string | `~/angle` | 入力トピック（`Float32`）。距離センサーの出力にすると、距離に合わせて腕が動く |
 | `/buzzers/<name>` | `topic` | string | `~/on` | 入力トピック（`Bool`）。スイッチや変換ノードの出力にする |
 | `/leds/<name>` | `topic` | string | `~/on` | 入力トピック。スイッチの出力トピックにすると、スイッチで点灯する |
+| `/leds/<name>` | `color` | string | `red` | 点灯したときの色。red / blue / green / yellow / orange / white のほかは拒否する。カードのプルダウンで変える |
 | `/motors/<name>` | `cmd_timeout` | double | `0.5` | この秒数のあいだ指令が来なければ停止する（ウォッチドッグ）。`0` で無効。負の値は拒否する |
 | `/safety_controller` | `sensor_timeout` | double | `1.0` | この秒数より古いセンサー値は使わない |
 | `/safety_controller` | `extra_sensor_topics` | string[] | `[]` | 自動で見つけるもの以外に購読する距離トピック |

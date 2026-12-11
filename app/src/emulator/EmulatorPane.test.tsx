@@ -17,6 +17,7 @@ function setup(
     devices?: Devices | null;
     client?: FakeRosClient;
     controller?: boolean;
+    controllerOutputs?: string[];
     setupFiles?: SetupFileApi;
   } = {},
 ) {
@@ -27,19 +28,23 @@ function setup(
   client.services.set('/device_manager/remove_device', () => ({ success: true, message: 'removed' }));
   const onDevicesChanged = vi.fn();
   const devices = options.devices === undefined ? { sensors: ['front'], motors: ['main'] } : options.devices;
-  const pane = (next: Devices | null, controller: boolean) => (
+  const pane = (next: Devices | null, controller: boolean, outputs?: string[]) => (
     <EmulatorPane
       client={client}
       connectionState={client.state}
       devices={next && { switches: [], leds: [], thermometers: [], lightSensors: [], ultrasonics: [], imus: [], lidars: [], gps: [], steppers: [], bldcMotors: [], linearActuators: [], diffDrives: [], colorSensors: [], converters: [], servos: [], buzzers: [], ...next }}
       controllerRunning={controller}
+      controllerOutputs={outputs}
       onDevicesChanged={onDevicesChanged}
       setupFiles={options.setupFiles}
     />
   );
-  const utils = render(pane(devices, options.controller ?? true));
-  const update = (next: Devices | null, controller = options.controller ?? true) =>
-    utils.rerender(pane(next, controller));
+  const utils = render(pane(devices, options.controller ?? true, options.controllerOutputs));
+  const update = (
+    next: Devices | null,
+    controller = options.controller ?? true,
+    outputs = options.controllerOutputs,
+  ) => utils.rerender(pane(next, controller, outputs));
   return { client, onDevicesChanged, update, ...utils };
 }
 
@@ -608,6 +613,30 @@ describe('EmulatorPane', () => {
     const stopped = client.published.length;
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(client.published.length).toBe(stopped);
+  });
+
+  it('leaves a differential drive base to the safety controller while it sends to its input', async () => {
+    const rover = { sensors: [], motors: [], diffDrives: ['rover'] };
+    const { client, update } = setup({ devices: rover, controllerOutputs: [] });
+    const card = within(diffDriveCard('rover'));
+    const forward = () => card.getByRole('slider', { name: '差動二輪 rover の前進の速さ' });
+    fireEvent.change(forward(), { target: { value: '0.2' } });
+
+    update(rover, true, ['/motors/main/cmd_vel', '/diff_drives/rover/cmd_vel']);
+
+    expect(forward()).toBeDisabled();
+    expect(forward()).toHaveValue('0');
+    expect(card.getByRole('slider', { name: '差動二輪 rover の曲がる速さ' })).toBeDisabled();
+    expect(card.getByRole('button', { name: '差動二輪 rover を止める' })).toBeDisabled();
+    expect(card.getByText(/安全制御がこの入力トピックへ送っています/)).toBeInTheDocument();
+    // The held command is no longer sent over the controller's.
+    const sent = client.published.length;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(client.published.length).toBe(sent);
+
+    update(rover, false, []);
+    expect(forward()).toBeEnabled();
+    expect(card.queryByText(/安全制御がこの入力トピックへ送っています/)).not.toBeInTheDocument();
   });
 
   it('shows the odometry of a differential drive base next to where it really is', async () => {
@@ -1403,7 +1432,8 @@ describe('saving and loading the setup', () => {
     expect(calls.slice(0, 3).map(([service]) => service)).toEqual(Array(3).fill('/device_manager/remove_device'));
     expect(calls).toContainEqual(['/device_manager/add_device', { kind: 'diff_drive', name: 'base' }]);
     expect(client.params.get('/converters/brake:output_topic')).toBe('/leds/brake/on');
-    expect(client.params.get('/safety_controller:extra_motor_topics')).toEqual(['/diff_drives/base/cmd_vel']);
+    // The controller finds the diff drive itself, so the sample does not wire it in.
+    expect(client.params.has('/safety_controller:extra_motor_topics')).toBe(false);
     expect(onDevicesChanged).toHaveBeenCalled();
   });
 

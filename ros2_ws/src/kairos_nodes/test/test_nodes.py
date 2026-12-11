@@ -6,6 +6,7 @@ from rclpy.parameter import Parameter
 from ros_helpers import spin_until
 from std_msgs.msg import Bool, Float32
 
+from kairos_nodes.diff_drive import VirtualDiffDriveNode
 from kairos_nodes.distance_sensor import DistanceSensorNode
 from kairos_nodes.safety_controller import SafetyControllerNode
 from kairos_nodes.virtual_motor import VirtualMotorNode
@@ -115,14 +116,14 @@ class MotorProbe(Node):
     with as_motor=False it is a plain observer such as rosbridge or `ros2 topic echo`.
     """
 
-    def __init__(self, name, as_motor=True):
+    def __init__(self, name, as_motor=True, namespace='/motors'):
         if as_motor:
-            super().__init__(name, namespace='/motors')
+            super().__init__(name, namespace=namespace)
         else:
             super().__init__(f'observer_{name}')
         self.values = []
         self.create_subscription(
-            Twist, f'/motors/{name}/cmd_vel', lambda m: self.values.append(m.linear.x), 10
+            Twist, f'{namespace}/{name}/cmd_vel', lambda m: self.values.append(m.linear.x), 10
         )
 
     def last(self):
@@ -192,6 +193,32 @@ def test_an_observer_of_a_cmd_vel_topic_is_not_taken_for_a_motor(ros):
     front = sensor(ros, 'front', 80.0)
     motor = ros.add(MotorProbe('main'))
     observer = ros.add(MotorProbe('ghost', as_motor=False))
+
+    assert spin_until([controller, front, motor, observer], lambda: len(motor.values) >= 10)
+    assert observer.values == []
+
+
+def test_safety_controller_drives_a_diff_drive_base_and_lets_go_once_it_is_gone(ros):
+    controller = ros.add(SafetyControllerNode())
+    front = sensor(ros, 'front', 80.0)
+    base = ros.add(VirtualDiffDriveNode('base'))
+    observer = ros.add(MotorProbe('base', as_motor=False, namespace='/diff_drives'))
+    nodes = [controller, front, base, observer]
+
+    assert spin_until(nodes, lambda: observer.last() == 0.5)
+
+    ros.destroy(base)
+    nodes = [controller, front, observer]
+    assert spin_until(
+        nodes, lambda: controller.count_publishers('/diff_drives/base/cmd_vel') == 0
+    )
+
+
+def test_an_observer_of_a_diff_drive_topic_is_not_taken_for_a_base(ros):
+    controller = ros.add(SafetyControllerNode())
+    front = sensor(ros, 'front', 80.0)
+    motor = ros.add(MotorProbe('main'))
+    observer = ros.add(MotorProbe('ghost', as_motor=False, namespace='/diff_drives'))
 
     assert spin_until([controller, front, motor, observer], lambda: len(motor.values) >= 10)
     assert observer.values == []

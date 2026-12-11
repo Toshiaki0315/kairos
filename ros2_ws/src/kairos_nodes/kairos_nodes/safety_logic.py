@@ -8,7 +8,8 @@ DEFAULT_CRUISE_SPEED = 0.5
 DEFAULT_SENSOR_TIMEOUT = 1.0
 
 _SENSOR_TOPIC = re.compile(r'^/sensors/([^/]+)/distance$')
-_MOTOR_TOPIC = re.compile(r'^/motors/([^/]+)/cmd_vel$')
+# The receivers that take a Twist on <namespace>/<name>/cmd_vel: DC motors and diff drives.
+_RECEIVER_TOPIC = re.compile(r'^(/motors|/diff_drives)/([^/]+)/cmd_vel$')
 
 
 def compute_linear_x(
@@ -49,7 +50,7 @@ def sensor_name_from_topic(topic: str) -> Optional[str]:
     return match.group(1) if match else None
 
 
-def motor_name_from_topic(topic: str) -> Optional[str]:
-    """'/motors/<name>/cmd_vel' -> '<name>', otherwise None."""
-    match = _MOTOR_TOPIC.match(topic)
-    return match.group(1) if match else None
+def receiver_from_topic(topic: str) -> Optional[tuple]:
+    """'/motors/<name>/cmd_vel' or '/diff_drives/<name>/cmd_vel' -> (namespace, name), or None."""
+    match = _RECEIVER_TOPIC.match(topic)
+    return (match.group(1), match.group(2)) if match else None

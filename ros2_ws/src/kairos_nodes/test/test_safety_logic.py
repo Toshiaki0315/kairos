@@ -3,7 +3,7 @@ import pytest
 from kairos_nodes.safety_logic import (
     compute_linear_x,
     fresh_readings,
-    motor_name_from_topic,
+    receiver_from_topic,
     sensor_name_from_topic,
 )
 
@@ -54,16 +54,19 @@ def test_sensor_name_from_topic(topic, name):
 
 
 @pytest.mark.parametrize(
-    ('topic', 'name'),
+    ('topic', 'receiver'),
     [
-        ('/motors/left/cmd_vel', 'left'),
+        ('/motors/left/cmd_vel', ('/motors', 'left')),
+        ('/diff_drives/base/cmd_vel', ('/diff_drives', 'base')),
         ('/motors/left/cmd_vel/extra', None),
+        ('/diff_drives/base/odom', None),
         ('/sensors/left/cmd_vel', None),
+        ('/bldc_motors/a/cmd_vel', None),
         ('/cmd_vel', None),
     ],
 )
-def test_motor_name_from_topic(topic, name):
-    assert motor_name_from_topic(topic) == name
+def test_receiver_from_topic(topic, receiver):
+    assert receiver_from_topic(topic) == receiver
 
 
 def test_emergency_stop_overrides_everything():

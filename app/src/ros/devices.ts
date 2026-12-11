@@ -13,6 +13,7 @@ export type DeviceKind =
   | 'buzzer'
   | 'ultrasonic'
   | 'imu'
+  | 'lidar'
   | 'color_sensor'
   | 'controller';
 export type HardwareKind = Exclude<DeviceKind, 'controller'>;
@@ -31,6 +32,7 @@ export interface DeviceNames {
   buzzers: string[];
   ultrasonics: string[];
   imus: string[];
+  lidars: string[];
   colorSensors: string[];
 }
 
@@ -51,6 +53,7 @@ const NAMESPACES: Record<HardwareKind, string> = {
   buzzer: '/buzzers',
   ultrasonic: '/ultrasonics',
   imu: '/imus',
+  lidar: '/lidars',
   color_sensor: '/color_sensors',
 };
 
@@ -121,6 +124,11 @@ export function imuTopic(name: string): string {
   return `/imus/${name}/data`;
 }
 
+/** Where a LiDAR publishes its scans (sensor_msgs/LaserScan). */
+export function lidarTopic(name: string): string {
+  return `/lidars/${name}/scan`;
+}
+
 /** What a converter reads (std_msgs/Float32) by default. */
 export function converterInputTopic(name: string): string {
   return `/converters/${name}/input`;
@@ -165,6 +173,7 @@ export function devicesFromGraph(nodeNames: string[]): DeviceNames {
     buzzers: pick('/buzzers'),
     ultrasonics: pick('/ultrasonics'),
     imus: pick('/imus'),
+    lidars: pick('/lidars'),
     colorSensors: pick('/color_sensors'),
   };
 }

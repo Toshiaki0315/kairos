@@ -18,9 +18,20 @@ export interface ActionOutcome<TResult> {
   result: TResult;
 }
 
+/** Why a goal's outcome rejects when the connection ended before its result came. */
+export class ActionConnectionLostError extends Error {
+  constructor(action: string) {
+    super(`${action} failed: the connection ended before the result`);
+    this.name = 'ActionConnectionLostError';
+  }
+}
+
 /** A goal sent to an action server. */
 export interface ActionGoal<TResult> {
-  /** Resolves when the goal ends. Rejects when it was not carried out at all (rejected, no server). */
+  /**
+   * Resolves when the goal ends. Rejects when it was not carried out at all (rejected, no server),
+   * or with ActionConnectionLostError when the connection ended before the result.
+   */
   outcome: Promise<ActionOutcome<TResult>>;
   /** Asks the server to stop working on the goal; the outcome then usually ends as 'canceled'. */
   cancel(): void;

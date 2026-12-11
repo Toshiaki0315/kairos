@@ -149,6 +149,16 @@ describe('ActionPanel', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('接続が切れました');
   });
 
+  it('says the connection was lost when the client gives up on the goal before the panel sees it', async () => {
+    const { client } = setup();
+    pickAndSend(client);
+
+    await act(async () => client.goals[0].loseConnection());
+
+    expect(status()).toHaveTextContent('失敗');
+    expect(screen.getByRole('alert')).toHaveTextContent('接続が切れました。ゴールの結果は受け取れません。');
+  });
+
   it('keeps the choice when the action leaves the graph, but cannot send to it', () => {
     const { client, rerender } = setup();
     fireEvent.change(picker(), { target: { value: MOVE.name } });

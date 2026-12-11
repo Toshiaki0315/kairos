@@ -1,12 +1,13 @@
 import { vi, type Mock } from 'vitest';
-import type {
-  ActionGoal,
-  ActionOutcome,
-  ParameterValue,
-  RosClient,
-  RosConnectionState,
-  RosPublisher,
-  SubscribeOptions,
+import {
+  ActionConnectionLostError,
+  type ActionGoal,
+  type ActionOutcome,
+  type ParameterValue,
+  type RosClient,
+  type RosConnectionState,
+  type RosPublisher,
+  type SubscribeOptions,
 } from '../types';
 
 /** In-memory RosClient for unit tests. */
@@ -48,6 +49,8 @@ export class FakeRosClient implements RosClient {
     feedback: (values: unknown) => void;
     finish: (outcome: ActionOutcome<unknown>) => void;
     fail: (reason: string) => void;
+    /** Ends the goal as the client does when the connection ends before the result. */
+    loseConnection: () => void;
     cancelRequested: boolean;
   }[] = [];
 
@@ -59,9 +62,11 @@ export class FakeRosClient implements RosClient {
   ): ActionGoal<TResult> {
     let finish!: (outcome: ActionOutcome<unknown>) => void;
     let fail!: (reason: string) => void;
+    let loseConnection!: () => void;
     const outcome = new Promise<ActionOutcome<TResult>>((resolve, reject) => {
       finish = (value) => resolve(value as ActionOutcome<TResult>);
       fail = (reason) => reject(new Error(`${action} failed: ${reason}`));
+      loseConnection = () => reject(new ActionConnectionLostError(action));
     });
     const sent = {
       action,
@@ -70,6 +75,7 @@ export class FakeRosClient implements RosClient {
       feedback: (values: unknown) => onFeedback(values as TFeedback),
       finish,
       fail,
+      loseConnection,
       cancelRequested: false,
     };
     this.goals.push(sent);

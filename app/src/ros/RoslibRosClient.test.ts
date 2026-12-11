@@ -397,6 +397,42 @@ describe('RoslibRosClient', () => {
       await expect(goal.outcome).rejects.toThrow('/servos/arm/move failed: Action goal was rejected');
     });
 
+    it.each(['close', 'error'])(
+      'stops listening and rejects when the connection ends (%s) before the result',
+      async (event) => {
+        // The same Ros is reused after a reconnect, and the result of this goal will never come.
+        const { ros, goal, id } = send();
+
+        ros.emit(event);
+
+        await expect(goal.outcome).rejects.toThrow('/servos/arm/move failed: the connection ended before the result');
+        expect(ros.handlers.get(id)).toEqual([]);
+        expect(ros.handlers.get('close')).toHaveLength(1);
+        expect(ros.handlers.get('error')).toHaveLength(1);
+      },
+    );
+
+    it('stops watching the connection once the result has come', async () => {
+      const { ros, goal, id } = send();
+
+      ros.emit(id, { op: 'action_result', id, action: ACTION, values: { angle: 30 }, status: 4, result: true });
+      await goal.outcome;
+
+      // Only the client's own connection listeners are left.
+      expect(ros.handlers.get('close')).toHaveLength(1);
+      expect(ros.handlers.get('error')).toHaveLength(1);
+    });
+
+    it('does not ask to cancel a goal whose connection ended', async () => {
+      const { ros, goal } = send();
+      ros.emit('close');
+      await goal.outcome.catch(() => {});
+
+      goal.cancel();
+
+      expect(ros.sent).toHaveLength(1);
+    });
+
     it('asks rosbridge to cancel the goal', () => {
       const { ros, goal, id } = send();
 

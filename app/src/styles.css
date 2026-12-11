@@ -45,7 +45,6 @@ input[type='range'], input[type='checkbox'] { accent-color: var(--accent); paddi
   display: flex; align-items: center; gap: 10px;
   padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--border);
 }
-.header h1 { font-size: 18px; margin: 0; }
 button.mode { font-size: 12px; color: var(--purple); background: var(--purple-soft); border: 1px solid var(--purple); border-radius: 6px; padding: 2px 8px; }
 button.mode-mission { color: var(--orange); background: var(--orange-soft); border-color: var(--orange); }
 .header button.start:not(:disabled) { background: var(--green); border-color: var(--green); color: #fff; }

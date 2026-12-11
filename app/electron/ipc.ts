@@ -16,6 +16,8 @@ export const IpcChannels = {
   launchFollow: 'launch:follow',
   launchUnfollow: 'launch:unfollow',
   launchOutput: 'launch:output',
+  setupSave: 'setup:save',
+  setupOpen: 'setup:open',
 } as const;
 
 /** Result of an invoke call; errors are serialized as messages so the renderer can display them. */
@@ -63,6 +65,23 @@ export interface LaunchApi {
   onOutput(listener: (chunk: string) => void): () => void;
 }
 
+/** Where a setup file was saved, or that the user canceled, or why it failed. */
+export type SetupSaveResult = { ok: true; path: string } | { ok: false; canceled: true } | { ok: false; error: string };
+
+/** The text of the setup file the user opened, or that they canceled, or why it failed. */
+export type SetupOpenResult =
+  | { ok: true; path: string; text: string }
+  | { ok: false; canceled: true }
+  | { ok: false; error: string };
+
+/** Saves and opens setup files (the devices running and their parameters) where the user picks. */
+export interface SetupFileApi {
+  /** Asks where to save, then writes `text` there. */
+  save(text: string): Promise<SetupSaveResult>;
+  /** Asks for a file, then reads it. */
+  open(): Promise<SetupOpenResult>;
+}
+
 /** API exposed to the renderer as window.kairos via contextBridge. */
 export interface KairosApi {
   container: {
@@ -74,4 +93,5 @@ export interface KairosApi {
   console: ConsoleApi;
   nodes: NodeRunnerApi;
   launch: LaunchApi;
+  setup: SetupFileApi;
 }

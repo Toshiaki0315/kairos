@@ -1,6 +1,7 @@
 import { useCallback, useState } from 'react';
 import { SAFETY_CONTROLLER_DEVICE, addDevice, removeDevice, type DeviceKind, type DeviceNames } from '../ros/devices';
 import type { RosClient, RosConnectionState } from '../ros/types';
+import type { SetupFileApi } from '../../electron/ipc';
 import { AddDeviceForm } from './AddDeviceForm';
 import { BldcMotorCard } from './BldcMotorCard';
 import { BuzzerCard } from './BuzzerCard';
@@ -19,6 +20,7 @@ import { MotorCard } from './MotorCard';
 import { SafetyControllerCard } from './SafetyControllerCard';
 import { SensorCard } from './SensorCard';
 import { ServoCard } from './ServoCard';
+import { SetupBar } from './SetupBar';
 import { StepperCard } from './StepperCard';
 import { SwitchCard } from './SwitchCard';
 import { ThermometerCard } from './ThermometerCard';
@@ -33,6 +35,8 @@ export interface EmulatorPaneProps {
   controllerRunning: boolean;
   /** Called after a device was added or removed, so the graph can be re-read right away. */
   onDevicesChanged: () => void;
+  /** Saves and opens setup files; defaults to the one the KaiRos app provides, and is missing outside it. */
+  setupFiles?: SetupFileApi;
 }
 
 export function EmulatorPane({
@@ -41,6 +45,7 @@ export function EmulatorPane({
   devices,
   controllerRunning,
   onDevicesChanged,
+  setupFiles = window.kairos?.setup,
 }: EmulatorPaneProps) {
   const connected = connectionState === 'connected';
   const [error, setError] = useState<string | null>(null);
@@ -69,6 +74,17 @@ export function EmulatorPane({
   return (
     <div className="emulator">
       <AddDeviceForm connected={connected} onAdd={onAdd} />
+      {setupFiles && (
+        <SetupBar
+          client={client}
+          api={setupFiles}
+          devices={devices}
+          controllerRunning={controllerRunning}
+          connected={connected}
+          onError={setError}
+          onLoaded={onDevicesChanged}
+        />
+      )}
 
       {devices === null && <p className="placeholder">デバイスを読み込んでいます…（ROS 2 への接続を待っています）</p>}
 

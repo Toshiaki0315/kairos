@@ -35,7 +35,6 @@ export function ContainerHeader({ rosState, graph, mode, onModeChange }: Contain
 
   return (
     <header className="header">
-      <h1>KaiRos</h1>
       <ModeSwitch mode={mode} onChange={onModeChange} />
       <span className={`status status-${state}`} aria-live="polite">
         {view.label}

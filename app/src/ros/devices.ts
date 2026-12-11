@@ -46,6 +46,28 @@ export interface DeviceNames {
   colorSensors: string[];
 }
 
+/** Which list of DeviceNames holds each kind, in the order the lists are declared. */
+export const DEVICE_NAME_KEYS: Record<HardwareKind, keyof DeviceNames> = {
+  sensor: 'sensors',
+  motor: 'motors',
+  switch: 'switches',
+  led: 'leds',
+  thermometer: 'thermometers',
+  light_sensor: 'lightSensors',
+  converter: 'converters',
+  servo: 'servos',
+  buzzer: 'buzzers',
+  ultrasonic: 'ultrasonics',
+  imu: 'imus',
+  lidar: 'lidars',
+  gps: 'gps',
+  stepper: 'steppers',
+  bldc_motor: 'bldcMotors',
+  linear_actuator: 'linearActuators',
+  diff_drive: 'diffDrives',
+  color_sensor: 'colorSensors',
+};
+
 interface DeviceResponse {
   success: boolean;
   message: string;

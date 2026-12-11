@@ -1,0 +1,79 @@
+import type { SetupOpenResult, SetupSaveResult } from '../ipc';
+
+/** A setup file is a short JSON list of devices; anything larger is not one. */
+export const MAX_SETUP_BYTES = 1024 * 1024;
+const DEFAULT_FILE_NAME = 'kairos-setup.json';
+const FILTERS = [{ name: 'KaiRos の組み合わせ', extensions: ['json'] }];
+
+/** The parts of Electron's dialog module SetupFiles uses, so tests can play them. */
+export interface SetupDialogs {
+  showSaveDialog(options: {
+    title: string;
+    defaultPath: string;
+    filters: typeof FILTERS;
+  }): Promise<{ canceled: boolean; filePath?: string }>;
+  showOpenDialog(options: {
+    title: string;
+    defaultPath: string;
+    properties: ['openFile'];
+    filters: typeof FILTERS;
+  }): Promise<{ canceled: boolean; filePaths: string[] }>;
+}
+
+export interface SetupFileSystem {
+  writeFile(path: string, text: string): Promise<void>;
+  readFile(path: string): Promise<string>;
+  /** The size of the file in bytes. */
+  size(path: string): Promise<number>;
+}
+
+const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/**
+ * Saves and opens setup files (the devices running and their parameters) where the user picks.
+ * The renderer gets only the text; it never names a path itself.
+ */
+export class SetupFiles {
+  private lastPath: string | null = null;
+
+  constructor(
+    private readonly dialogs: SetupDialogs,
+    private readonly fs: SetupFileSystem,
+    private readonly documentsDir: () => string,
+  ) {}
+
+  async save(text: string): Promise<SetupSaveResult> {
+    const picked = await this.dialogs.showSaveDialog({
+      title: '組み合わせを保存',
+      defaultPath: this.lastPath ?? `${this.documentsDir()}/${DEFAULT_FILE_NAME}`,
+      filters: FILTERS,
+    });
+    if (picked.canceled || !picked.filePath) return { ok: false, canceled: true };
+    try {
+      await this.fs.writeFile(picked.filePath, text);
+    } catch (e) {
+      return { ok: false, error: message(e) };
+    }
+    this.lastPath = picked.filePath;
+    return { ok: true, path: picked.filePath };
+  }
+
+  async open(): Promise<SetupOpenResult> {
+    const picked = await this.dialogs.showOpenDialog({
+      title: '組み合わせを読み込む',
+      defaultPath: this.lastPath ?? this.documentsDir(),
+      properties: ['openFile'],
+      filters: FILTERS,
+    });
+    const path = picked.filePaths[0];
+    if (picked.canceled || !path) return { ok: false, canceled: true };
+    try {
+      if ((await this.fs.size(path)) > MAX_SETUP_BYTES) return { ok: false, error: '大きすぎるファイルです（1 MB まで）' };
+      const text = await this.fs.readFile(path);
+      this.lastPath = path;
+      return { ok: true, path, text };
+    } catch (e) {
+      return { ok: false, error: message(e) };
+    }
+  }
+}

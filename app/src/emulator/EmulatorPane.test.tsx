@@ -5,13 +5,20 @@ import type { DeviceNames } from '../ros/devices';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
 import { setDeviceTopic } from '../ros/wiring';
 import { EmulatorPane } from './EmulatorPane';
+import type { SetupFileApi } from '../../electron/ipc';
 
 const TWIST = (x: number) => ({ linear: { x, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } });
 
 type Devices = Pick<DeviceNames, 'sensors' | 'motors'> & Partial<DeviceNames>;
 
 function setup(
-  options: { connected?: boolean; devices?: Devices | null; client?: FakeRosClient; controller?: boolean } = {},
+  options: {
+    connected?: boolean;
+    devices?: Devices | null;
+    client?: FakeRosClient;
+    controller?: boolean;
+    setupFiles?: SetupFileApi;
+  } = {},
 ) {
   const client = options.client ?? new FakeRosClient();
   const connected = options.connected ?? true;
@@ -27,6 +34,7 @@ function setup(
       devices={next && { switches: [], leds: [], thermometers: [], lightSensors: [], ultrasonics: [], imus: [], lidars: [], gps: [], steppers: [], bldcMotors: [], linearActuators: [], diffDrives: [], colorSensors: [], converters: [], servos: [], buzzers: [], ...next }}
       controllerRunning={controller}
       onDevicesChanged={onDevicesChanged}
+      setupFiles={options.setupFiles}
     />
   );
   const utils = render(pane(devices, options.controller ?? true));
@@ -1323,5 +1331,129 @@ describe('EmulatorPane', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('saving and loading the setup', () => {
+  const saveButton = () => screen.getByRole('button', { name: '組み合わせを保存' });
+  const loadButton = () => screen.getByRole('button', { name: '組み合わせを読み込む' });
+
+  function files(open: SetupFileApi['open'] = vi.fn(async () => ({ ok: false as const, canceled: true as const }))) {
+    return {
+      save: vi.fn(async (_text: string) => ({ ok: true as const, path: '/docs/lab.json' })),
+      open,
+    } satisfies SetupFileApi;
+  }
+
+  function serve(client: FakeRosClient, node: string, parameters: Record<string, number | string | boolean>) {
+    client.services.set(`${node}/list_parameters`, () => ({ result: { names: Object.keys(parameters) } }));
+    client.services.set(`${node}/get_parameters`, (request) => ({
+      values: (request.names as string[]).map((name) => {
+        const v = parameters[name];
+        if (typeof v === 'number') return { type: 3, double_value: v };
+        if (typeof v === 'boolean') return { type: 1, bool_value: v };
+        return { type: 4, string_value: v };
+      }),
+    }));
+  }
+
+  it('is not offered outside the app, where there is no way to pick a file', () => {
+    setup();
+    expect(screen.queryByRole('button', { name: '組み合わせを保存' })).not.toBeInTheDocument();
+  });
+
+  it('saves the devices running now with their parameters to the file the user picks', async () => {
+    const client = new FakeRosClient();
+    serve(client, '/sensors/front', { distance: 35, topic: '~/distance' });
+    serve(client, '/motors/main', { topic: '~/cmd_vel', cmd_timeout: 0.5 });
+    serve(client, '/safety_controller', { enabled: true, threshold: 20 });
+    const setupFiles = files();
+    setup({ client, setupFiles });
+
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('保存しました: lab.json（デバイス 3 台）'));
+    const saved = JSON.parse(setupFiles.save.mock.calls[0][0]);
+    expect(saved).toEqual({
+      format: 'kairos-setup',
+      version: 1,
+      devices: [
+        { kind: 'sensor', name: 'front', parameters: { distance: 35, topic: '~/distance' } },
+        { kind: 'motor', name: 'main', parameters: { topic: '~/cmd_vel', cmd_timeout: 0.5 } },
+        { kind: 'controller', name: 'safety_controller', parameters: { enabled: true, threshold: 20 } },
+      ],
+    });
+  });
+
+  it('replaces the devices with those of the file it opens, and sets their parameters', async () => {
+    const text = JSON.stringify({
+      format: 'kairos-setup',
+      version: 1,
+      devices: [{ kind: 'led', name: 'desk', parameters: { color: 'green' } }],
+    });
+    const { client, onDevicesChanged } = setup({
+      setupFiles: files(vi.fn(async () => ({ ok: true as const, path: '/docs/lab.json', text }))),
+    });
+
+    fireEvent.click(loadButton());
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('読み込みました: lab.json（デバイス 1 台）'));
+    const calls = client.callService.mock.calls.map(([service, , request]) => [service, request]);
+    expect(calls).toEqual([
+      ['/device_manager/remove_device', { kind: 'sensor', name: 'front' }],
+      ['/device_manager/remove_device', { kind: 'motor', name: 'main' }],
+      ['/device_manager/remove_device', { kind: 'controller', name: 'safety_controller' }],
+      ['/device_manager/add_device', { kind: 'led', name: 'desk' }],
+    ]);
+    expect(client.params.get('/leds/desk:color')).toBe('green');
+    expect(onDevicesChanged).toHaveBeenCalled();
+  });
+
+  it('touches nothing when the file is not a setup, and says why', async () => {
+    const { client } = setup({
+      setupFiles: files(vi.fn(async () => ({ ok: true as const, path: '/docs/other.json', text: '{"name":"x"}' }))),
+    });
+
+    fireEvent.click(loadButton());
+
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent('読み込めません: KaiRos の組み合わせのファイルではありません'),
+    );
+    expect(client.callService).not.toHaveBeenCalled();
+  });
+
+  it('says what it could not load, and loads the rest', async () => {
+    const text = JSON.stringify({
+      format: 'kairos-setup',
+      version: 1,
+      devices: [
+        { kind: 'led', name: 'desk', parameters: {} },
+        { kind: 'led', name: 'hall', parameters: {} },
+      ],
+    });
+    const { client } = setup({
+      devices: { sensors: [], motors: [] },
+      controller: false,
+      setupFiles: files(vi.fn(async () => ({ ok: true as const, path: '/docs/lab.json', text }))),
+    });
+    client.services.set('/device_manager/add_device', ({ name }) =>
+      name === 'hall' ? { success: false, message: 'too many leds' } : { success: true, message: '' },
+    );
+
+    fireEvent.click(loadButton());
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('led hall を追加できません: too many leds'));
+    expect(screen.getByRole('status')).toHaveTextContent('読み込みました: lab.json（デバイス 1 台）');
+  });
+
+  it('does nothing when the dialog is canceled', async () => {
+    const setupFiles = files();
+    const { client } = setup({ setupFiles });
+
+    fireEvent.click(loadButton());
+
+    await waitFor(() => expect(setupFiles.open).toHaveBeenCalled());
+    expect(client.callService).not.toHaveBeenCalled();
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
   });
 });

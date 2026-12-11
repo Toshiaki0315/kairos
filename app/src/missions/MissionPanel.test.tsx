@@ -184,4 +184,49 @@ describe('MissionPanel', () => {
     setup();
     expect(screen.getByText(`達成 0 / ${MISSIONS.length}`)).toBeInTheDocument();
   });
+
+  describe('the sample a mission starts from', () => {
+    const open = (name: string) => within(detail()).getByRole('button', { name });
+
+    it('opens it once asked to, after saying the devices running are replaced', () => {
+      const onOpenSample = vi.fn();
+      render(<MissionPanel client={new FakeRosClient()} graph={ONE_SENSOR} onOpenSample={onOpenSample} />);
+      fireEvent.click(missionButton(/自動運転車のブレーキを早める/));
+
+      fireEvent.click(open('サンプル「自動運転車」を開く'));
+      expect(within(detail()).getByText(/いま動いているデバイスは、サンプルのデバイスと入れ替わります/)).toBeInTheDocument();
+      expect(onOpenSample).not.toHaveBeenCalled();
+
+      fireEvent.click(open('やめる'));
+      expect(within(detail()).queryByText(/入れ替わります/)).not.toBeInTheDocument();
+      expect(onOpenSample).not.toHaveBeenCalled();
+
+      fireEvent.click(open('サンプル「自動運転車」を開く'));
+      fireEvent.click(open('入れ替えて開く'));
+      expect(onOpenSample).toHaveBeenCalledWith('car');
+      expect(within(detail()).queryByText(/入れ替わります/)).not.toBeInTheDocument();
+    });
+
+    it('forgets an unanswered question when another mission is chosen', () => {
+      render(<MissionPanel client={new FakeRosClient()} graph={ONE_SENSOR} onOpenSample={vi.fn()} />);
+      fireEvent.click(missionButton(/自動運転車のブレーキを早める/));
+      fireEvent.click(open('サンプル「自動運転車」を開く'));
+
+      fireEvent.click(missionButton(/赤い印で止まる/));
+
+      expect(within(detail()).queryByText(/入れ替わります/)).not.toBeInTheDocument();
+      expect(open('サンプル「搬送ロボット」を開く')).toBeInTheDocument();
+    });
+
+    it('is offered only for missions that start from a sample, and only where samples can be opened', () => {
+      const { rerender } = render(<MissionPanel client={new FakeRosClient()} graph={ONE_SENSOR} onOpenSample={vi.fn()} />);
+      expect(within(detail()).queryByRole('button', { name: /サンプル/ })).not.toBeInTheDocument();
+
+      fireEvent.click(missionButton(/4 つのプロペラ/));
+      expect(open('サンプル「ドローン」を開く')).toBeInTheDocument();
+
+      rerender(<MissionPanel client={new FakeRosClient()} graph={ONE_SENSOR} />);
+      expect(within(detail()).queryByRole('button', { name: /サンプル/ })).not.toBeInTheDocument();
+    });
+  });
 });

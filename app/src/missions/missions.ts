@@ -48,6 +48,8 @@ export interface Mission {
   /** The ROS idea the mission is about. */
   learn: string;
   hints: string[];
+  /** The id of the sample (src/emulator/samples.ts) the mission starts from, if any. */
+  sample?: string;
   isComplete: (snapshot: MissionSnapshot) => boolean;
 }
 
@@ -463,10 +465,11 @@ export const MISSIONS: readonly Mission[] = [
   {
     id: 'car-early-brake',
     title: '自動運転車のブレーキを早める',
+    sample: 'car',
     goal: `サンプル「自動運転車」で、障害物が ${STOP_DISTANCE} cm より遠いうちに、車体が止まってブレーキランプも点くようにする。`,
     learn: '「止まる距離」は、止める安全制御と、ランプを点ける変換ノードがそれぞれのパラメータで持っている。ノードは互いの設定を知らないので、仕組み全体で値をそろえるのは作る人の仕事。',
     hints: [
-      'メニューの「ファイル」→「サンプルを開く」→「自動運転車」を開く。',
+      'この欄の「サンプル「自動運転車」を開く」か、メニューの「ファイル」→「サンプルを開く」→「自動運転車」で開く。',
       `安全制御カードの「しきい値」を 30 にする（止まる距離）。距離センサー front を 25 cm にすると車体は止まるが、ブレーキランプはまだ点かない。`,
       '変換ノード brake のしきい値も 30 にする（条件は「以下で true」のまま）。両方そろうと、25 cm で止まってランプも点く。',
     ],
@@ -495,10 +498,11 @@ export const MISSIONS: readonly Mission[] = [
   {
     id: 'amr-red-mark',
     title: '赤い印で止まる',
+    sample: 'amr',
     goal: 'サンプル「搬送ロボット」で、床の色センサーが赤を見たら安全制御に車体を止めさせる。色を読んで安全制御へ送るノードは、自分で書く。',
     learn: '安全制御は「Float32 の距離」を受けるだけで、送り手が距離センサーかどうかを気にしない。色の名前（標準の型 String）を距離に変えるノードを挟めば、プログラムを変えずに止める理由を増やせる。',
     hints: [
-      'メニューの「ファイル」→「サンプルを開く」→「搬送ロボット」を開く。カラーセンサー floor は、見ている色の名前を /color_sensors/floor/name（std_msgs/String）に送っている。',
+      'この欄の「サンプル「搬送ロボット」を開く」か、メニューの「ファイル」→「サンプルを開く」→「搬送ロボット」で開く。カラーセンサー floor は、見ている色の名前を /color_sensors/floor/name（std_msgs/String）に送っている。',
       '「ノード作成」で、ひな形「受けて加工して送る」を追加する。受けるのを String（from std_msgs.msg import String）の /color_sensors/floor/name に、送るのを Float32 の /floor_mark/distance に変える。',
       "受けた msg.data が 'red' なら Float32(data=0.0)、そうでなければ Float32(data=100.0) を送る。実行したら、グラフにノードが現れるのを確かめる。",
       '安全制御の入力の「結線変更」で /floor_mark/distance を追加する（パラメータ extra_sensor_topics）。カラーセンサー floor の色を赤にすると止まる。',
@@ -523,10 +527,11 @@ export const MISSIONS: readonly Mission[] = [
   {
     id: 'drone-throttle',
     title: '4 つのプロペラを 1 つの指令で回す',
+    sample: 'drone',
     goal: 'サンプル「ドローン」で、4 つのブラシレスモーターが同じ 1 つのトピックの指令を受けるようにつなぎ変え、そのトピックに 1 回送ってプロペラを全部回す。',
     learn: '受ける側の入力トピックを同じ名前にそろえれば、1 つのメッセージが全員に届く。また、指令（command）を送っても、測った速さ（joint_states）はすぐには追いつかない。',
     hints: [
-      'メニューの「ファイル」→「サンプルを開く」→「ドローン」を開く。',
+      'この欄の「サンプル「ドローン」を開く」か、メニューの「ファイル」→「サンプルを開く」→「ドローン」で開く。',
       '4 つの BLDC モーターの「結線変更」で、入力トピックをすべて同じ名前（例: /drone/throttle）にする。',
       '「トピック送信」でトピックに /drone/throttle を選び、{ "data": 50 } を「単発送信」する（型は std_msgs/msg/Float64）。',
       'カードで、指令は 50 rad/s なのに、実際の速さが少しずつ追いつくのを確かめる。',

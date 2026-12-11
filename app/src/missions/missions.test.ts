@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RosGraph } from '../ros/rosGraph';
+import { SAMPLES } from '../emulator/samples';
 import { deviceGraph } from '../test/rosGraphFixtures';
 import type { ParameterValue } from '../ros/types';
 import {
@@ -102,6 +103,17 @@ describe('missions', () => {
       expect(mission.goal).not.toBe('');
       expect(mission.learn).not.toBe('');
       expect(mission.hints.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('name the sample the robot missions start from, and only samples there are', () => {
+    expect(MISSIONS.filter((m) => m.sample).map((m) => [m.id, m.sample])).toEqual([
+      ['car-early-brake', 'car'],
+      ['amr-red-mark', 'amr'],
+      ['drone-throttle', 'drone'],
+    ]);
+    for (const mission of MISSIONS.filter((m) => m.sample)) {
+      expect(SAMPLES.map((s) => s.id)).toContain(mission.sample);
     }
   });
 

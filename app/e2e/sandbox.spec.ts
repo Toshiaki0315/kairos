@@ -104,6 +104,18 @@ test('the controller keeps how long a reading counts as set on its card', async 
   await expect(slider()).toHaveValue('1');
 });
 
+test('the motor keeps how long it goes on without commands as set on its card', async ({ kairos }) => {
+  const label = 'DC モーター main の指令が途切れて止まるまでの時間';
+  await expect(kairos.label(label)).toHaveValue('0.5');
+  await kairos.setRange(label, 2);
+  await expect(kairos.page.getByRole('region', { name: 'DC モーター main' })).toContainText('2.0 秒');
+
+  // Read back from the motor after a reload. Each test starts with new motors, so nothing to put back.
+  await kairos.page.reload();
+  await kairos.waitUntilReady();
+  await expect(kairos.label(label)).toHaveValue('2');
+});
+
 test('remapping the sensor cuts the wire until the controller listens to the new topic', async ({ kairos }) => {
   await kairos.button('距離センサー front の結線を変更').click();
   await kairos.label('距離センサー front の出力トピック').fill('/my_custom_distance');

@@ -165,6 +165,8 @@ path.diff-truth { fill: none; stroke: var(--muted); stroke-dasharray: 2 1.5; vec
 .wiring input { font-family: var(--mono); }
 .wiring-actions { display: flex; gap: 6px; }
 .motor { display: flex; align-items: center; gap: 16px; }
+.motor-timeout { margin-top: 8px; }
+.motor-timeout .slider-label, .motor-timeout .value { white-space: nowrap; }
 .motion { font-size: 18px; font-weight: bold; margin: 0; }
 .motion-前進 { color: var(--green); }
 .motion-後退 { color: var(--orange); }

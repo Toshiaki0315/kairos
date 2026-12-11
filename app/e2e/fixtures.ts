@@ -43,6 +43,10 @@ export class KaiRos {
     return this.page.getByRole('region', { name: `超音波距離センサー ${name}`, exact: true });
   }
 
+  stepper(name: string): Locator {
+    return this.page.getByRole('region', { name: `ステッピングモーター ${name}`, exact: true });
+  }
+
   gps(name: string): Locator {
     return this.page.getByRole('region', { name: `GPS ${name}`, exact: true });
   }
@@ -99,7 +103,8 @@ export class KaiRos {
       | 'color_sensor'
       | 'imu'
       | 'lidar'
-      | 'gps',
+      | 'gps'
+      | 'stepper',
     name: string,
   ): Promise<void> {
     await this.label('種類').selectOption(kind);

@@ -27,6 +27,7 @@ interface DeviceList {
   imus: string[];
   lidars: string[];
   gps: string[];
+  steppers: string[];
 }
 
 interface DeviceResponse {
@@ -129,6 +130,7 @@ export class Rosbridge {
       ['imu', current.imus],
       ['lidar', current.lidars],
       ['gps', current.gps],
+      ['stepper', current.steppers],
       ['controller', current.controllers],
     ] as const;
     for (const [kind, names] of groups) {

@@ -10,6 +10,8 @@ export const MessageTypes = {
   imu: 'sensor_msgs/msg/Imu',
   laserScan: 'sensor_msgs/msg/LaserScan',
   navSatFix: 'sensor_msgs/msg/NavSatFix',
+  int32: 'std_msgs/msg/Int32',
+  jointState: 'sensor_msgs/msg/JointState',
   colorRGBA: 'std_msgs/msg/ColorRGBA',
   string: 'std_msgs/msg/String',
 } as const;
@@ -88,6 +90,16 @@ export interface NavSatFixMessage {
   position_covariance: number[];
   /** 0 UNKNOWN, 1 APPROXIMATED, 2 DIAGONAL_KNOWN, 3 KNOWN. */
   position_covariance_type: number;
+}
+
+/** sensor_msgs/JointState: one entry per joint, at the same index in each list. */
+export interface JointStateMessage {
+  header: { stamp: { sec: number; nanosec: number }; frame_id: string };
+  name: string[];
+  /** rad for a joint that turns, m for one that slides. */
+  position: number[];
+  velocity: number[];
+  effort: number[];
 }
 
 /** std_msgs/ColorRGBA: each channel from 0 to 1. */

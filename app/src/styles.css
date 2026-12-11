@@ -95,6 +95,13 @@ button.mode-mission { color: var(--orange); background: var(--orange-soft); bord
 .gps-position { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 6px; }
 .gps-field { display: flex; align-items: center; gap: 4px; }
 .gps-field input { width: 9em; }
+/* A stepper motor: a dial at the angle it has counted to, and the step buttons. */
+.stepper { display: flex; align-items: center; gap: 12px; margin-top: 6px; }
+.stepper-dial { width: 88px; height: 88px; flex: none; }
+.stepper-face { fill: var(--surface-2); stroke: var(--border); stroke-width: 2; }
+.stepper-zero { stroke: var(--muted); stroke-width: 2; }
+.stepper-needle { stroke: var(--accent); stroke-width: 3; stroke-linecap: round; }
+.stepper-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
 /* A LiDAR scan: one point per beam, inside a circle at range_max. */
 .scan { display: block; width: 100%; max-width: 240px; margin: 8px auto 0; }
 .scan-reach { fill: none; stroke: var(--border); stroke-dasharray: 3 3; }

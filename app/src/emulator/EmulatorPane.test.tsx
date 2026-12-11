@@ -24,7 +24,7 @@ function setup(
     <EmulatorPane
       client={client}
       connectionState={client.state}
-      devices={next && { switches: [], leds: [], thermometers: [], lightSensors: [], ultrasonics: [], imus: [], lidars: [], gps: [], colorSensors: [], converters: [], servos: [], buzzers: [], ...next }}
+      devices={next && { switches: [], leds: [], thermometers: [], lightSensors: [], ultrasonics: [], imus: [], lidars: [], gps: [], steppers: [], colorSensors: [], converters: [], servos: [], buzzers: [], ...next }}
       controllerRunning={controller}
       onDevicesChanged={onDevicesChanged}
     />
@@ -47,6 +47,7 @@ const ultrasonicCard = (name: string) => screen.getByRole('region', { name: `超
 const imuCard = (name: string) => screen.getByRole('region', { name: `IMU ${name}` });
 const lidarCard = (name: string) => screen.getByRole('region', { name: `LiDAR ${name}` });
 const gpsCard = (name: string) => screen.getByRole('region', { name: `GPS ${name}` });
+const stepperCard = (name: string) => screen.getByRole('region', { name: `ステッピングモーター ${name}` });
 const converterCard = (name: string) => screen.getByRole('region', { name: `変換ノード ${name}` });
 const servoCard = (name: string) => screen.getByRole('region', { name: `サーボ ${name}` });
 const buzzerCard = (name: string) => screen.getByRole('region', { name: `ブザー ${name}` });
@@ -83,6 +84,7 @@ describe('EmulatorPane', () => {
       imus: ['body'],
       lidars: ['top'],
       gps: ['roof'],
+      steppers: ['table'],
       colorSensors: ['eye'],
       converters: ['hot'],
       servos: ['arm'],
@@ -105,7 +107,7 @@ describe('EmulatorPane', () => {
       ]);
       expect(cardsIn('送る側')).toEqual(['距離センサー front', '超音波距離センサー rear', 'IMU body', 'LiDAR top', 'GPS roof', '温度センサー room', '照度センサー window', 'カラーセンサー eye', 'スイッチ door']);
       expect(cardsIn('加工する')).toEqual(['安全制御', '変換ノード hot']);
-      expect(cardsIn('受ける側')).toEqual(['DC モーター main', 'サーボ arm', 'LED desk', 'ブザー bell']);
+      expect(cardsIn('受ける側')).toEqual(['DC モーター main', 'サーボ arm', 'ステッピングモーター table', 'LED desk', 'ブザー bell']);
     });
 
     it('says how many cards each group holds', () => {
@@ -113,7 +115,7 @@ describe('EmulatorPane', () => {
 
       expect(header('送る側')).toHaveTextContent('10 台');
       expect(header('加工する')).toHaveTextContent('2 台');
-      expect(header('受ける側')).toHaveTextContent('4 台');
+      expect(header('受ける側')).toHaveTextContent('5 台');
     });
 
     it('folds a group away and opens it again, keeping what its cards show', () => {
@@ -566,6 +568,59 @@ describe('EmulatorPane', () => {
     expect(card.getByTestId('gps-certainty-roof')).toHaveTextContent('分からない（UNKNOWN）');
   });
 
+  it('sends steps to a stepper motor and shows the angle it has counted to', async () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], steppers: ['table'] } });
+    const card = within(stepperCard('table'));
+    expect(card.getByTestId('stepper-position-table')).toHaveTextContent('—');
+    expect(card.getByText('/steppers/table/steps')).toBeInTheDocument();
+    expect(card.getByText('/steppers/table/joint_states')).toBeInTheDocument();
+
+    fireEvent.click(card.getByRole('button', { name: 'ステッピングモーター table に +50 ステップ送る' }));
+    fireEvent.click(card.getByRole('button', { name: 'ステッピングモーター table に -1 ステップ送る' }));
+    expect(client.published).toEqual([
+      { topic: '/steppers/table/steps', messageType: 'std_msgs/msg/Int32', message: { data: 50 } },
+      { topic: '/steppers/table/steps', messageType: 'std_msgs/msg/Int32', message: { data: -1 } },
+    ]);
+
+    fireEvent.change(card.getByRole('slider', { name: 'ステッピングモーター table の速さ' }), { target: { value: '400' } });
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('/steppers/table', 'step_rate', 400));
+    expect(card.getByText('速さ（ステップ/秒）').parentElement).toHaveTextContent('400');
+
+    // Halfway through a quarter turn: 25 steps of 1.8° counted, stepping at 100 steps/s.
+    act(() =>
+      client.emit('/steppers/table/joint_states', {
+        header: { stamp: { sec: 1, nanosec: 0 }, frame_id: '' },
+        name: ['table_joint'],
+        position: [Math.PI / 4],
+        velocity: [Math.PI],
+        effort: [],
+      }),
+    );
+    expect(card.getByTestId('stepper-position-table')).toHaveTextContent('45.0°（0.7854 rad）＝ 25 ステップ');
+    expect(card.getByTestId('stepper-velocity-table')).toHaveTextContent('3.14 rad/s（180.0°/s）');
+    expect(card.getByTestId('stepper-velocity-table')).toHaveTextContent('table_joint');
+    expect(card.getByRole('img', { name: 'ステッピングモーター table の角度' })).toBeInTheDocument();
+  });
+
+  it('sends steps on the topic a stepper motor was rewired to', async () => {
+    const client = new FakeRosClient();
+    client.params.set('/steppers/table:topic', '/my_steps');
+    setup({ client, devices: { sensors: [], motors: [], steppers: ['table'] } });
+    const card = within(stepperCard('table'));
+    await waitFor(() => expect(card.getByText('/my_steps')).toBeInTheDocument());
+
+    fireEvent.click(card.getByRole('button', { name: 'ステッピングモーター table に +200 ステップ送る' }));
+    expect(client.published.at(-1)).toEqual({ topic: '/my_steps', messageType: 'std_msgs/msg/Int32', message: { data: 200 } });
+  });
+
+  it('starts a stepper motor speed slider from the rate the node already has', async () => {
+    const client = new FakeRosClient();
+    client.params.set('/steppers/table:step_rate', 250);
+    setup({ client, devices: { sensors: [], motors: [], steppers: ['table'] } });
+
+    await waitFor(() => expect(screen.getByRole('slider', { name: 'ステッピングモーター table の速さ' })).toHaveValue('250'));
+  });
+
   it('starts the GPS fields from what the node already has', async () => {
     const client = new FakeRosClient();
     client.params.set('/gps/roof:latitude', 43.068661);
@@ -796,15 +851,15 @@ describe('EmulatorPane', () => {
       Array.from(group.querySelectorAll('option')).map((o) => o.textContent),
     ]);
     expect(groups).toEqual([
-      ['モーター', ['DC モーター', 'サーボ']],
+      ['モーター', ['DC モーター', 'サーボ', 'ステッピングモーター']],
       ['センサー', ['距離センサー', '超音波距離センサー', 'IMU', 'LiDAR', 'GPS', '温度センサー', '照度センサー', 'カラーセンサー']],
       ['その他', ['スイッチ', 'LED', 'ブザー', '変換ノード']],
     ]);
     // Every option is in a group, and the distance sensor is still the one chosen at first.
-    expect(select.querySelectorAll('option')).toHaveLength(14);
+    expect(select.querySelectorAll('option')).toHaveLength(15);
     expect(select).toHaveValue('sensor');
     expect(screen.getByText('距離センサー・超音波距離センサー・IMU・LiDAR・GPS・温度センサー・照度センサー・カラーセンサー・スイッチ')).toBeInTheDocument();
-    expect(screen.getByText('DC モーター・サーボ・LED・ブザー')).toBeInTheDocument();
+    expect(screen.getByText('DC モーター・サーボ・ステッピングモーター・LED・ブザー')).toBeInTheDocument();
   });
 
   it.each([
@@ -816,6 +871,7 @@ describe('EmulatorPane', () => {
     ['imu', 'IMU'],
     ['lidar', 'LiDAR'],
     ['gps', 'GPS'],
+    ['stepper', 'ステッピングモーター'],
     ['color_sensor', 'カラーセンサー'],
     ['converter', '変換ノード'],
     ['servo', 'サーボ'],
@@ -841,6 +897,7 @@ describe('EmulatorPane', () => {
       imu: 'imus',
       lidar: 'lidars',
       gps: 'gps',
+      stepper: 'steppers',
       color_sensor: 'colorSensors',
       converter: 'converters',
       servo: 'servos',

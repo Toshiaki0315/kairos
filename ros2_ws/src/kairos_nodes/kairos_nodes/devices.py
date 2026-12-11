@@ -5,7 +5,7 @@ from typing import Optional
 
 KINDS = (
     'sensor', 'motor', 'switch', 'led', 'thermometer', 'light_sensor', 'converter', 'servo',
-    'buzzer', 'color_sensor', 'controller',
+    'buzzer', 'ultrasonic', 'color_sensor', 'controller',
 )
 MAX_DEVICES_PER_KIND = 8
 CONTROLLER_NAME = 'safety_controller'

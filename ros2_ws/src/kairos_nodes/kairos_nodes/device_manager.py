@@ -19,6 +19,7 @@ from kairos_nodes.safety_controller import SafetyControllerNode
 from kairos_nodes.servo import VirtualServoNode
 from kairos_nodes.switch import VirtualSwitchNode
 from kairos_nodes.thermometer import VirtualThermometerNode
+from kairos_nodes.ultrasonic import VirtualUltrasonicNode
 from kairos_nodes.virtual_motor import VirtualMotorNode
 
 DEVICE_FACTORIES = {
@@ -31,6 +32,7 @@ DEVICE_FACTORIES = {
     'converter': ThresholdConverterNode,
     'servo': VirtualServoNode,
     'buzzer': VirtualBuzzerNode,
+    'ultrasonic': VirtualUltrasonicNode,
     'color_sensor': ColorSensorNode,
     # The controller has a fixed name, checked by check_add.
     'controller': lambda _name, **kwargs: SafetyControllerNode(**kwargs),
@@ -144,6 +146,7 @@ class DeviceManagerNode(Node):
         response.converters = sorted(self._devices['converter'])
         response.servos = sorted(self._devices['servo'])
         response.buzzers = sorted(self._devices['buzzer'])
+        response.ultrasonics = sorted(self._devices['ultrasonic'])
         response.color_sensors = sorted(self._devices['color_sensor'])
         response.controllers = sorted(self._devices['controller'])
         return response

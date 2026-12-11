@@ -1,0 +1,30 @@
+import { expect, test } from './fixtures';
+
+// An ultrasonic sensor sends sensor_msgs/Range: the range, and how it was measured.
+
+test('an ultrasonic sensor sends a Range, and says when the obstacle is out of what it measures', async ({ kairos }) => {
+  await kairos.addDevice('ultrasonic', 'rear');
+  const card = kairos.ultrasonic('rear');
+  const range = card.getByTestId('ultrasonic-range-rear');
+  await expect(kairos.graph).toContainText('/ultrasonics/rear/range');
+  await expect(kairos.graph).toContainText('sensor_msgs/msg/Range');
+
+  await expect(range).toHaveText('1.000 m');
+  const how = card.getByTestId('ultrasonic-how-rear');
+  await expect(how).toContainText('超音波（ULTRASOUND）');
+  await expect(how).toContainText('0.02〜4.00 m');
+  await expect(how).toContainText('15°');
+  await expect(how).toContainText('rear_ultrasonic');
+
+  await kairos.setRange('超音波距離センサー rear の距離', 35);
+  await expect(range).toHaveText('0.350 m');
+
+  // Past max_range ROS sends +inf, which reaches the app as null.
+  await kairos.setRange('超音波距離センサー rear の距離', 450);
+  await expect(range).toHaveText('範囲外');
+  await expect(card).toContainText('±inf');
+
+  await kairos.setRange('超音波距離センサー rear の距離', 120);
+  await expect(range).toHaveText('1.200 m');
+  await expect(card).not.toContainText('±inf');
+});

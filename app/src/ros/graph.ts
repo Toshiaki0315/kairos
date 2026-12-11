@@ -6,6 +6,7 @@ export const MessageTypes = {
   bool: 'std_msgs/msg/Bool',
   twist: 'geometry_msgs/msg/Twist',
   goalStatusArray: 'action_msgs/msg/GoalStatusArray',
+  range: 'sensor_msgs/msg/Range',
   colorRGBA: 'std_msgs/msg/ColorRGBA',
   string: 'std_msgs/msg/String',
 } as const;
@@ -16,6 +17,21 @@ export interface Float32Message {
 
 export interface BoolMessage {
   data: boolean;
+}
+
+/**
+ * sensor_msgs/Range as rosbridge sends it: `range` is null where ROS has ±inf (out of
+ * min_range..max_range), because JSON has no infinity.
+ */
+export interface RangeMessage {
+  header: { stamp: { sec: number; nanosec: number }; frame_id: string };
+  /** 0 ULTRASOUND, 1 INFRARED. */
+  radiation_type: number;
+  /** Width of the cone it measures in, in radians. */
+  field_of_view: number;
+  min_range: number;
+  max_range: number;
+  range: number | null;
 }
 
 /** std_msgs/ColorRGBA: each channel from 0 to 1. */

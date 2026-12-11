@@ -15,6 +15,7 @@ import { SensorCard } from './SensorCard';
 import { ServoCard } from './ServoCard';
 import { SwitchCard } from './SwitchCard';
 import { ThermometerCard } from './ThermometerCard';
+import { UltrasonicCard } from './UltrasonicCard';
 
 export interface EmulatorPaneProps {
   client: RosClient;
@@ -66,7 +67,7 @@ export function EmulatorPane({
 
       {/* In the order the data flows: who sends it, who works on it, who receives it. */}
       {devices && (
-        <DeviceGroup title="送る側" kinds="距離センサー・温度センサー・照度センサー・カラーセンサー・スイッチ">
+        <DeviceGroup title="送る側" kinds="距離センサー・超音波距離センサー・温度センサー・照度センサー・カラーセンサー・スイッチ">
           {devices.sensors.map((name) => (
             <SensorCard
               key={name}
@@ -75,6 +76,16 @@ export function EmulatorPane({
               connected={connected}
               onError={onDeviceError}
               onRemove={() => onRemove('sensor', name)}
+            />
+          ))}
+          {devices.ultrasonics.map((name) => (
+            <UltrasonicCard
+              key={name}
+              client={client}
+              name={name}
+              connected={connected}
+              onError={onDeviceError}
+              onRemove={() => onRemove('ultrasonic', name)}
             />
           ))}
           {devices.thermometers.map((name) => (

@@ -11,6 +11,7 @@ export type DeviceKind =
   | 'converter'
   | 'servo'
   | 'buzzer'
+  | 'ultrasonic'
   | 'color_sensor'
   | 'controller';
 export type HardwareKind = Exclude<DeviceKind, 'controller'>;
@@ -27,6 +28,7 @@ export interface DeviceNames {
   converters: string[];
   servos: string[];
   buzzers: string[];
+  ultrasonics: string[];
   colorSensors: string[];
 }
 
@@ -45,6 +47,7 @@ const NAMESPACES: Record<HardwareKind, string> = {
   converter: '/converters',
   servo: '/servos',
   buzzer: '/buzzers',
+  ultrasonic: '/ultrasonics',
   color_sensor: '/color_sensors',
 };
 
@@ -105,6 +108,11 @@ export function lightSensorTopic(name: string): string {
   return `/light_sensors/${name}/illuminance`;
 }
 
+/** Where an ultrasonic sensor publishes what it measures (sensor_msgs/Range). */
+export function ultrasonicTopic(name: string): string {
+  return `/ultrasonics/${name}/range`;
+}
+
 /** What a converter reads (std_msgs/Float32) by default. */
 export function converterInputTopic(name: string): string {
   return `/converters/${name}/input`;
@@ -147,6 +155,7 @@ export function devicesFromGraph(nodeNames: string[]): DeviceNames {
     converters: pick('/converters'),
     servos: pick('/servos'),
     buzzers: pick('/buzzers'),
+    ultrasonics: pick('/ultrasonics'),
     colorSensors: pick('/color_sensors'),
   };
 }

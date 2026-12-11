@@ -39,7 +39,7 @@ def test_remove_requires_an_existing_device():
     'kind',
     [
         'switch', 'led', 'thermometer', 'light_sensor', 'converter', 'servo', 'buzzer',
-        'color_sensor',
+        'ultrasonic', 'color_sensor',
     ],
 )
 def test_newer_device_kinds_take_the_usual_names(kind):

@@ -5,7 +5,8 @@
 #       "light_sensor" (publishes /light_sensors/<name>/illuminance),
 #       "converter" (/converters/<name>/input Float32 -> /converters/<name>/output Bool),
 #       "servo" (subscribes /servos/<name>/angle), "buzzer" (subscribes /buzzers/<name>/on),
-#       "ultrasonic" (publishes sensor_msgs/Range on /ultrasonics/<name>/range)
+#       "ultrasonic" (publishes sensor_msgs/Range on /ultrasonics/<name>/range),
+#       "color_sensor" (publishes /color_sensors/<name>/color and /color_sensors/<name>/name)
 #       or "controller" (the name must be safety_controller)
 # name: lowercase letters, digits and "_", starting with a letter (max 16 chars)
 string kind

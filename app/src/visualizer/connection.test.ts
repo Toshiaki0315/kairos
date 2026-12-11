@@ -7,6 +7,7 @@ import { applyConnection, canReceive, canSend, planConnection } from './connecti
 const FLOAT32 = 'std_msgs/msg/Float32';
 const BOOL = 'std_msgs/msg/Bool';
 const TWIST = 'geometry_msgs/msg/Twist';
+const COLOR = 'std_msgs/msg/ColorRGBA';
 
 const device = (name: string, publishing: string[], subscribing: string[]): RosGraphNode => ({
   name,
@@ -20,7 +21,8 @@ const graph: RosGraph = {
     device('/sensors/front', ['/sensors/front/distance'], []),
     device('/switches/door', ['/switches/door/pressed'], []),
     device('/converters/near', ['/converters/near/output'], ['/converters/near/input']),
-    device('/leds/desk', [], ['/leds/desk/on']),
+    device('/leds/desk', ['/leds/desk/light'], ['/leds/desk/on']),
+    device('/color_sensors/eye', ['/color_sensors/eye/color', '/color_sensors/eye/name'], ['/color_sensors/eye/input']),
     device('/buzzers/bell', [], ['/switches/door/pressed']),
     device('/servos/arm', ['/servos/arm/position'], ['/servos/arm/angle']),
     device('/motors/main', ['/motors/main/speed'], ['/motors/main/cmd_vel']),
@@ -38,6 +40,8 @@ const graph: RosGraph = {
     { name: '/converters/near/input', type: FLOAT32, publishers: 0 },
     { name: '/converters/near/output', type: BOOL, publishers: 1 },
     { name: '/leds/desk/on', type: BOOL, publishers: 1 },
+    { name: '/leds/desk/light', type: COLOR, publishers: 1 },
+    { name: '/color_sensors/eye/input', type: COLOR, publishers: 0 },
     { name: '/servos/arm/angle', type: FLOAT32, publishers: 0 },
     { name: '/servos/arm/position', type: FLOAT32, publishers: 1 },
     { name: '/motors/main/cmd_vel', type: TWIST, publishers: 1 },
@@ -61,6 +65,13 @@ describe('planConnection', () => {
       parameter: 'topic',
       topic: '/switches/door/pressed',
     });
+  });
+
+  it('points a color sensor at the light of an LED, from the LED itself or its light topic', () => {
+    const wired = { ok: true, node: '/color_sensors/eye', parameter: 'topic', topic: '/leds/desk/light' };
+    expect(planConnection(graph, node('/leds/desk'), node('/color_sensors/eye'))).toEqual(wired);
+    expect(planConnection(graph, topic('/leds/desk/light'), node('/color_sensors/eye'))).toEqual(wired);
+    expect(planConnection(graph, topic('/switches/door/pressed'), node('/color_sensors/eye'))).toMatchObject({ ok: false });
   });
 
   it('takes the only topic a node publishes when the line starts from the node', () => {
@@ -121,9 +132,13 @@ describe('planConnection', () => {
   });
 
   it('refuses a line from a node that publishes several topics or none', () => {
-    expect(planConnection(graph, node('/leds/desk'), node('/buzzers/bell'))).toEqual({
+    expect(planConnection(graph, node('/buzzers/bell'), node('/leds/desk'))).toEqual({
       ok: false,
-      reason: '/leds/desk は何も送っていません',
+      reason: '/buzzers/bell は何も送っていません',
+    });
+    expect(planConnection(graph, node('/color_sensors/eye'), node('/leds/desk'))).toEqual({
+      ok: false,
+      reason: '/color_sensors/eye は複数のトピックを送っています。トピックから線を引いてください',
     });
   });
 
@@ -176,11 +191,13 @@ describe('canSend / canReceive', () => {
   it('lets a line start from a node that publishes exactly one topic', () => {
     expect(canSend(byName('/sensors/front'))).toBe(true);
     expect(canSend(byName('/servos/arm'))).toBe(true);
-    expect(canSend(byName('/leds/desk'))).toBe(false);
+    expect(canSend(byName('/leds/desk'))).toBe(true);
+    expect(canSend(byName('/buzzers/bell'))).toBe(false);
+    expect(canSend(byName('/color_sensors/eye'))).toBe(false);
   });
 
   it('lets a line end on a device whose input can be rewired', () => {
-    for (const name of ['/leds/desk', '/buzzers/bell', '/servos/arm', '/motors/main', '/converters/near']) {
+    for (const name of ['/leds/desk', '/buzzers/bell', '/servos/arm', '/motors/main', '/converters/near', '/color_sensors/eye']) {
       expect(canReceive(byName(name))).toBe(true);
     }
     for (const name of ['/sensors/front', '/switches/door', '/safety_controller', '/rosbridge_websocket']) {

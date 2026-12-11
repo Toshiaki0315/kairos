@@ -24,7 +24,7 @@ function setup(
     <EmulatorPane
       client={client}
       connectionState={client.state}
-      devices={next && { switches: [], leds: [], thermometers: [], lightSensors: [], ultrasonics: [], converters: [], servos: [], buzzers: [], ...next }}
+      devices={next && { switches: [], leds: [], thermometers: [], lightSensors: [], ultrasonics: [], colorSensors: [], converters: [], servos: [], buzzers: [], ...next }}
       controllerRunning={controller}
       onDevicesChanged={onDevicesChanged}
     />
@@ -40,6 +40,7 @@ const toggle = () => screen.getByRole('checkbox', { name: '安全制御' });
 const motorCard = (name: string) => screen.getByRole('region', { name: `DC モーター ${name}` });
 const switchCard = (name: string) => screen.getByRole('region', { name: `スイッチ ${name}` });
 const ledCard = (name: string) => screen.getByRole('region', { name: `LED ${name}` });
+const colorSensorCard = (name: string) => screen.getByRole('region', { name: `カラーセンサー ${name}` });
 const thermometerCard = (name: string) => screen.getByRole('region', { name: `温度センサー ${name}` });
 const lightSensorCard = (name: string) => screen.getByRole('region', { name: `照度センサー ${name}` });
 const ultrasonicCard = (name: string) => screen.getByRole('region', { name: `超音波距離センサー ${name}` });
@@ -76,6 +77,7 @@ describe('EmulatorPane', () => {
       thermometers: ['room'],
       lightSensors: ['window'],
       ultrasonics: ['rear'],
+      colorSensors: ['eye'],
       converters: ['hot'],
       servos: ['arm'],
       buzzers: ['bell'],
@@ -95,7 +97,7 @@ describe('EmulatorPane', () => {
         '加工する',
         '受ける側',
       ]);
-      expect(cardsIn('送る側')).toEqual(['距離センサー front', '超音波距離センサー rear', '温度センサー room', '照度センサー window', 'スイッチ door']);
+      expect(cardsIn('送る側')).toEqual(['距離センサー front', '超音波距離センサー rear', '温度センサー room', '照度センサー window', 'カラーセンサー eye', 'スイッチ door']);
       expect(cardsIn('加工する')).toEqual(['安全制御', '変換ノード hot']);
       expect(cardsIn('受ける側')).toEqual(['DC モーター main', 'サーボ arm', 'LED desk', 'ブザー bell']);
     });
@@ -103,7 +105,7 @@ describe('EmulatorPane', () => {
     it('says how many cards each group holds', () => {
       setup({ devices: { ...all, sensors: ['front', 'rear'] } });
 
-      expect(header('送る側')).toHaveTextContent('6 台');
+      expect(header('送る側')).toHaveTextContent('7 台');
       expect(header('加工する')).toHaveTextContent('2 台');
       expect(header('受ける側')).toHaveTextContent('4 台');
     });
@@ -250,6 +252,80 @@ describe('EmulatorPane', () => {
 
     act(() => client.emit('/leds/desk/on', { data: false }));
     expect(lamp).toHaveTextContent('消灯');
+  });
+
+  it('picks the color an LED lights up in, and lights the lamp in it', async () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], leds: ['desk'] } });
+    const card = within(ledCard('desk'));
+    const select = card.getByRole('combobox', { name: 'LED desk の色' });
+    expect([...select.querySelectorAll('option')].map((o) => o.textContent)).toEqual(['赤', '青', '緑', '黄', 'オレンジ', '白']);
+    expect(select).toHaveValue('red');
+
+    fireEvent.change(select, { target: { value: 'blue' } });
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('/leds/desk', 'color', 'blue'));
+    act(() => client.emit('/leds/desk/on', { data: true }));
+    expect(card.getByTestId('led-lamp')).toHaveAttribute('data-color', 'blue');
+    expect(card.getByTestId('led-state')).toHaveTextContent('点灯');
+    expect(card.getByText('/leds/desk/light')).toBeInTheDocument();
+  });
+
+  it('starts the color of an LED from the one the node already has', async () => {
+    const client = new FakeRosClient();
+    client.params.set('/leds/desk:color', 'green');
+    setup({ client, devices: { sensors: [], motors: [], leds: ['desk'] } });
+
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'LED desk の色' })).toHaveValue('green'));
+  });
+
+  it('sets what a color sensor sees and shows the color and the name it sends', async () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], colorSensors: ['eye'] } });
+    const card = within(colorSensorCard('eye'));
+    const select = card.getByRole('combobox', { name: 'カラーセンサー eye の前にある物の色' });
+    expect([...select.querySelectorAll('option')].map((o) => o.textContent)).toEqual([
+      '赤',
+      '青',
+      '緑',
+      '黄',
+      'オレンジ',
+      '白',
+      '黒',
+    ]);
+    expect(select).toHaveValue('white');
+    expect(card.getByTestId('measured-color-eye')).toHaveTextContent('—');
+    expect(card.getByText('/color_sensors/eye/input')).toBeInTheDocument();
+    expect(card.getByText('/color_sensors/eye/color')).toBeInTheDocument();
+
+    fireEvent.change(select, { target: { value: 'orange' } });
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('/color_sensors/eye', 'color', 'orange'));
+
+    act(() => {
+      client.emit('/color_sensors/eye/color', { r: 1, g: 0.5, b: 0, a: 1 });
+      client.emit('/color_sensors/eye/name', { data: 'orange' });
+    });
+    expect(card.getByTestId('measured-color-eye')).toHaveTextContent('オレンジ（orange）');
+    expect(card.getByTestId('measured-rgb-eye')).toHaveTextContent('r 1.00・g 0.50・b 0.00');
+  });
+
+  it('wires a color sensor to the light of an LED', async () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], colorSensors: ['eye'] } });
+    const card = within(colorSensorCard('eye'));
+    fireEvent.click(card.getByRole('button', { name: 'カラーセンサー eye の入力トピックを変更' }));
+    fireEvent.change(card.getByRole('textbox', { name: 'カラーセンサー eye の入力トピック' }), {
+      target: { value: '/leds/desk/light' },
+    });
+    fireEvent.click(card.getByRole('button', { name: '適用' }));
+
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('/color_sensors/eye', 'topic', '/leds/desk/light'));
+  });
+
+  it('starts what a color sensor sees from the color the node already has', async () => {
+    const client = new FakeRosClient();
+    client.params.set('/color_sensors/eye:color', 'black');
+    setup({ client, devices: { sensors: [], motors: [], colorSensors: ['eye'] } });
+
+    await waitFor(() =>
+      expect(screen.getByRole('combobox', { name: 'カラーセンサー eye の前にある物の色' })).toHaveValue('black'),
+    );
   });
 
   it('remaps an LED onto a switch output', async () => {
@@ -553,13 +629,13 @@ describe('EmulatorPane', () => {
     ]);
     expect(groups).toEqual([
       ['モーター', ['DC モーター', 'サーボ']],
-      ['センサー', ['距離センサー', '超音波距離センサー', '温度センサー', '照度センサー']],
+      ['センサー', ['距離センサー', '超音波距離センサー', '温度センサー', '照度センサー', 'カラーセンサー']],
       ['その他', ['スイッチ', 'LED', 'ブザー', '変換ノード']],
     ]);
     // Every option is in a group, and the distance sensor is still the one chosen at first.
-    expect(select.querySelectorAll('option')).toHaveLength(10);
+    expect(select.querySelectorAll('option')).toHaveLength(11);
     expect(select).toHaveValue('sensor');
-    expect(screen.getByText('距離センサー・超音波距離センサー・温度センサー・照度センサー・スイッチ')).toBeInTheDocument();
+    expect(screen.getByText('距離センサー・超音波距離センサー・温度センサー・照度センサー・カラーセンサー・スイッチ')).toBeInTheDocument();
     expect(screen.getByText('DC モーター・サーボ・LED・ブザー')).toBeInTheDocument();
   });
 
@@ -569,6 +645,7 @@ describe('EmulatorPane', () => {
     ['thermometer', '温度センサー'],
     ['light_sensor', '照度センサー'],
     ['ultrasonic', '超音波距離センサー'],
+    ['color_sensor', 'カラーセンサー'],
     ['converter', '変換ノード'],
     ['servo', 'サーボ'],
     ['buzzer', 'ブザー'],
@@ -590,6 +667,7 @@ describe('EmulatorPane', () => {
       thermometer: 'thermometers',
       light_sensor: 'lightSensors',
       ultrasonic: 'ultrasonics',
+      color_sensor: 'colorSensors',
       converter: 'converters',
       servo: 'servos',
       buzzer: 'buzzers',

@@ -118,6 +118,7 @@ describe('fetchRosGraph', () => {
       '/thermometers/room': { publishing: ['/thermometers/room/temperature'], subscribing: [] },
       '/light_sensors/window': { publishing: ['/light_sensors/window/illuminance'], subscribing: [] },
       '/ultrasonics/front': { publishing: ['/ultrasonics/front/range'], subscribing: [] },
+      '/color_sensors/eye': { publishing: ['/color_sensors/eye/color'], subscribing: [] },
       '/converters/hot': { publishing: ['/converters/hot/output'], subscribing: ['/converters/hot/input'] },
       '/servos/arm': { publishing: [], subscribing: ['/servos/arm/angle'] },
       '/buzzers/alarm': { publishing: [], subscribing: ['/buzzers/alarm/on'] },
@@ -127,6 +128,7 @@ describe('fetchRosGraph', () => {
 
     expect(graph.nodes.map((n) => [n.name, n.kind])).toEqual([
       ['/buzzers/alarm', 'device'],
+      ['/color_sensors/eye', 'device'],
       ['/converters/hot', 'device'],
       ['/leds/desk', 'device'],
       ['/light_sensors/window', 'device'],

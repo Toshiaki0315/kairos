@@ -93,6 +93,8 @@ button.mode-mission { color: var(--orange); background: var(--orange-soft); bord
 /* How a sensor_msgs/Range was measured, and what an out-of-range value means. */
 .reading.range-how { font-size: 12px; color: var(--muted); }
 .device-note { font-size: 12px; color: var(--muted); margin: 4px 0 0; }
+.color-reading { display: flex; align-items: center; gap: 6px; }
+.color-swatch { width: 16px; height: 16px; border-radius: 4px; border: 1px solid var(--border); }
 .toggle-row { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: 6px; }
 .logic { margin: 0 0 8px; padding: 6px 8px; background: var(--bg); border-radius: 6px; font-size: 12px; color: var(--orange); }
 .controller-stopped { font-size: 13px; color: var(--muted); margin: 0; }
@@ -119,9 +121,11 @@ button.mode-mission { color: var(--orange); background: var(--orange-soft); bord
 .switch-button.pressed { background: var(--accent); border-color: var(--accent); color: #fff; }
 .led { display: flex; align-items: center; gap: 12px; }
 .led-lamp { width: 28px; height: 28px; border-radius: 50%; background: var(--surface-2); border: 2px solid var(--border); }
-.led-lamp.on { background: var(--orange); border-color: var(--orange); box-shadow: 0 0 14px 4px var(--orange-soft); }
+/* --lamp is the LED's color, set on .led. */
+.led-lamp.on { background: var(--lamp, var(--orange)); border-color: var(--lamp, var(--orange)); box-shadow: 0 0 14px 4px color-mix(in srgb, var(--lamp, var(--orange)) 45%, transparent); }
 .led-state { font-size: 18px; font-weight: bold; margin: 0; color: var(--muted); }
-.led-state.on { color: var(--orange); }
+.led-state.on { color: var(--lamp, var(--orange)); }
+.led-color { margin-left: auto; }
 .threshold-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 6px 0; }
 .threshold-row input { width: 90px; }
 .servo { display: flex; align-items: center; gap: 12px; }

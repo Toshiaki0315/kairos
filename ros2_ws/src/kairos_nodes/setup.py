@@ -18,7 +18,7 @@ setup(
     description=(
         'Virtual devices (sensors, motors, switches, LEDs, thermometers, light sensors, '
         'ultrasonic range finders, '
-        'converters, servos, buzzers), '
+        'converters, servos, buzzers, color sensors), '
         'a safety controller and a device manager for KaiRos.'
     ),
     license='MIT',
@@ -35,6 +35,7 @@ setup(
             'threshold_converter = kairos_nodes.converter:main',
             'virtual_servo = kairos_nodes.servo:main',
             'virtual_buzzer = kairos_nodes.buzzer:main',
+            'virtual_color_sensor = kairos_nodes.color_sensor:main',
             'device_manager = kairos_nodes.device_manager:main',
             'graph_inspector = kairos_nodes.graph_inspector:main',
         ],

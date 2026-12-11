@@ -9,6 +9,7 @@ from rclpy.parameter import Parameter
 
 from kairos_interfaces.srv import AddDevice, ListDevices, RemoveDevice
 from kairos_nodes.buzzer import VirtualBuzzerNode
+from kairos_nodes.color_sensor import ColorSensorNode
 from kairos_nodes.converter import ThresholdConverterNode
 from kairos_nodes.devices import check_add, check_remove, CONTROLLER_NAME
 from kairos_nodes.distance_sensor import DistanceSensorNode
@@ -32,6 +33,7 @@ DEVICE_FACTORIES = {
     'servo': VirtualServoNode,
     'buzzer': VirtualBuzzerNode,
     'ultrasonic': VirtualUltrasonicNode,
+    'color_sensor': ColorSensorNode,
     # The controller has a fixed name, checked by check_add.
     'controller': lambda _name, **kwargs: SafetyControllerNode(**kwargs),
 }
@@ -145,6 +147,7 @@ class DeviceManagerNode(Node):
         response.servos = sorted(self._devices['servo'])
         response.buzzers = sorted(self._devices['buzzer'])
         response.ultrasonics = sorted(self._devices['ultrasonic'])
+        response.color_sensors = sorted(self._devices['color_sensor'])
         response.controllers = sorted(self._devices['controller'])
         return response
 

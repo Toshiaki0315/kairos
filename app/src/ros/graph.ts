@@ -7,6 +7,8 @@ export const MessageTypes = {
   twist: 'geometry_msgs/msg/Twist',
   goalStatusArray: 'action_msgs/msg/GoalStatusArray',
   range: 'sensor_msgs/msg/Range',
+  colorRGBA: 'std_msgs/msg/ColorRGBA',
+  string: 'std_msgs/msg/String',
 } as const;
 
 export interface Float32Message {
@@ -30,6 +32,18 @@ export interface RangeMessage {
   min_range: number;
   max_range: number;
   range: number | null;
+}
+
+/** std_msgs/ColorRGBA: each channel from 0 to 1. */
+export interface ColorRGBAMessage {
+  r: number;
+  g: number;
+  b: number;
+  a: number;
+}
+
+export interface StringMessage {
+  data: string;
 }
 
 export interface TwistMessage {

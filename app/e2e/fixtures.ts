@@ -43,6 +43,10 @@ export class KaiRos {
     return this.page.getByRole('region', { name: `超音波距離センサー ${name}`, exact: true });
   }
 
+  colorSensor(name: string): Locator {
+    return this.page.getByRole('region', { name: `カラーセンサー ${name}`, exact: true });
+  }
+
   lightSensor(name: string): Locator {
     return this.page.getByRole('region', { name: `照度センサー ${name}`, exact: true });
   }
@@ -79,7 +83,8 @@ export class KaiRos {
       | 'converter'
       | 'servo'
       | 'buzzer'
-      | 'ultrasonic',
+      | 'ultrasonic'
+      | 'color_sensor',
     name: string,
   ): Promise<void> {
     await this.label('種類').selectOption(kind);

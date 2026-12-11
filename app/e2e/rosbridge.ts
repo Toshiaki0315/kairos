@@ -23,6 +23,7 @@ interface DeviceList {
   buzzers: string[];
   light_sensors: string[];
   ultrasonics: string[];
+  color_sensors: string[];
 }
 
 interface DeviceResponse {
@@ -121,6 +122,7 @@ export class Rosbridge {
       ['servo', current.servos],
       ['buzzer', current.buzzers],
       ['ultrasonic', current.ultrasonics],
+      ['color_sensor', current.color_sensors],
       ['controller', current.controllers],
     ] as const;
     for (const [kind, names] of groups) {

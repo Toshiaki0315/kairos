@@ -11,3 +11,4 @@ string[] servos
 string[] buzzers
 string[] light_sensors
 string[] ultrasonics
+string[] color_sensors

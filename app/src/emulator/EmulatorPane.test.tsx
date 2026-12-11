@@ -24,7 +24,7 @@ function setup(
     <EmulatorPane
       client={client}
       connectionState={client.state}
-      devices={next && { switches: [], leds: [], thermometers: [], lightSensors: [], ultrasonics: [], imus: [], colorSensors: [], converters: [], servos: [], buzzers: [], ...next }}
+      devices={next && { switches: [], leds: [], thermometers: [], lightSensors: [], ultrasonics: [], imus: [], lidars: [], colorSensors: [], converters: [], servos: [], buzzers: [], ...next }}
       controllerRunning={controller}
       onDevicesChanged={onDevicesChanged}
     />
@@ -45,6 +45,7 @@ const thermometerCard = (name: string) => screen.getByRole('region', { name: `�
 const lightSensorCard = (name: string) => screen.getByRole('region', { name: `照度センサー ${name}` });
 const ultrasonicCard = (name: string) => screen.getByRole('region', { name: `超音波距離センサー ${name}` });
 const imuCard = (name: string) => screen.getByRole('region', { name: `IMU ${name}` });
+const lidarCard = (name: string) => screen.getByRole('region', { name: `LiDAR ${name}` });
 const converterCard = (name: string) => screen.getByRole('region', { name: `変換ノード ${name}` });
 const servoCard = (name: string) => screen.getByRole('region', { name: `サーボ ${name}` });
 const buzzerCard = (name: string) => screen.getByRole('region', { name: `ブザー ${name}` });
@@ -79,6 +80,7 @@ describe('EmulatorPane', () => {
       lightSensors: ['window'],
       ultrasonics: ['rear'],
       imus: ['body'],
+      lidars: ['top'],
       colorSensors: ['eye'],
       converters: ['hot'],
       servos: ['arm'],
@@ -99,7 +101,7 @@ describe('EmulatorPane', () => {
         '加工する',
         '受ける側',
       ]);
-      expect(cardsIn('送る側')).toEqual(['距離センサー front', '超音波距離センサー rear', 'IMU body', '温度センサー room', '照度センサー window', 'カラーセンサー eye', 'スイッチ door']);
+      expect(cardsIn('送る側')).toEqual(['距離センサー front', '超音波距離センサー rear', 'IMU body', 'LiDAR top', '温度センサー room', '照度センサー window', 'カラーセンサー eye', 'スイッチ door']);
       expect(cardsIn('加工する')).toEqual(['安全制御', '変換ノード hot']);
       expect(cardsIn('受ける側')).toEqual(['DC モーター main', 'サーボ arm', 'LED desk', 'ブザー bell']);
     });
@@ -107,7 +109,7 @@ describe('EmulatorPane', () => {
     it('says how many cards each group holds', () => {
       setup({ devices: { ...all, sensors: ['front', 'rear'] } });
 
-      expect(header('送る側')).toHaveTextContent('8 台');
+      expect(header('送る側')).toHaveTextContent('9 台');
       expect(header('加工する')).toHaveTextContent('2 台');
       expect(header('受ける側')).toHaveTextContent('4 台');
     });
@@ -471,6 +473,53 @@ describe('EmulatorPane', () => {
     expect(card.getByTestId('imu-covariance-body')).toHaveTextContent('body_imu');
   });
 
+  it('moves the obstacle a LiDAR sees, and draws the scan it sends as points', async () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], lidars: ['top'] } });
+    const card = within(lidarCard('top'));
+    expect(card.getByTestId('lidar-summary-top')).toHaveTextContent('—');
+    expect(card.getByText('/lidars/top/scan')).toBeInTheDocument();
+
+    fireEvent.change(card.getByRole('slider', { name: 'LiDAR top の障害物の向き' }), { target: { value: '90' } });
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('/lidars/top', 'obstacle_angle', 90));
+    expect(card.getByText('90°')).toBeInTheDocument();
+    fireEvent.change(card.getByRole('slider', { name: 'LiDAR top の障害物までの距離' }), { target: { value: '1.5' } });
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('/lidars/top', 'obstacle_distance', 1.5));
+    expect(card.getByText('1.50 m')).toBeInTheDocument();
+
+    // Four beams, 90° apart from -180°: behind, right, front, left. The left one is out of range.
+    act(() =>
+      client.emit('/lidars/top/scan', {
+        header: { stamp: { sec: 1, nanosec: 0 }, frame_id: 'top_laser' },
+        angle_min: -Math.PI,
+        angle_max: Math.PI / 2,
+        angle_increment: Math.PI / 2,
+        time_increment: 0.025,
+        scan_time: 0.1,
+        range_min: 0.12,
+        range_max: 3.5,
+        ranges: [3, 2, 0.75, null],
+        intensities: [],
+      }),
+    );
+    expect(card.getByTestId('lidar-summary-top')).toHaveTextContent('4 本・角度の刻み 90.00°（1.5708 rad）');
+    expect(card.getByTestId('lidar-summary-top')).toHaveTextContent('測れる距離 0.12〜3.50 m');
+    expect(card.getByTestId('lidar-summary-top')).toHaveTextContent('範囲外 1 本');
+    expect(card.getByTestId('lidar-summary-top')).toHaveTextContent('top_laser');
+    expect(card.getByTestId('lidar-front-top')).toHaveTextContent('0.750 m');
+    const drawing = card.getByRole('img', { name: 'LiDAR top が測った点' });
+    expect(drawing.querySelectorAll('.scan-point')).toHaveLength(3);
+  });
+
+  it('starts the LiDAR sliders from where the node has the obstacle', async () => {
+    const client = new FakeRosClient();
+    client.params.set('/lidars/top:obstacle_angle', -45);
+    client.params.set('/lidars/top:obstacle_distance', 0.5);
+    setup({ client, devices: { sensors: [], motors: [], lidars: ['top'] } });
+
+    await waitFor(() => expect(screen.getByRole('slider', { name: 'LiDAR top の障害物の向き' })).toHaveValue('-45'));
+    expect(screen.getByRole('slider', { name: 'LiDAR top の障害物までの距離' })).toHaveValue('0.5');
+  });
+
   it('starts the IMU sliders from the attitude the node already has', async () => {
     const client = new FakeRosClient();
     client.params.set('/imus/body:roll', 15);
@@ -678,13 +727,13 @@ describe('EmulatorPane', () => {
     ]);
     expect(groups).toEqual([
       ['モーター', ['DC モーター', 'サーボ']],
-      ['センサー', ['距離センサー', '超音波距離センサー', 'IMU', '温度センサー', '照度センサー', 'カラーセンサー']],
+      ['センサー', ['距離センサー', '超音波距離センサー', 'IMU', 'LiDAR', '温度センサー', '照度センサー', 'カラーセンサー']],
       ['その他', ['スイッチ', 'LED', 'ブザー', '変換ノード']],
     ]);
     // Every option is in a group, and the distance sensor is still the one chosen at first.
-    expect(select.querySelectorAll('option')).toHaveLength(12);
+    expect(select.querySelectorAll('option')).toHaveLength(13);
     expect(select).toHaveValue('sensor');
-    expect(screen.getByText('距離センサー・超音波距離センサー・IMU・温度センサー・照度センサー・カラーセンサー・スイッチ')).toBeInTheDocument();
+    expect(screen.getByText('距離センサー・超音波距離センサー・IMU・LiDAR・温度センサー・照度センサー・カラーセンサー・スイッチ')).toBeInTheDocument();
     expect(screen.getByText('DC モーター・サーボ・LED・ブザー')).toBeInTheDocument();
   });
 
@@ -695,6 +744,7 @@ describe('EmulatorPane', () => {
     ['light_sensor', '照度センサー'],
     ['ultrasonic', '超音波距離センサー'],
     ['imu', 'IMU'],
+    ['lidar', 'LiDAR'],
     ['color_sensor', 'カラーセンサー'],
     ['converter', '変換ノード'],
     ['servo', 'サーボ'],
@@ -718,6 +768,7 @@ describe('EmulatorPane', () => {
       light_sensor: 'lightSensors',
       ultrasonic: 'ultrasonics',
       imu: 'imus',
+      lidar: 'lidars',
       color_sensor: 'colorSensors',
       converter: 'converters',
       servo: 'servos',

@@ -15,6 +15,7 @@ from kairos_nodes.devices import check_add, check_remove, CONTROLLER_NAME
 from kairos_nodes.distance_sensor import DistanceSensorNode
 from kairos_nodes.imu import VirtualImuNode
 from kairos_nodes.led import VirtualLedNode
+from kairos_nodes.lidar import VirtualLidarNode
 from kairos_nodes.light_sensor import VirtualLightSensorNode
 from kairos_nodes.safety_controller import SafetyControllerNode
 from kairos_nodes.servo import VirtualServoNode
@@ -36,6 +37,7 @@ DEVICE_FACTORIES = {
     'ultrasonic': VirtualUltrasonicNode,
     'color_sensor': ColorSensorNode,
     'imu': VirtualImuNode,
+    'lidar': VirtualLidarNode,
     # The controller has a fixed name, checked by check_add.
     'controller': lambda _name, **kwargs: SafetyControllerNode(**kwargs),
 }
@@ -151,6 +153,7 @@ class DeviceManagerNode(Node):
         response.ultrasonics = sorted(self._devices['ultrasonic'])
         response.color_sensors = sorted(self._devices['color_sensor'])
         response.imus = sorted(self._devices['imu'])
+        response.lidars = sorted(self._devices['lidar'])
         response.controllers = sorted(self._devices['controller'])
         return response
 

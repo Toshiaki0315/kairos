@@ -16,6 +16,7 @@ const KIND_GROUPS: { label: string; kinds: [HardwareKind, string][] }[] = [
       ['sensor', '距離センサー'],
       ['ultrasonic', '超音波距離センサー'],
       ['imu', 'IMU'],
+      ['lidar', 'LiDAR'],
       ['thermometer', '温度センサー'],
       ['light_sensor', '照度センサー'],
       ['color_sensor', 'カラーセンサー'],

@@ -182,6 +182,18 @@ def test_imus_are_added_listed_hosted_and_removed(harness):
     assert list(response.imus) == []
 
 
+def test_lidars_are_added_listed_hosted_and_removed(harness):
+    assert harness.add_device('lidar', 'top').success
+
+    response = harness.call(harness.list, ListDevices.Request())
+    assert list(response.lidars) == ['top']
+    assert '/lidars/top' in harness.hosted_names()
+
+    assert harness.remove_device('lidar', 'top').success
+    response = harness.call(harness.list, ListDevices.Request())
+    assert list(response.lidars) == []
+
+
 def test_servos_and_buzzers_are_added_listed_hosted_and_removed(harness):
     assert harness.add_device('servo', 'arm').success
     assert harness.add_device('buzzer', 'alarm').success

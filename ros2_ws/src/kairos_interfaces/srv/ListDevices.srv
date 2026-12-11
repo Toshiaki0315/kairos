@@ -14,3 +14,4 @@ string[] ultrasonics
 string[] color_sensors
 string[] imus
 string[] lidars
+string[] gps

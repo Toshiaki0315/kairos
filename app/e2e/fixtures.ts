@@ -43,6 +43,10 @@ export class KaiRos {
     return this.page.getByRole('region', { name: `超音波距離センサー ${name}`, exact: true });
   }
 
+  gps(name: string): Locator {
+    return this.page.getByRole('region', { name: `GPS ${name}`, exact: true });
+  }
+
   lidar(name: string): Locator {
     return this.page.getByRole('region', { name: `LiDAR ${name}`, exact: true });
   }
@@ -94,7 +98,8 @@ export class KaiRos {
       | 'ultrasonic'
       | 'color_sensor'
       | 'imu'
-      | 'lidar',
+      | 'lidar'
+      | 'gps',
     name: string,
   ): Promise<void> {
     await this.label('種類').selectOption(kind);

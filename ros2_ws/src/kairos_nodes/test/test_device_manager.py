@@ -194,6 +194,18 @@ def test_lidars_are_added_listed_hosted_and_removed(harness):
     assert list(response.lidars) == []
 
 
+def test_gps_receivers_are_added_listed_hosted_and_removed(harness):
+    assert harness.add_device('gps', 'roof').success
+
+    response = harness.call(harness.list, ListDevices.Request())
+    assert list(response.gps) == ['roof']
+    assert '/gps/roof' in harness.hosted_names()
+
+    assert harness.remove_device('gps', 'roof').success
+    response = harness.call(harness.list, ListDevices.Request())
+    assert list(response.gps) == []
+
+
 def test_servos_and_buzzers_are_added_listed_hosted_and_removed(harness):
     assert harness.add_device('servo', 'arm').success
     assert harness.add_device('buzzer', 'alarm').success

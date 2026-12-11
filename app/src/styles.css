@@ -91,6 +91,10 @@ button.mode-mission { color: var(--orange); background: var(--orange-soft); bord
 /* The IMU's roll, pitch and yaw sliders start at the same place. */
 .angle-label { width: 3.5em; }
 .obstacle-label { width: 8em; }
+/* A GPS card's position: three number fields and the button that sets them. */
+.gps-position { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 6px; }
+.gps-field { display: flex; align-items: center; gap: 4px; }
+.gps-field input { width: 9em; }
 /* A LiDAR scan: one point per beam, inside a circle at range_max. */
 .scan { display: block; width: 100%; max-width: 240px; margin: 8px auto 0; }
 .scan-reach { fill: none; stroke: var(--border); stroke-dasharray: 3 3; }

@@ -24,6 +24,8 @@ import {
   gpsTopic,
   stepperTopic,
   stepperStateTopic,
+  bldcMotorTopic,
+  bldcMotorStateTopic,
   ledLightTopic,
   colorSensorInputTopic,
   colorSensorOutputTopic,
@@ -58,6 +60,9 @@ describe('device names', () => {
     expect(deviceNode('stepper', 'table')).toBe('/steppers/table');
     expect(stepperTopic('table')).toBe('/steppers/table/steps');
     expect(stepperStateTopic('table')).toBe('/steppers/table/joint_states');
+    expect(deviceNode('bldc_motor', 'wheel')).toBe('/bldc_motors/wheel');
+    expect(bldcMotorTopic('wheel')).toBe('/bldc_motors/wheel/command');
+    expect(bldcMotorStateTopic('wheel')).toBe('/bldc_motors/wheel/joint_states');
     expect(ledLightTopic('desk')).toBe('/leds/desk/light');
     expect(deviceNode('color_sensor', 'eye')).toBe('/color_sensors/eye');
     expect(colorSensorInputTopic('eye')).toBe('/color_sensors/eye/input');
@@ -84,6 +89,7 @@ describe('device names', () => {
       lidars: [],
       gps: [],
       steppers: [],
+      bldcMotors: [],
       colorSensors: [],
       converters: [],
       servos: [],
@@ -105,6 +111,7 @@ describe('device names', () => {
       lidars: [],
       gps: [],
       steppers: [],
+      bldcMotors: [],
       colorSensors: [],
       converters: [],
       servos: [],
@@ -120,6 +127,11 @@ describe('device names', () => {
   it('finds light sensors among the node names of the graph', () => {
     const nodes = ['/light_sensors/window', '/light_sensors/desk', '/sensors/front'];
     expect(devicesFromGraph(nodes)).toMatchObject({ lightSensors: ['desk', 'window'], sensors: ['front'] });
+  });
+
+  it('finds BLDC motors among the node names of the graph', () => {
+    const nodes = ['/bldc_motors/wheel', '/bldc_motors/fan', '/motors/main'];
+    expect(devicesFromGraph(nodes)).toMatchObject({ bldcMotors: ['fan', 'wheel'], motors: ['main'] });
   });
 
   it('finds stepper motors among the node names of the graph', () => {

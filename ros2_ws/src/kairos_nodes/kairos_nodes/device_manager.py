@@ -8,6 +8,7 @@ from rclpy.node import Node
 from rclpy.parameter import Parameter
 
 from kairos_interfaces.srv import AddDevice, ListDevices, RemoveDevice
+from kairos_nodes.bldc_motor import VirtualBldcMotorNode
 from kairos_nodes.buzzer import VirtualBuzzerNode
 from kairos_nodes.color_sensor import ColorSensorNode
 from kairos_nodes.converter import ThresholdConverterNode
@@ -42,6 +43,7 @@ DEVICE_FACTORIES = {
     'lidar': VirtualLidarNode,
     'gps': VirtualGpsNode,
     'stepper': VirtualStepperNode,
+    'bldc_motor': VirtualBldcMotorNode,
     # The controller has a fixed name, checked by check_add.
     'controller': lambda _name, **kwargs: SafetyControllerNode(**kwargs),
 }
@@ -160,6 +162,7 @@ class DeviceManagerNode(Node):
         response.lidars = sorted(self._devices['lidar'])
         response.gps = sorted(self._devices['gps'])
         response.steppers = sorted(self._devices['stepper'])
+        response.bldc_motors = sorted(self._devices['bldc_motor'])
         response.controllers = sorted(self._devices['controller'])
         return response
 

@@ -9,6 +9,7 @@ const BOOL = 'std_msgs/msg/Bool';
 const TWIST = 'geometry_msgs/msg/Twist';
 const COLOR = 'std_msgs/msg/ColorRGBA';
 const INT32 = 'std_msgs/msg/Int32';
+const FLOAT64 = 'std_msgs/msg/Float64';
 
 const device = (name: string, publishing: string[], subscribing: string[]): RosGraphNode => ({
   name,
@@ -28,6 +29,8 @@ const graph: RosGraph = {
     device('/servos/arm', ['/servos/arm/position'], ['/servos/arm/angle']),
     device('/motors/main', ['/motors/main/speed'], ['/motors/main/cmd_vel']),
     device('/steppers/table', ['/steppers/table/joint_states'], ['/steppers/table/steps']),
+    device('/bldc_motors/wheel', ['/bldc_motors/wheel/joint_states'], ['/bldc_motors/wheel/command']),
+    device('/my_speed', ['/my_rad_per_s'], []),
     device('/my_counter', ['/my_count'], []),
     {
       name: '/safety_controller',
@@ -52,6 +55,8 @@ const graph: RosGraph = {
     { name: '/emergency_stop', type: BOOL, publishers: 0 },
     { name: '/my_count', type: INT32, publishers: 1 },
     { name: '/steppers/table/steps', type: INT32, publishers: 0 },
+    { name: '/my_rad_per_s', type: FLOAT64, publishers: 1 },
+    { name: '/bldc_motors/wheel/command', type: FLOAT64, publishers: 0 },
   ],
   services: [],
   parameterNodes: [],
@@ -70,6 +75,16 @@ describe('planConnection', () => {
       parameter: 'topic',
       topic: '/switches/door/pressed',
     });
+  });
+
+  it('wires a BLDC motor to a topic of velocities (Float64), and refuses a Float32 one', () => {
+    expect(planConnection(graph, node('/my_speed'), node('/bldc_motors/wheel'))).toEqual({
+      ok: true,
+      node: '/bldc_motors/wheel',
+      parameter: 'topic',
+      topic: '/my_rad_per_s',
+    });
+    expect(planConnection(graph, topic('/sensors/front/distance'), node('/bldc_motors/wheel'))).toMatchObject({ ok: false });
   });
 
   it('wires a stepper motor to a topic of step counts (Int32), and refuses one of another type', () => {
@@ -212,7 +227,7 @@ describe('canSend / canReceive', () => {
   });
 
   it('lets a line end on a device whose input can be rewired', () => {
-    for (const name of ['/leds/desk', '/buzzers/bell', '/servos/arm', '/motors/main', '/converters/near', '/color_sensors/eye', '/steppers/table']) {
+    for (const name of ['/leds/desk', '/buzzers/bell', '/servos/arm', '/motors/main', '/converters/near', '/color_sensors/eye', '/steppers/table', '/bldc_motors/wheel']) {
       expect(canReceive(byName(name))).toBe(true);
     }
     for (const name of ['/sensors/front', '/switches/door', '/safety_controller', '/rosbridge_websocket']) {

@@ -16,6 +16,7 @@ export type DeviceKind =
   | 'lidar'
   | 'gps'
   | 'stepper'
+  | 'bldc_motor'
   | 'color_sensor'
   | 'controller';
 export type HardwareKind = Exclude<DeviceKind, 'controller'>;
@@ -37,6 +38,7 @@ export interface DeviceNames {
   lidars: string[];
   gps: string[];
   steppers: string[];
+  bldcMotors: string[];
   colorSensors: string[];
 }
 
@@ -60,6 +62,7 @@ const NAMESPACES: Record<HardwareKind, string> = {
   lidar: '/lidars',
   gps: '/gps',
   stepper: '/steppers',
+  bldc_motor: '/bldc_motors',
   color_sensor: '/color_sensors',
 };
 
@@ -150,6 +153,16 @@ export function stepperStateTopic(name: string): string {
   return `/steppers/${name}/joint_states`;
 }
 
+/** What a BLDC motor is told: the velocity to turn at, in rad/s (std_msgs/Float64). */
+export function bldcMotorTopic(name: string): string {
+  return `/bldc_motors/${name}/command`;
+}
+
+/** Where a BLDC motor says how fast it measures itself turning (sensor_msgs/JointState). It does not move on a remap. */
+export function bldcMotorStateTopic(name: string): string {
+  return `/bldc_motors/${name}/joint_states`;
+}
+
 /** What a converter reads (std_msgs/Float32) by default. */
 export function converterInputTopic(name: string): string {
   return `/converters/${name}/input`;
@@ -197,6 +210,7 @@ export function devicesFromGraph(nodeNames: string[]): DeviceNames {
     lidars: pick('/lidars'),
     gps: pick('/gps'),
     steppers: pick('/steppers'),
+    bldcMotors: pick('/bldc_motors'),
     colorSensors: pick('/color_sensors'),
   };
 }

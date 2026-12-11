@@ -1,15 +1,21 @@
-import { app, BrowserWindow, dialog, ipcMain, type MessageBoxOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, type MessageBoxOptions } from 'electron';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ContainerConsole } from './console/ContainerConsole';
 import { ContainerManager } from './container/ContainerManager';
 import { LAUNCH_COMMAND, LAUNCH_FILE, LaunchLog } from './launch/LaunchLog';
+import { menuTemplate } from './menu';
 import { NodeCommandRunner } from './container/NodeCommandRunner';
 import { resolveComposePath } from './composePath';
 import { PythonNodeManager } from './nodes/PythonNodeManager';
 import { IpcChannels, type ConsoleOutcome, type IpcResult, type LaunchFileResult, type LaunchLinesResult } from './ipc';
 import { describeColimaStop, shutdownBackend } from './quitFlow';
 import { SetupFiles } from './setup/SetupFiles';
+
+// The name in the window title, the menus and the about panel. In `make dev` macOS still names
+// the menu bar after the Electron.app that runs the code; the built KaiRos.app is named KaiRos
+// (productName).
+const APP_NAME = 'KaiRos';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -136,7 +142,7 @@ function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1280,
     height: 800,
-    title: 'KaiRos',
+    title: APP_NAME,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -168,6 +174,8 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
+  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(APP_NAME, process.platform)));
+  app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: app.getVersion() });
   registerIpcHandlers();
   createWindow();
   // The stack may already be running from a previous session or the CLI.

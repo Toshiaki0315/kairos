@@ -17,6 +17,7 @@ const RECEIVER_TYPES: Record<string, string> = {
   converters: MessageTypes.float32,
   color_sensors: MessageTypes.colorRGBA,
   steppers: MessageTypes.int32,
+  bldc_motors: MessageTypes.float64,
 };
 const INPUT_PARAMETER = 'topic';
 

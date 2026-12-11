@@ -10,7 +10,9 @@
 #       "imu" (publishes sensor_msgs/Imu on /imus/<name>/data),
 #       "lidar" (publishes sensor_msgs/LaserScan on /lidars/<name>/scan),
 #       "gps" (publishes sensor_msgs/NavSatFix on /gps/<name>/fix),
-#       "stepper" (subscribes /steppers/<name>/steps, publishes /steppers/<name>/joint_states)
+#       "stepper" (subscribes /steppers/<name>/steps, publishes /steppers/<name>/joint_states),
+#       "bldc_motor" (subscribes /bldc_motors/<name>/command,
+#       publishes /bldc_motors/<name>/joint_states)
 #       or "controller" (the name must be safety_controller)
 # name: lowercase letters, digits and "_", starting with a letter (max 16 chars)
 string kind

@@ -9,6 +9,7 @@ const KIND_GROUPS: { label: string; kinds: [HardwareKind, string][] }[] = [
       ['motor', 'DC モーター'],
       ['servo', 'サーボ'],
       ['stepper', 'ステッピングモーター'],
+      ['bldc_motor', 'BLDC モーター'],
     ],
   },
   {

@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { SAFETY_CONTROLLER_DEVICE, addDevice, removeDevice, type DeviceKind, type DeviceNames } from '../ros/devices';
 import type { RosClient, RosConnectionState } from '../ros/types';
 import { AddDeviceForm } from './AddDeviceForm';
+import { BldcMotorCard } from './BldcMotorCard';
 import { BuzzerCard } from './BuzzerCard';
 import { ConverterCard } from './ConverterCard';
 import { DeviceGroup } from './DeviceGroup';
@@ -189,7 +190,7 @@ export function EmulatorPane({
       )}
 
       {devices && (
-        <DeviceGroup title="受ける側" kinds="DC モーター・サーボ・ステッピングモーター・LED・ブザー">
+        <DeviceGroup title="受ける側" kinds="DC モーター・サーボ・ステッピングモーター・BLDC モーター・LED・ブザー">
           {devices.motors.map((name) => (
             <MotorCard
               key={name}
@@ -218,6 +219,16 @@ export function EmulatorPane({
               connected={connected}
               onError={onDeviceError}
               onRemove={() => onRemove('stepper', name)}
+            />
+          ))}
+          {devices.bldcMotors.map((name) => (
+            <BldcMotorCard
+              key={name}
+              client={client}
+              name={name}
+              connected={connected}
+              onError={onDeviceError}
+              onRemove={() => onRemove('bldc_motor', name)}
             />
           ))}
           {devices.leds.map((name) => (

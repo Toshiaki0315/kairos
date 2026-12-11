@@ -122,6 +122,7 @@ describe('fetchRosGraph', () => {
       '/lidars/top': { publishing: ['/lidars/top/scan'], subscribing: [] },
       '/gps/roof': { publishing: ['/gps/roof/fix'], subscribing: [] },
       '/steppers/table': { publishing: ['/steppers/table/joint_states'], subscribing: ['/steppers/table/steps'] },
+      '/bldc_motors/wheel': { publishing: ['/bldc_motors/wheel/joint_states'], subscribing: ['/bldc_motors/wheel/command'] },
       '/color_sensors/eye': { publishing: ['/color_sensors/eye/color'], subscribing: [] },
       '/converters/hot': { publishing: ['/converters/hot/output'], subscribing: ['/converters/hot/input'] },
       '/servos/arm': { publishing: [], subscribing: ['/servos/arm/angle'] },
@@ -131,6 +132,7 @@ describe('fetchRosGraph', () => {
     const graph = await fetchRosGraph(client);
 
     expect(graph.nodes.map((n) => [n.name, n.kind])).toEqual([
+      ['/bldc_motors/wheel', 'device'],
       ['/buzzers/alarm', 'device'],
       ['/color_sensors/eye', 'device'],
       ['/converters/hot', 'device'],

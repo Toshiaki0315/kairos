@@ -102,6 +102,14 @@ button.mode-mission { color: var(--orange); background: var(--orange-soft); bord
 .stepper-zero { stroke: var(--muted); stroke-width: 2; }
 .stepper-needle { stroke: var(--accent); stroke-width: 3; stroke-linecap: round; }
 .stepper-buttons { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+/* A BLDC motor: the command and the measured velocity on one meter, full reverse to full forward. */
+.bldc-meter { position: relative; height: 14px; margin: 10px 0 4px; border-radius: 7px; background: var(--surface-2); border: 1px solid var(--border); }
+.bldc-zero { position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; background: var(--muted); }
+.bldc-mark { position: absolute; top: 50%; width: 12px; height: 12px; border-radius: 50%; transform: translate(-50%, -50%); }
+.bldc-key { display: inline-block; width: 10px; height: 10px; border-radius: 50%; vertical-align: middle; }
+.bldc-command { background: transparent; border: 2px solid var(--accent); }
+.bldc-velocity { background: var(--accent); }
+.nowrap { white-space: nowrap; }
 /* A LiDAR scan: one point per beam, inside a circle at range_max. */
 .scan { display: block; width: 100%; max-width: 240px; margin: 8px auto 0; }
 .scan-reach { fill: none; stroke: var(--border); stroke-dasharray: 3 3; }

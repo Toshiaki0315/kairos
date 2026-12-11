@@ -16,3 +16,4 @@ string[] imus
 string[] lidars
 string[] gps
 string[] steppers
+string[] bldc_motors

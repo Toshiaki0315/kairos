@@ -502,6 +502,7 @@ test('a distance sent from the topic injector that goes quiet has the controller
   // The sender goes quiet: after sensor_timeout (1 s) the controller no longer uses the reading.
   await kairos.button('停止').click();
   await expect(controller.getByRole('listitem', { name: '/my_distance' })).toContainText('古い（使っていない）');
+  await expect(controller.getByRole('listitem', { name: '/my_distance' })).toContainText('秒前');
   await expect(kairos.motorMotion('main')).toHaveText('停止');
   await expect(kairos.mission).toContainText('達成！');
 });

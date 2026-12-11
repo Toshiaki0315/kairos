@@ -187,7 +187,9 @@ describe('SafetyControllerCard', () => {
       }
 
       expect(row('/my_sonar')).toHaveTextContent('0.150 m → 15.0 cm');
+      expect(row('/my_sonar')).toHaveTextContent('1.5 秒前');
       expect(row('/my_sonar')).toHaveTextContent('古い（使っていない）');
+      expect(row('/sensors/front/distance')).toHaveTextContent('いま');
       expect(row('/my_sonar')).not.toHaveTextContent('最も近い');
       expect(row('/sensors/front/distance')).not.toHaveTextContent('古い');
       expect(row('/sensors/front/distance')).toHaveTextContent('最も近い');
@@ -196,6 +198,32 @@ describe('SafetyControllerCard', () => {
       act(() => client.emit('/my_sonar', rangeMessage(0.15)));
       expect(row('/my_sonar')).not.toHaveTextContent('古い');
       expect(row('/my_sonar')).toHaveTextContent('最も近い');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says how long ago each reading arrived, as いま while it keeps coming', async () => {
+    vi.useFakeTimers();
+    try {
+      const client = new FakeRosClient();
+      renderCard(client, [{ name: '/sensors/front/distance', type: FLOAT32 }]);
+      expect(row('/sensors/front/distance')).not.toHaveTextContent('秒前');
+
+      act(() => client.emit('/sensors/front/distance', { data: 80 }));
+      expect(row('/sensors/front/distance')).toHaveTextContent('いま');
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(750);
+      });
+      expect(row('/sensors/front/distance')).toHaveTextContent('0.8 秒前');
+      expect(row('/sensors/front/distance')).not.toHaveTextContent('古い');
+
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(2_000);
+      });
+      expect(row('/sensors/front/distance')).toHaveTextContent('2.8 秒前');
+      expect(row('/sensors/front/distance')).toHaveTextContent('古い（使っていない）');
     } finally {
       vi.useRealTimers();
     }

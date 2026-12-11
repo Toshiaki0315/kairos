@@ -1409,6 +1409,27 @@ describe('saving and loading the setup', () => {
     expect(onDevicesChanged).toHaveBeenCalled();
   });
 
+  it('has the cards read their parameters again once the setup is loaded', async () => {
+    // The device of the file is already in the graph, so its card has read its parameters before
+    // the load sets them.
+    const text = JSON.stringify({
+      format: 'kairos-setup',
+      version: 1,
+      devices: [{ kind: 'led', name: 'desk', parameters: { topic: '/switches/door/pressed' } }],
+    });
+    const { client } = setup({
+      devices: { sensors: [], motors: [], leds: ['desk'] },
+      controller: false,
+      setupFiles: files(vi.fn(async () => ({ ok: true as const, path: '/docs/lab.json', text }))),
+    });
+    client.params.set('/leds/desk:topic', '~/on');
+    await waitFor(() => expect(within(ledCard('desk')).getByText('/leds/desk/on')).toBeInTheDocument());
+
+    fireEvent.click(loadButton());
+
+    await waitFor(() => expect(within(ledCard('desk')).getByText('/switches/door/pressed')).toBeInTheDocument());
+  });
+
   it('touches nothing when the file is not a setup, and says why', async () => {
     const { client } = setup({
       setupFiles: files(vi.fn(async () => ({ ok: true as const, path: '/docs/other.json', text: '{"name":"x"}' }))),

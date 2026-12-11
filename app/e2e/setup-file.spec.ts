@@ -70,6 +70,8 @@ test('every kind of device loads back without a problem', async ({ kairos, elect
   try {
     await pickFile(electronApp, path.join(dir, 'all.json'));
     for (const kind of kinds) await kairos.addDevice(kind, `a_${kind}`.slice(0, 16));
+    // The emulator lists the devices of the graph, which it reads once a second: wait for the last one.
+    await expect(kairos.graph).toContainText('/diff_drives/a_diff_drive');
 
     await kairos.button('組み合わせを保存').click();
     await expect(kairos.page.getByRole('status')).toHaveText(`保存しました: all.json（デバイス ${kinds.length + 3} 台）`);

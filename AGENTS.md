@@ -28,7 +28,7 @@ Repository: `git@github.com:Toshiaki0315/kairos.git`
 - `child_process` の実行部分は `CommandRunner` インターフェースで抽象化し、Vitest でモックを使った TDD を行うこと。
 
 ## Commands
-- Dev Mode: `make dev` (Vite + Electron; runs `npm ci` first when dependencies are missing or stale)
+- Dev Mode: `make dev` (Vite + Electron; runs `npm ci` first when dependencies are missing or stale; npm's `predev` renames `node_modules`' `Electron.app` to KaiRos and re-signs it ad hoc, so the macOS menu bar says KaiRos)
 - Frontend Unit Test: `cd app && npm test` (Vitest)
 - Lint: `make lint` (= `cd app && npm run lint`; ESLint with React hook rules, zero warnings allowed; CI runs it)
 - Frontend Build (Ad-hoc): `make app` (= `cd app && npm run build:mac`)

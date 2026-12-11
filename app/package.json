@@ -8,6 +8,7 @@
   },
   "main": "dist-electron/main.js",
   "scripts": {
+    "predev": "node scripts/dev-app-name.mjs",
     "dev": "vite",
     "test": "vitest run",
     "test:watch": "vitest",

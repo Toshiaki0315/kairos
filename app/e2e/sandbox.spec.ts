@@ -86,6 +86,24 @@ test('raising the threshold above the measured distance stops the motor', async 
   await expect(kairos.motorMotion('main')).toHaveText('前進');
 });
 
+test('the controller keeps how long a reading counts as set on its card', async ({ kairos }) => {
+  const slider = () => kairos.label('センサー値の有効時間');
+  await expect(slider()).toHaveValue('1');
+  await kairos.setRange('センサー値の有効時間', 2.5);
+  await expect(kairos.controller).toContainText('2.5 秒');
+
+  // Read back from the controller after a reload.
+  await kairos.page.reload();
+  await kairos.waitUntilReady();
+  await expect(slider()).toHaveValue('2.5');
+
+  // Put the default back for the tests that follow, which share the controller.
+  await kairos.setRange('センサー値の有効時間', 1);
+  await kairos.page.reload();
+  await kairos.waitUntilReady();
+  await expect(slider()).toHaveValue('1');
+});
+
 test('remapping the sensor cuts the wire until the controller listens to the new topic', async ({ kairos }) => {
   await kairos.button('距離センサー front の結線を変更').click();
   await kairos.label('距離センサー front の出力トピック').fill('/my_custom_distance');

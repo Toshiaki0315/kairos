@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
 import type { ParameterValue } from '../ros/types';
@@ -219,5 +219,30 @@ describe('SafetyControllerCard', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('shows how long a reading counts and changes it on the controller', async () => {
+    const client = new FakeRosClient();
+    client.params.set('safety_controller:sensor_timeout', 3);
+    renderCard(client);
+    const slider = screen.getByLabelText('センサー値の有効時間');
+    await waitFor(() => expect(slider).toHaveValue('3'));
+    expect(screen.getByText('3.0 秒')).toBeInTheDocument();
+
+    fireEvent.change(slider, { target: { value: '0.5' } });
+
+    expect(screen.getByText('0.5 秒')).toBeInTheDocument();
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('safety_controller', 'sensor_timeout', 0.5));
+  });
+
+  it('keeps how long a reading counts as set while the controller was still being asked for its own', async () => {
+    const client = new FakeRosClient();
+    const reads = slowReads(client);
+    renderCard(client);
+
+    fireEvent.change(screen.getByLabelText('センサー値の有効時間'), { target: { value: '2.5' } });
+    await reads.answer('sensor_timeout', 1);
+
+    expect(screen.getByLabelText('センサー値の有効時間')).toHaveValue('2.5');
   });
 });

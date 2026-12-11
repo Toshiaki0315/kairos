@@ -84,6 +84,15 @@ export function SafetyControllerCard({
     [client, onError],
   );
 
+  const sensorTimeoutSender = useMemo(
+    () =>
+      new LatestValueSender<number>(
+        (value) => client.setParameter(SAFETY_CONTROLLER_NODE, 'sensor_timeout', value),
+        (e) => onError(e.message),
+      ),
+    [client, onError],
+  );
+
   // Reflect the controller's current parameters; a restarted controller starts from its defaults.
   useEffect(() => {
     if (!live) return;
@@ -218,6 +227,26 @@ export function SafetyControllerCard({
               }}
             />
             <span className="value">{threshold.toFixed(0)} cm</span>
+          </label>
+          <label className="slider-row">
+            <span className="slider-label">有効時間</span>
+            <input
+              type="range"
+              min={0.1}
+              max={5}
+              step={0.1}
+              value={sensorTimeout}
+              disabled={!live}
+              aria-label="センサー値の有効時間"
+              title="この秒数より古いセンサー値は使わない（sensor_timeout）"
+              onChange={(e) => {
+                const value = Number(e.target.value);
+                touched.current.sensor_timeout = true;
+                setSensorTimeout(value);
+                sensorTimeoutSender.push(value);
+              }}
+            />
+            <span className="value">{sensorTimeout.toFixed(1)} 秒</span>
           </label>
           <label className="toggle-row">
             <input

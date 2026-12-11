@@ -7,6 +7,7 @@ function menuApi() {
   const api: SetupFileApi = {
     save: vi.fn(),
     open: vi.fn(),
+    openRecent: vi.fn(),
     onMenu: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -36,6 +37,7 @@ describe('withLocalCommands', () => {
     const { api } = menuApi();
     expect(withLocalCommands(api).api!.save).toBe(api.save);
     expect(withLocalCommands(api).api!.open).toBe(api.open);
+    expect(withLocalCommands(api).api!.openRecent).toBe(api.openRecent);
   });
 
   it('has nothing to hand commands to outside the KaiRos app', () => {

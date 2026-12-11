@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { RecentSetups } from './RecentSetups';
 import { MAX_SETUP_BYTES, SetupFiles, type SetupDialogs, type SetupFileSystem } from './SetupFiles';
 
 function make(dialogs: Partial<SetupDialogs> = {}, files: Partial<SetupFileSystem> = {}) {
@@ -13,7 +14,8 @@ function make(dialogs: Partial<SetupDialogs> = {}, files: Partial<SetupFileSyste
     showOpenDialog: vi.fn(async () => ({ canceled: false, filePaths: ['/docs/lab.json'] })),
     ...dialogs,
   };
-  return { files: new SetupFiles(d, fs, () => '/docs'), fs, dialogs: d };
+  const recent = new RecentSetups({ read: async () => null, write: async () => {} });
+  return { files: new SetupFiles(d, fs, () => '/docs', recent), fs, dialogs: d, recent };
 }
 
 describe('SetupFiles.save', () => {
@@ -85,5 +87,58 @@ describe('SetupFiles.open', () => {
     const { files } = make({}, { size: vi.fn(async () => Promise.reject(new Error('ENOENT: no such file'))) });
 
     await expect(files.open()).resolves.toEqual({ ok: false, error: 'ENOENT: no such file' });
+  });
+});
+
+describe('the setups used recently', () => {
+  it('lists a setup once it was saved or opened, not when that failed or was canceled', async () => {
+    const { files, recent } = make();
+    await files.save('{}\n');
+    expect(recent.list()).toEqual(['/docs/lab.json']);
+
+    const other = make({ showOpenDialog: vi.fn(async () => ({ canceled: false, filePaths: ['/docs/other.json'] })) });
+    await other.files.open();
+    expect(other.recent.list()).toEqual(['/docs/other.json']);
+
+    const failing = make({}, { writeFile: vi.fn(async () => Promise.reject(new Error('EACCES'))) });
+    await failing.files.save('{}\n');
+    const canceled = make({ showOpenDialog: vi.fn(async () => ({ canceled: true, filePaths: [] })) });
+    await canceled.files.open();
+    expect([...failing.recent.list(), ...canceled.recent.list()]).toEqual([]);
+  });
+
+  it('opens a setup of the list without asking, and puts it first', async () => {
+    const { files, recent, dialogs } = make();
+    await recent.add('/docs/a.json');
+    await recent.add('/docs/b.json');
+
+    await expect(files.openRecent('/docs/a.json')).resolves.toEqual({
+      ok: true,
+      path: '/docs/a.json',
+      text: '{"format":"kairos-setup"}',
+    });
+    expect(dialogs.showOpenDialog).not.toHaveBeenCalled();
+    expect(recent.list()).toEqual(['/docs/a.json', '/docs/b.json']);
+  });
+
+  it('opens only what is on the list, so the window cannot name any file', async () => {
+    const { files, fs } = make();
+
+    await expect(files.openRecent('/etc/passwd')).resolves.toEqual({
+      ok: false,
+      error: '最近使った組み合わせにないファイルです',
+    });
+    expect(fs.readFile).not.toHaveBeenCalled();
+  });
+
+  it('takes a setup that cannot be read off the list, and says so', async () => {
+    const { files, recent } = make({}, { size: vi.fn(async () => Promise.reject(new Error('ENOENT: no such file'))) });
+    await recent.add('/docs/gone.json');
+
+    await expect(files.openRecent('/docs/gone.json')).resolves.toEqual({
+      ok: false,
+      error: 'ENOENT: no such file（一覧から外しました）',
+    });
+    expect(recent.list()).toEqual([]);
   });
 });

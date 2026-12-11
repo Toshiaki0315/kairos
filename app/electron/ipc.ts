@@ -18,6 +18,7 @@ export const IpcChannels = {
   launchOutput: 'launch:output',
   setupSave: 'setup:save',
   setupOpen: 'setup:open',
+  setupOpenRecent: 'setup:open-recent',
   setupMenu: 'setup:menu',
 } as const;
 
@@ -76,7 +77,11 @@ export type SetupOpenResult =
   | { ok: false; error: string };
 
 /** What the file menu asks the window to do with setups. */
-export type SetupMenuCommand = { type: 'open' } | { type: 'save' } | { type: 'sample'; id: string };
+export type SetupMenuCommand =
+  | { type: 'open' }
+  | { type: 'save' }
+  | { type: 'sample'; id: string }
+  | { type: 'recent'; path: string };
 
 /** Saves and opens setup files (the devices running and their parameters) where the user picks. */
 export interface SetupFileApi {
@@ -84,6 +89,8 @@ export interface SetupFileApi {
   save(text: string): Promise<SetupSaveResult>;
   /** Asks for a file, then reads it. */
   open(): Promise<SetupOpenResult>;
+  /** Reads a file the file menu lists as used recently; no other file. */
+  openRecent(path: string): Promise<SetupOpenResult>;
   /** Calls `listener` with each command the file menu gives; returns how to stop. */
   onMenu(listener: (command: SetupMenuCommand) => void): () => void;
 }

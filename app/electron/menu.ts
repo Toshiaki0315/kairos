@@ -7,8 +7,23 @@ export interface FileMenuActions {
   openSetup(): void;
   saveSetup(): void;
   openSample(id: string): void;
+  openRecent(path: string): void;
+  clearRecent(): void;
+  /** The setup files used recently, newest first. */
+  recent: readonly string[];
   /** The sample setups, in the order the menu lists them. */
   samples: readonly { id: string; title: string }[];
+}
+
+const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+const folderName = (path: string) => path.split(/[\\/]/).slice(-2, -1)[0] ?? '';
+
+/** The menu label of each recent setup: its file name, with its folder where two share a name. */
+export function recentLabels(paths: readonly string[]): string[] {
+  const names = paths.map(fileName);
+  return paths.map((path, i) =>
+    names.filter((name) => name === names[i]).length > 1 ? `${names[i]}（${folderName(path)}）` : names[i],
+  );
 }
 
 /**
@@ -41,6 +56,20 @@ export function menuTemplate(
     label: 'ファイル',
     submenu: [
       { id: 'setup-open', label: '組み合わせを開く…', accelerator: 'CmdOrCtrl+O', click: () => file.openSetup() },
+      {
+        label: '最近使った組み合わせ',
+        submenu: [
+          ...(file.recent.length === 0
+            ? [{ label: '（なし）', enabled: false }]
+            : recentLabels(file.recent).map((label, i) => ({
+                id: `recent-${i}`,
+                label,
+                click: () => file.openRecent(file.recent[i]),
+              }))),
+          separator,
+          { id: 'recent-clear', label: '一覧を消す', enabled: file.recent.length > 0, click: () => file.clearRecent() },
+        ],
+      },
       { id: 'setup-save', label: '組み合わせを保存…', accelerator: 'CmdOrCtrl+S', click: () => file.saveSetup() },
       {
         label: 'サンプルを開く',

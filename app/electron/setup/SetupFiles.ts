@@ -1,4 +1,5 @@
 import type { SetupOpenResult, SetupSaveResult } from '../ipc';
+import type { RecentSetups } from './RecentSetups';
 
 /** A setup file is a short JSON list of devices; anything larger is not one. */
 export const MAX_SETUP_BYTES = 1024 * 1024;
@@ -40,6 +41,8 @@ export class SetupFiles {
     private readonly dialogs: SetupDialogs,
     private readonly fs: SetupFileSystem,
     private readonly documentsDir: () => string,
+    /** Lists each file saved or opened, for the file menu to open again. */
+    private readonly recent?: RecentSetups,
   ) {}
 
   async save(text: string): Promise<SetupSaveResult> {
@@ -54,7 +57,7 @@ export class SetupFiles {
     } catch (e) {
       return { ok: false, error: message(e) };
     }
-    this.lastPath = picked.filePath;
+    await this.used(picked.filePath);
     return { ok: true, path: picked.filePath };
   }
 
@@ -67,13 +70,36 @@ export class SetupFiles {
     });
     const path = picked.filePaths[0];
     if (picked.canceled || !path) return { ok: false, canceled: true };
+    return this.read(path);
+  }
+
+  /**
+   * Opens a file of the recent list without asking. The window names the file, so only one on the
+   * list is read; one that cannot be read is taken off it.
+   */
+  async openRecent(path: string): Promise<SetupOpenResult> {
+    if (!this.recent?.has(path)) return { ok: false, error: '最近使った組み合わせにないファイルです' };
+    const result = await this.read(path);
+    if (!result.ok && 'error' in result) {
+      await this.recent.remove(path);
+      return { ok: false, error: `${result.error}（一覧から外しました）` };
+    }
+    return result;
+  }
+
+  private async read(path: string): Promise<SetupOpenResult> {
     try {
       if ((await this.fs.size(path)) > MAX_SETUP_BYTES) return { ok: false, error: '大きすぎるファイルです（1 MB まで）' };
       const text = await this.fs.readFile(path);
-      this.lastPath = path;
+      await this.used(path);
       return { ok: true, path, text };
     } catch (e) {
       return { ok: false, error: message(e) };
     }
+  }
+
+  private async used(path: string): Promise<void> {
+    this.lastPath = path;
+    await this.recent?.add(path);
   }
 }

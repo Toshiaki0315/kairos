@@ -69,9 +69,10 @@ export function SetupBar({ client, api, devices, controllerRunning, connected, o
       else if (!('canceled' in result)) onError(`保存できません: ${result.error}`);
     });
 
-  const open = () =>
+  /** Opens the file the user picks, or `recentPath` from the menu's recent list. */
+  const open = (recentPath?: string) =>
     run(async (current) => {
-      const opened = await api.open();
+      const opened = recentPath === undefined ? await api.open() : await api.openRecent(recentPath);
       if (!opened.ok) {
         if (!('canceled' in opened)) onError(`読み込めません: ${opened.error}`);
         return;
@@ -101,6 +102,7 @@ export function SetupBar({ client, api, devices, controllerRunning, connected, o
   const onMenu = useEffectEvent((command: SetupMenuCommand) => {
     if (command.type === 'save') void save();
     else if (command.type === 'open') void open();
+    else if (command.type === 'recent') void open(command.path);
     else void openSample(command.id);
   });
 

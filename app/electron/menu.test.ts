@@ -1,6 +1,6 @@
 import type { MenuItemConstructorOptions } from 'electron';
 import { describe, expect, it, vi } from 'vitest';
-import { menuTemplate, type FileMenuActions } from './menu';
+import { menuTemplate, recentLabels, type FileMenuActions } from './menu';
 
 type Item = MenuItemConstructorOptions;
 
@@ -15,11 +15,14 @@ function outline(template: Item[]) {
 const find = (template: Item[], label: string): Item | undefined =>
   template.flatMap((menu) => menu.submenu as Item[]).find((item) => item.label === label);
 
-function actions(): FileMenuActions {
+function actions(recent: string[] = []): FileMenuActions {
   return {
     openSetup: vi.fn(),
     saveSetup: vi.fn(),
     openSample: vi.fn(),
+    openRecent: vi.fn(),
+    clearRecent: vi.fn(),
+    recent,
     samples: [
       { id: 'arm', title: 'アームロボット' },
       { id: 'drone', title: 'ドローン' },
@@ -37,7 +40,7 @@ describe('menuTemplate', () => {
         'KaiRos',
         ['KaiRos について', '---', 'サービス', '---', 'KaiRos を非表示', 'ほかを非表示', 'すべてを表示', '---', 'KaiRos を終了'],
       ],
-      ['ファイル', ['組み合わせを開く…', '組み合わせを保存…', 'サンプルを開く', '---', 'ウインドウを閉じる']],
+      ['ファイル', ['組み合わせを開く…', '最近使った組み合わせ', '組み合わせを保存…', 'サンプルを開く', '---', 'ウインドウを閉じる']],
       ['編集', ['取り消す', 'やり直す', '---', 'カット', 'コピー', 'ペースト', '削除', 'すべてを選択']],
       [
         '表示',
@@ -68,7 +71,7 @@ describe('menuTemplate', () => {
     expect(outline(template).map(([label]) => label)).toEqual(['ファイル', '編集', '表示', 'ウインドウ']);
     expect(outline(template)[0]).toEqual([
       'ファイル',
-      ['組み合わせを開く…', '組み合わせを保存…', 'サンプルを開く', '---', 'ウインドウを閉じる', '---', '終了'],
+      ['組み合わせを開く…', '最近使った組み合わせ', '組み合わせを保存…', 'サンプルを開く', '---', 'ウインドウを閉じる', '---', '終了'],
     ]);
     expect(find(template, '終了')?.role).toBe('quit');
     expect(find(template, 'サービス')).toBeUndefined();
@@ -100,5 +103,42 @@ describe('menuTemplate', () => {
     ]);
     click(samples[1]);
     expect(file.openSample).toHaveBeenCalledWith('drone');
+  });
+
+  it('lists the setups used recently, newest first, each opening its own, and can clear the list', () => {
+    const file = actions(['/docs/lab.json', '/docs/home.json']);
+    const recent = find(menuTemplate('KaiRos', 'darwin', file), '最近使った組み合わせ')?.submenu as Item[];
+
+    expect(recent.map((item) => (item.type === 'separator' ? '---' : [item.id, item.label]))).toEqual([
+      ['recent-0', 'lab.json'],
+      ['recent-1', 'home.json'],
+      '---',
+      ['recent-clear', '一覧を消す'],
+    ]);
+    click(recent[1]);
+    expect(file.openRecent).toHaveBeenCalledWith('/docs/home.json');
+    click(recent[3]);
+    expect(file.clearRecent).toHaveBeenCalled();
+  });
+
+  it('says the list is empty, with nothing to clear', () => {
+    const recent = find(menuTemplate('KaiRos', 'darwin', actions()), '最近使った組み合わせ')?.submenu as Item[];
+
+    expect(recent.map((item) => (item.type === 'separator' ? '---' : [item.label, item.enabled]))).toEqual([
+      ['（なし）', false],
+      '---',
+      ['一覧を消す', false],
+    ]);
+  });
+});
+
+describe('recentLabels', () => {
+  it('names each setup by its file, and by its folder too where two files share a name', () => {
+    expect(recentLabels(['/docs/a/lab.json', '/docs/home.json', '/docs/b/lab.json'])).toEqual([
+      'lab.json（a）',
+      'home.json',
+      'lab.json（b）',
+    ]);
+    expect(recentLabels(['C:\\docs\\lab.json'])).toEqual(['lab.json']);
   });
 });

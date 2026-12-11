@@ -15,6 +15,7 @@ const RECEIVER_TYPES: Record<string, string> = {
   buzzers: MessageTypes.bool,
   servos: MessageTypes.float32,
   converters: MessageTypes.float32,
+  color_sensors: MessageTypes.colorRGBA,
 };
 const INPUT_PARAMETER = 'topic';
 

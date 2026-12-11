@@ -11,6 +11,7 @@ export type DeviceKind =
   | 'converter'
   | 'servo'
   | 'buzzer'
+  | 'color_sensor'
   | 'controller';
 export type HardwareKind = Exclude<DeviceKind, 'controller'>;
 
@@ -26,6 +27,7 @@ export interface DeviceNames {
   converters: string[];
   servos: string[];
   buzzers: string[];
+  colorSensors: string[];
 }
 
 interface DeviceResponse {
@@ -43,6 +45,7 @@ const NAMESPACES: Record<HardwareKind, string> = {
   converter: '/converters',
   servo: '/servos',
   buzzer: '/buzzers',
+  color_sensor: '/color_sensors',
 };
 
 export function deviceNode(kind: HardwareKind, name: string): string {
@@ -70,6 +73,26 @@ export function switchTopic(name: string): string {
 /** What an LED listens to (std_msgs/Bool): lit while true. */
 export function ledTopic(name: string): string {
   return `/leds/${name}/on`;
+}
+
+/** Where an LED sends the light it gives off (std_msgs/ColorRGBA): its color while on, black while off. */
+export function ledLightTopic(name: string): string {
+  return `/leds/${name}/light`;
+}
+
+/** What a color sensor reads (std_msgs/ColorRGBA) by default: nothing, until it is wired to a light. */
+export function colorSensorInputTopic(name: string): string {
+  return `/color_sensors/${name}/input`;
+}
+
+/** Where a color sensor sends the color it sees (std_msgs/ColorRGBA) by default. */
+export function colorSensorOutputTopic(name: string): string {
+  return `/color_sensors/${name}/color`;
+}
+
+/** Where a color sensor sends the name of the nearest color (std_msgs/String). */
+export function colorSensorNameTopic(name: string): string {
+  return `/color_sensors/${name}/name`;
 }
 
 /** Where a thermometer publishes its temperature in °C (std_msgs/Float32). */
@@ -124,6 +147,7 @@ export function devicesFromGraph(nodeNames: string[]): DeviceNames {
     converters: pick('/converters'),
     servos: pick('/servos'),
     buzzers: pick('/buzzers'),
+    colorSensors: pick('/color_sensors'),
   };
 }
 

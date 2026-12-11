@@ -19,7 +19,7 @@ setup(
         'Virtual devices (sensors, motors, switches, LEDs, thermometers, light sensors, '
         'ultrasonic range finders, '
         'converters, servos, buzzers, color sensors, IMUs, LiDARs, GPS receivers, '
-        'stepper motors, BLDC motors, linear actuators), '
+        'stepper motors, BLDC motors, linear actuators, differential drive bases), '
         'a safety controller and a device manager for KaiRos.'
     ),
     license='MIT',
@@ -43,6 +43,7 @@ setup(
             'virtual_stepper = kairos_nodes.stepper:main',
             'virtual_bldc_motor = kairos_nodes.bldc_motor:main',
             'virtual_linear_actuator = kairos_nodes.linear_actuator:main',
+            'virtual_diff_drive = kairos_nodes.diff_drive:main',
             'device_manager = kairos_nodes.device_manager:main',
             'graph_inspector = kairos_nodes.graph_inspector:main',
         ],

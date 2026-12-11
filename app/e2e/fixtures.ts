@@ -43,6 +43,10 @@ export class KaiRos {
     return this.page.getByRole('region', { name: `超音波距離センサー ${name}`, exact: true });
   }
 
+  diffDrive(name: string): Locator {
+    return this.page.getByRole('region', { name: `差動二輪 ${name}`, exact: true });
+  }
+
   linearActuator(name: string): Locator {
     return this.page.getByRole('region', { name: `リニアアクチュエーター ${name}`, exact: true });
   }
@@ -114,7 +118,8 @@ export class KaiRos {
       | 'gps'
       | 'stepper'
       | 'bldc_motor'
-      | 'linear_actuator',
+      | 'linear_actuator'
+      | 'diff_drive',
     name: string,
   ): Promise<void> {
     await this.label('種類').selectOption(kind);

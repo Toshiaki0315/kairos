@@ -19,6 +19,7 @@ const RECEIVER_TYPES: Record<string, string> = {
   steppers: MessageTypes.int32,
   bldc_motors: MessageTypes.float64,
   linear_actuators: MessageTypes.float64,
+  diff_drives: MessageTypes.twist,
 };
 const INPUT_PARAMETER = 'topic';
 

@@ -12,9 +12,9 @@ import { IpcChannels, type ConsoleOutcome, type IpcResult, type LaunchFileResult
 import { describeColimaStop, shutdownBackend } from './quitFlow';
 import { SetupFiles } from './setup/SetupFiles';
 
-// The name in the window title, the menus and the about panel. In `make dev` macOS still names
-// the menu bar after the Electron.app that runs the code; the built KaiRos.app is named KaiRos
-// (productName).
+// The name in the window title, the menus and the about panel. macOS names the menu bar after the
+// bundle instead: productName for the built KaiRos.app, and scripts/dev-app-name.mjs for the
+// Electron.app that `make dev` runs.
 const APP_NAME = 'KaiRos';
 
 let mainWindow: BrowserWindow | null = null;

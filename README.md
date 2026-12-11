@@ -151,6 +151,8 @@ make dev
 
 依存パッケージが入っていないとき（`package-lock.json` が変わったときも）は、先に `npm ci` を自動で実行します。
 
+macOS のメニューバーに「Electron」ではなく「KaiRos」と出るように、開発モードは起動の前に `app/node_modules/electron` の `Electron.app` の名前（`Info.plist`）を KaiRos に書き換え、アドホック署名をし直します（`app/scripts/dev-app-name.mjs`。名前がすでに KaiRos なら何もしません）。`npm ci` で元に戻っても、次の `make dev` でまた書き換えます。
+
 ビルドしたアプリを使う場合は、[ビルド](#ビルド) で作った `app/release/mac-arm64/KaiRos.app` を開きます。
 
 ### 操作の流れ

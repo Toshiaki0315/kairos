@@ -385,3 +385,8 @@ path.diff-truth { fill: none; stroke: var(--muted); stroke-dasharray: 2 1.5; vec
 .launch-line.from-launch .launch-process-name { color: var(--accent); }
 .launch-line.WARN .launch-level { color: var(--orange); }
 .launch-line.ERROR .launch-level, .launch-line.FATAL .launch-level { color: var(--red); }
+
+/* Shown over the whole window while a file is dragged over it; never takes the drop itself. */
+.drop-hint { position: fixed; inset: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; background: rgba(11, 18, 32, 0.7); border: 3px dashed var(--accent); pointer-events: none; }
+.drop-hint p { margin: 0; padding: 12px 20px; border-radius: 8px; background: var(--surface); color: var(--accent); font-size: 18px; font-weight: 600; }
+

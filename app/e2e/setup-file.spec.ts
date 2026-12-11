@@ -224,9 +224,13 @@ test('a setup file dropped on the window opens like one picked from the menu, an
     // A real drop, as the OS gives it, with the file's path.
     const cdp = await kairos.page.context().newCDPSession(kairos.page);
     const data = { items: [], files: [file], dragOperationsMask: 1 };
-    for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
+    const dropHint = kairos.page.locator('.drop-hint');
+    await cdp.send('Input.dispatchDragEvent', { type: 'dragEnter', x: 300, y: 300, data });
+    await expect(dropHint).toHaveText('ここに落とすと組み合わせを開きます');
+    for (const type of ['dragOver', 'drop'] as const) {
       await cdp.send('Input.dispatchDragEvent', { type, x: 300, y: 300, data });
     }
+    await expect(dropHint).toHaveCount(0);
     await expect(kairos.page.getByRole('status')).toHaveText('読み込みました: dropped-lab.json（デバイス 4 台）');
     await expect(kairos.led('desk')).toBeVisible();
     expect(kairos.page.url()).toBe(url);

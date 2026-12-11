@@ -18,7 +18,8 @@ setup(
     description=(
         'Virtual devices (sensors, motors, switches, LEDs, thermometers, light sensors, '
         'ultrasonic range finders, '
-        'converters, servos, buzzers, color sensors, IMUs, LiDARs, GPS receivers), '
+        'converters, servos, buzzers, color sensors, IMUs, LiDARs, GPS receivers, '
+        'stepper motors), '
         'a safety controller and a device manager for KaiRos.'
     ),
     license='MIT',
@@ -39,6 +40,7 @@ setup(
             'virtual_imu = kairos_nodes.imu:main',
             'virtual_lidar = kairos_nodes.lidar:main',
             'virtual_gps = kairos_nodes.gps:main',
+            'virtual_stepper = kairos_nodes.stepper:main',
             'device_manager = kairos_nodes.device_manager:main',
             'graph_inspector = kairos_nodes.graph_inspector:main',
         ],

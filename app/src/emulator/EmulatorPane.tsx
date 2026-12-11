@@ -16,6 +16,7 @@ import { MotorCard } from './MotorCard';
 import { SafetyControllerCard } from './SafetyControllerCard';
 import { SensorCard } from './SensorCard';
 import { ServoCard } from './ServoCard';
+import { StepperCard } from './StepperCard';
 import { SwitchCard } from './SwitchCard';
 import { ThermometerCard } from './ThermometerCard';
 import { UltrasonicCard } from './UltrasonicCard';
@@ -188,7 +189,7 @@ export function EmulatorPane({
       )}
 
       {devices && (
-        <DeviceGroup title="受ける側" kinds="DC モーター・サーボ・LED・ブザー">
+        <DeviceGroup title="受ける側" kinds="DC モーター・サーボ・ステッピングモーター・LED・ブザー">
           {devices.motors.map((name) => (
             <MotorCard
               key={name}
@@ -207,6 +208,16 @@ export function EmulatorPane({
               connected={connected}
               onError={onDeviceError}
               onRemove={() => onRemove('servo', name)}
+            />
+          ))}
+          {devices.steppers.map((name) => (
+            <StepperCard
+              key={name}
+              client={client}
+              name={name}
+              connected={connected}
+              onError={onDeviceError}
+              onRemove={() => onRemove('stepper', name)}
             />
           ))}
           {devices.leds.map((name) => (

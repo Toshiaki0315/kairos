@@ -15,6 +15,7 @@ export type DeviceKind =
   | 'imu'
   | 'lidar'
   | 'gps'
+  | 'stepper'
   | 'color_sensor'
   | 'controller';
 export type HardwareKind = Exclude<DeviceKind, 'controller'>;
@@ -35,6 +36,7 @@ export interface DeviceNames {
   imus: string[];
   lidars: string[];
   gps: string[];
+  steppers: string[];
   colorSensors: string[];
 }
 
@@ -57,6 +59,7 @@ const NAMESPACES: Record<HardwareKind, string> = {
   imu: '/imus',
   lidar: '/lidars',
   gps: '/gps',
+  stepper: '/steppers',
   color_sensor: '/color_sensors',
 };
 
@@ -137,6 +140,16 @@ export function gpsTopic(name: string): string {
   return `/gps/${name}/fix`;
 }
 
+/** What a stepper motor listens to: how many steps to turn (std_msgs/Int32). */
+export function stepperTopic(name: string): string {
+  return `/steppers/${name}/steps`;
+}
+
+/** Where a stepper motor says the angle it has counted to (sensor_msgs/JointState). It does not move on a remap. */
+export function stepperStateTopic(name: string): string {
+  return `/steppers/${name}/joint_states`;
+}
+
 /** What a converter reads (std_msgs/Float32) by default. */
 export function converterInputTopic(name: string): string {
   return `/converters/${name}/input`;
@@ -183,6 +196,7 @@ export function devicesFromGraph(nodeNames: string[]): DeviceNames {
     imus: pick('/imus'),
     lidars: pick('/lidars'),
     gps: pick('/gps'),
+    steppers: pick('/steppers'),
     colorSensors: pick('/color_sensors'),
   };
 }

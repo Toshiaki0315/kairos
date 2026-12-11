@@ -58,6 +58,33 @@ test('the "receive, work on it, send" template drives an LED wired to its topic'
   await expect(output).toContainText('[停止しました]');
 });
 
+test('the ultrasonic template sends the distance in cm, out-of-range readings included, for the controller to read', async ({
+  kairos,
+}) => {
+  await kairos.addDevice('ultrasonic', 'rear');
+  const panel = await kairos.openTab('ノード作成');
+  const output = panel.getByRole('log', { name: 'ノードの出力' });
+  await panel.getByRole('combobox', { name: 'ひな形' }).selectOption('sonar');
+  await panel.getByRole('button', { name: 'ひな形から追加', exact: true }).click();
+  await expect(panel.getByRole('textbox', { name: 'ノードの名前' })).toHaveValue('my_sonar');
+
+  await panel.getByRole('button', { name: '実行', exact: true }).click();
+  await kairos.setRange('超音波距離センサー rear の距離', 15);
+  await expect(output).toContainText('距離: 0.150 m → 15.0 cm', { timeout: 15_000 });
+  await kairos.setRange('超音波距離センサー rear の距離', 450);
+  await expect(output).toContainText('範囲外（遠すぎる）→ 400 cm として送る');
+
+  const controller = kairos.controller;
+  await controller.getByRole('button', { name: '安全制御の結線を変更', exact: true }).click();
+  await controller.getByLabel('追加の入力トピック', { exact: true }).fill('/my_sonar/distance');
+  await controller.getByRole('button', { name: '結線を適用', exact: true }).click();
+  await expect(controller.getByRole('listitem', { name: '/my_sonar/distance' })).toContainText('400.0 cm');
+
+  await panel.getByRole('button', { name: '停止', exact: true }).click();
+  await expect(output).toContainText('[停止しました]');
+  await expect(output).not.toContainText('Traceback');
+});
+
 test('two nodes run at the same time, and one can be stopped without the other', async ({ kairos }) => {
   const panel = await kairos.openTab('ノード作成');
   const output = panel.getByRole('log', { name: 'ノードの出力' });

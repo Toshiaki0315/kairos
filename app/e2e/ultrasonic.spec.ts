@@ -23,6 +23,12 @@ test('an ultrasonic sensor sends a Range that the safety controller reads, and s
   await expect(kairos.motorMotion('main')).toHaveText('前進');
   await kairos.setRange('超音波距離センサー rear の距離', 15);
   await expect(kairos.motorMotion('main')).toHaveText('停止');
+  // The controller's card lists what it reads, each in its own unit and in cm, and the nearest.
+  const sonarRow = kairos.controller.getByRole('listitem', { name: '/ultrasonics/rear/range' });
+  await expect(sonarRow).toContainText('Range');
+  await expect(sonarRow).toContainText('0.150 m → 15.0 cm');
+  await expect(sonarRow).toContainText('最も近い');
+  await expect(kairos.controller.getByRole('listitem', { name: '/sensors/front/distance' })).toContainText('Float32');
 
   // Past max_range ROS sends +inf, which reaches the app as null.
   await kairos.setRange('超音波距離センサー rear の距離', 450);

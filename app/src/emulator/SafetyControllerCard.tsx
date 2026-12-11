@@ -1,16 +1,42 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { SAFETY_CONTROLLER_NODE } from '../ros/graph';
+import { MessageTypes, SAFETY_CONTROLLER_NODE, type RangeMessage } from '../ros/graph';
 import type { ParameterValue, RosClient } from '../ros/types';
 import { errorMessage } from './errors';
 import { LatestValueSender } from './LatestValueSender';
 
 const DEFAULT_THRESHOLD = 20;
+const NO_INPUTS: SensorInput[] = [];
+
+/** A topic the controller reads a distance from. */
+export interface SensorInput {
+  name: string;
+  /** std_msgs/msg/Float32 (cm) or sensor_msgs/msg/Range (m). */
+  type: string;
+}
+
+/** The latest reading on a sensor topic: what came, and in cm (null when out of range). */
+interface Reading {
+  shown: string;
+  cm: number | null;
+}
+
+function readingOf(type: string, message: unknown): Reading {
+  if (type === MessageTypes.range) {
+    const range = (message as RangeMessage).range;
+    // rosbridge sends ±inf as null: out of range, nearer or farther cannot be told.
+    return range === null ? { shown: '範囲外', cm: null } : { shown: `${range.toFixed(3)} m → ${(range * 100).toFixed(1)} cm`, cm: range * 100 };
+  }
+  const data = (message as { data: number }).data;
+  return { shown: `${data.toFixed(1)} cm`, cm: data };
+}
 
 export interface SafetyControllerCardProps {
   client: RosClient;
   connected: boolean;
   /** Whether /safety_controller is in the ROS graph. */
   running: boolean;
+  /** The sensor topics the controller reads now, from the ROS graph. */
+  inputs?: SensorInput[];
   onKill: () => void;
   onStart: () => void;
   onError: (message: string) => void;
@@ -26,7 +52,15 @@ const parseTopicList = (text: string) =>
  * Controls /safety_controller: on/off, stop threshold, extra wiring, and killing
  * or restarting the node to see what the motors do without it.
  */
-export function SafetyControllerCard({ client, connected, running, onKill, onStart, onError }: SafetyControllerCardProps) {
+export function SafetyControllerCard({
+  client,
+  connected,
+  running,
+  inputs = NO_INPUTS,
+  onKill,
+  onStart,
+  onError,
+}: SafetyControllerCardProps) {
   const [enabled, setEnabled] = useState(true);
   const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
   const [wiring, setWiring] = useState<{ sensors: string; motors: string; loading?: boolean } | null>(null);
@@ -67,6 +101,26 @@ export function SafetyControllerCard({ client, connected, running, onKill, onSta
       cancelled = true;
     };
   }, [client, live, onError]);
+
+  // The graph is read again every few seconds: subscribe again only when the topics change.
+  const inputsKey = inputs.map((input) => `${input.name} ${input.type}`).join('\n');
+  const [readings, setReadings] = useState<ReadonlyMap<string, Reading>>(new Map());
+  useEffect(() => {
+    const topics = inputsKey === '' ? [] : inputsKey.split('\n').map((line) => line.split(' '));
+    const unsubscribes = topics.map(([name, type]) =>
+      client.subscribe<unknown>(name, type, (message) =>
+        setReadings((prev) => new Map(prev).set(name, readingOf(type, message))),
+      ),
+    );
+    return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
+  }, [client, inputsKey]);
+
+  const nearest = inputs.reduce<string | undefined>((best, input) => {
+    const cm = readings.get(input.name)?.cm;
+    if (cm === null || cm === undefined) return best;
+    const bestCm = best === undefined ? undefined : readings.get(best)?.cm;
+    return bestCm === null || bestCm === undefined || cm < bestCm ? input.name : best;
+  }, undefined);
 
   const onEnabledChange = (next: boolean) => {
     touched.current.enabled = true;
@@ -157,6 +211,25 @@ export function SafetyControllerCard({ client, connected, running, onKill, onSta
             />
             {enabled ? `有効（最も近いセンサーが ${threshold} cm 以下で全モーター停止）` : '無効（障害物を無視）'}
           </label>
+          {inputs.length === 0 ? (
+            <p className="controller-inputs-empty">
+              読んでいるセンサーはありません。センサーがないと、道が空いているか分からないので全モーターを止めます。
+            </p>
+          ) : (
+            <>
+              <p className="controller-inputs-title">読んでいるセンサー</p>
+              <ul className="controller-inputs" aria-label="読んでいるセンサー">
+                {inputs.map((input) => (
+                  <li key={input.name} aria-label={input.name} className={input.name === nearest ? 'nearest' : undefined}>
+                    <code>{input.name}</code>{' '}
+                    <span className="input-type">{input.type === MessageTypes.range ? 'Range' : 'Float32'}</span>{' '}
+                    <span className="input-value">{readings.get(input.name)?.shown ?? '—'}</span>
+                    {input.name === nearest && <span className="input-nearest">最も近い</span>}
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
           {wiring === null ? (
             <div className="remap remap-controller">
               <span className="remap-role">入力</span> <code>/sensors/*/distance</code>・<code>/ultrasonics/*/range</code>

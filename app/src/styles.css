@@ -144,6 +144,14 @@ path.diff-truth { fill: none; stroke: var(--muted); stroke-dasharray: 2 1.5; vec
 .toggle-row { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-top: 6px; }
 .logic { margin: 0 0 8px; padding: 6px 8px; background: var(--bg); border-radius: 6px; font-size: 12px; color: var(--orange); }
 .controller-stopped { font-size: 13px; color: var(--muted); margin: 0; }
+.controller-inputs-title { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
+.controller-inputs { list-style: none; margin: 2px 0 0; padding: 0; font-size: 12px; display: grid; gap: 2px; }
+.controller-inputs li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.controller-inputs code { color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 1px 6px; }
+.controller-inputs .input-type { color: var(--muted); }
+.controller-inputs .input-value { font-variant-numeric: tabular-nums; }
+.controller-inputs .input-nearest { color: var(--orange); font-weight: 600; }
+.controller-inputs-empty { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
 .remap { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; font-size: 12px; }
 .remap code { color: var(--accent); background: var(--accent-soft); border-radius: 4px; padding: 1px 6px; }
 .remap-role { color: var(--muted); }

@@ -272,6 +272,20 @@ export function safetyControllerOutputs(nodes: { name: string; publishing: strin
   return nodes.find((node) => node.name === `/${SAFETY_CONTROLLER_DEVICE}`)?.publishing ?? [];
 }
 
+const SENSOR_TYPES = new Set(['std_msgs/msg/Float32', 'sensor_msgs/msg/Range']);
+
+/** The distance (Float32) and range (Range) topics /safety_controller reads, with their types, by name. */
+export function safetyControllerInputs(graph: {
+  nodes: { name: string; subscribing: string[] }[];
+  topics: { name: string; type: string }[];
+}): { name: string; type: string }[] {
+  const reads = graph.nodes.find((node) => node.name === `/${SAFETY_CONTROLLER_DEVICE}`)?.subscribing ?? [];
+  return graph.topics
+    .filter((topic) => reads.includes(topic.name) && SENSOR_TYPES.has(topic.type))
+    .map(({ name, type }) => ({ name, type }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+}
+
 /** Full name of a topic as ROS resolves it for `node`: '~' is the node, relative names its namespace. */
 export function resolveTopic(node: string, topic: string): string {
   if (topic === '~') return node;

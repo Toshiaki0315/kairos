@@ -23,11 +23,31 @@ function slowReads(client: FakeRosClient) {
   };
 }
 
-function renderCard(client: FakeRosClient) {
+function renderCard(client: FakeRosClient, inputs: { name: string; type: string }[] = []) {
   render(
-    <SafetyControllerCard client={client} connected running onKill={vi.fn()} onStart={vi.fn()} onError={vi.fn()} />,
+    <SafetyControllerCard
+      client={client}
+      connected
+      running
+      inputs={inputs}
+      onKill={vi.fn()}
+      onStart={vi.fn()}
+      onError={vi.fn()}
+    />,
   );
 }
+
+const FLOAT32 = 'std_msgs/msg/Float32';
+const RANGE = 'sensor_msgs/msg/Range';
+const rangeMessage = (range: number | null) => ({
+  header: { stamp: { sec: 0, nanosec: 0 }, frame_id: 'sonar_ultrasonic' },
+  radiation_type: 0,
+  field_of_view: 0.26,
+  min_range: 0.02,
+  max_range: 4,
+  range,
+});
+const row = (topic: string) => screen.getByRole('listitem', { name: topic });
 
 describe('SafetyControllerCard', () => {
   it('shows the parameters the controller has', async () => {
@@ -97,5 +117,49 @@ describe('SafetyControllerCard', () => {
 
     expect(screen.getByText('/sensors/*/distance')).toBeInTheDocument();
     expect(screen.getByText('/ultrasonics/*/range')).toBeInTheDocument();
+  });
+
+  it('lists the sensors it reads, each in its own unit and in cm, and marks the nearest', () => {
+    const client = new FakeRosClient();
+    renderCard(client, [
+      { name: '/sensors/front/distance', type: FLOAT32 },
+      { name: '/my_sonar', type: RANGE },
+    ]);
+    expect(row('/sensors/front/distance')).toHaveTextContent('Float32');
+    expect(row('/sensors/front/distance')).toHaveTextContent('—');
+
+    act(() => {
+      client.emit('/sensors/front/distance', { data: 35 });
+      client.emit('/my_sonar', rangeMessage(0.15));
+    });
+
+    expect(row('/sensors/front/distance')).toHaveTextContent('35.0 cm');
+    expect(row('/sensors/front/distance')).not.toHaveTextContent('最も近い');
+    expect(row('/my_sonar')).toHaveTextContent('Range');
+    expect(row('/my_sonar')).toHaveTextContent('0.150 m → 15.0 cm');
+    expect(row('/my_sonar')).toHaveTextContent('最も近い');
+  });
+
+  it('shows an ultrasonic sensor out of range as such, not as the nearest', () => {
+    const client = new FakeRosClient();
+    renderCard(client, [
+      { name: '/sensors/front/distance', type: FLOAT32 },
+      { name: '/my_sonar', type: RANGE },
+    ]);
+
+    act(() => {
+      client.emit('/sensors/front/distance', { data: 80 });
+      client.emit('/my_sonar', rangeMessage(null));
+    });
+
+    expect(row('/my_sonar')).toHaveTextContent('範囲外');
+    expect(row('/my_sonar')).not.toHaveTextContent('最も近い');
+    expect(row('/sensors/front/distance')).toHaveTextContent('最も近い');
+  });
+
+  it('says so when it reads no sensor, which stops every motor', () => {
+    renderCard(new FakeRosClient());
+
+    expect(screen.getByText(/読んでいるセンサーはありません/)).toBeInTheDocument();
   });
 });

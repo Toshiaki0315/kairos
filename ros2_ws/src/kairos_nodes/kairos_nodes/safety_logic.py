@@ -1,5 +1,6 @@
 """Pure decision logic of the safety controller, kept free of rclpy for easy testing."""
 from collections.abc import Iterable, Mapping
+import math
 import re
 from typing import Optional
 
@@ -8,6 +9,7 @@ DEFAULT_CRUISE_SPEED = 0.5
 DEFAULT_SENSOR_TIMEOUT = 1.0
 
 _SENSOR_TOPIC = re.compile(r'^/sensors/([^/]+)/distance$')
+_ULTRASONIC_TOPIC = re.compile(r'^/ultrasonics/([^/]+)/range$')
 # The receivers that take a Twist on <namespace>/<name>/cmd_vel: DC motors and diff drives.
 _RECEIVER_TOPIC = re.compile(r'^(/motors|/diff_drives)/([^/]+)/cmd_vel$')
 
@@ -48,6 +50,23 @@ def sensor_name_from_topic(topic: str) -> Optional[str]:
     """'/sensors/<name>/distance' -> '<name>', otherwise None."""
     match = _SENSOR_TOPIC.match(topic)
     return match.group(1) if match else None
+
+
+def ultrasonic_name_from_topic(topic: str) -> Optional[str]:
+    """'/ultrasonics/<name>/range' -> '<name>', otherwise None."""
+    match = _ULTRASONIC_TOPIC.match(topic)
+    return match.group(1) if match else None
+
+
+def range_to_cm(range_m: float) -> Optional[float]:
+    """Convert a sensor_msgs/Range reading (m) to cm, as the distance sensors send; None if NaN.
+
+    Following REP 117, +inf (nothing within reach) stays +inf, a clear path, and -inf
+    (nearer than the sensor can measure) stays -inf, an obstacle.
+    """
+    if math.isnan(range_m):
+        return None
+    return range_m * 100.0
 
 
 def receiver_from_topic(topic: str) -> Optional[tuple]:

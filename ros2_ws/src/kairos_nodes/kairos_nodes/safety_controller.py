@@ -5,6 +5,7 @@ import rclpy
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.validate_full_topic_name import validate_full_topic_name
+from sensor_msgs.msg import Range
 from std_msgs.msg import Bool, Float32
 
 from kairos_nodes.safety_logic import (
@@ -13,8 +14,10 @@ from kairos_nodes.safety_logic import (
     DEFAULT_SENSOR_TIMEOUT,
     DEFAULT_THRESHOLD,
     fresh_readings,
+    range_to_cm,
     receiver_from_topic,
     sensor_name_from_topic,
+    ultrasonic_name_from_topic,
 )
 
 DISCOVERY_PERIOD_S = 0.5
@@ -28,7 +31,8 @@ class SafetyControllerNode(Node):
 
     Sensors and motors can come and go at runtime, so the controller looks them up
     in the ROS graph every DISCOVERY_PERIOD_S: a sensor counts while
-    /sensors/<name>/distance has a publisher, a motor while the node /motors/<name>
+    /sensors/<name>/distance (Float32, cm) or /ultrasonics/<name>/range
+    (sensor_msgs/Range, m) has a publisher, a motor while the node /motors/<name>
     subscribes to /motors/<name>/cmd_vel, and a diff drive base the same way under
     /diff_drives. Topics listed in extra_sensor_topics and
     extra_motor_topics are used as well, so remapped devices can be wired back in.
@@ -98,21 +102,28 @@ class SafetyControllerNode(Node):
         return SetParametersResult(successful=True)
 
     def _discover(self):
-        sensor_topics = set(self._topic_list('extra_sensor_topics'))
+        # Each topic with the message type it is read as.
+        sensor_topics = {topic: Float32 for topic in self._topic_list('extra_sensor_topics')}
         motor_topics = set(self._topic_list('extra_motor_topics'))
         for topic, _types in self.get_topic_names_and_types():
             if sensor_name_from_topic(topic) and self.count_publishers(topic) > 0:
-                sensor_topics.add(topic)
+                sensor_topics[topic] = Float32
+            elif ultrasonic_name_from_topic(topic) and self.count_publishers(topic) > 0:
+                sensor_topics[topic] = Range
             receiver = receiver_from_topic(topic)
             if receiver and self._receiver_node_subscribes(*receiver, topic):
                 motor_topics.add(topic)
 
-        for topic in sensor_topics - self._sensor_subscriptions.keys():
+        for topic in sensor_topics.keys() - self._sensor_subscriptions.keys():
+            if sensor_topics[topic] is Range:
+                callback = (lambda msg, t=topic: self._on_reading(t, range_to_cm(msg.range)))
+            else:
+                callback = (lambda msg, t=topic: self._on_reading(t, msg.data))
             self._sensor_subscriptions[topic] = self.create_subscription(
-                Float32, topic, lambda msg, t=topic: self._on_distance(t, msg), 10
+                sensor_topics[topic], topic, callback, 10
             )
             self.get_logger().info(f'sensor topic added: {topic}')
-        for topic in self._sensor_subscriptions.keys() - sensor_topics:
+        for topic in self._sensor_subscriptions.keys() - sensor_topics.keys():
             self.destroy_subscription(self._sensor_subscriptions.pop(topic))
             self._readings.pop(topic, None)
             self.get_logger().info(f'sensor topic removed: {topic}')
@@ -136,9 +147,9 @@ class SafetyControllerNode(Node):
     def _now(self) -> float:
         return self.get_clock().now().nanoseconds / 1e9
 
-    def _on_distance(self, topic: str, msg: Float32):
-        if topic in self._sensor_subscriptions:
-            self._readings[topic] = (msg.data, self._now())
+    def _on_reading(self, topic: str, distance_cm):
+        if topic in self._sensor_subscriptions and distance_cm is not None:
+            self._readings[topic] = (distance_cm, self._now())
 
     def _on_emergency_stop(self, msg: Bool):
         if msg.data != self._emergency_stop:

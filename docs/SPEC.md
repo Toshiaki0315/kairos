@@ -6,14 +6,14 @@
 | Node Name | Role | Topic | Message Type | Payload Example |
 | :--- | :--- | :--- | :--- | :--- |
 | `/sensors/<name>` | Publisher | `/sensors/<name>/distance` | `std_msgs/msg/Float32` | `{"data": 25.0}` |
-| `/safety_controller` | Sub / Pub | Sub: 全 `/sensors/*/distance`<br>Pub: 全 `/motors/*/cmd_vel`、全 `/diff_drives/*/cmd_vel` | `Float32` -> `Twist` | 最も近いセンサーの距離 <= 20.0 で `linear.x = 0.0`、それ以外は `0.5`。センサーが 0 台のとき、`/emergency_stop` が `true` のときは停止（4 章） |
+| `/safety_controller` | Sub / Pub | Sub: 全 `/sensors/*/distance`、全 `/ultrasonics/*/range`<br>Pub: 全 `/motors/*/cmd_vel`、全 `/diff_drives/*/cmd_vel` | `Float32`・`sensor_msgs/msg/Range` -> `Twist` | 最も近いセンサーの距離 <= 20.0 で `linear.x = 0.0`、それ以外は `0.5`。センサーが 0 台のとき、`/emergency_stop` が `true` のときは停止（4 章） |
 | `/motors/<name>` | Sub / Pub | Sub: `/motors/<name>/cmd_vel`<br>Pub: `/motors/<name>/speed` | `Twist` -> `Float32` | `{"linear": {"x": 0.5, "y": 0, "z": 0}}` を受け、実際の速度 `{"data": 0.5}` を 10 Hz で送る |
 | `/switches/<name>` | Publisher | `/switches/<name>/pressed` | `std_msgs/msg/Bool` | パラメータ `pressed` を 10 Hz で送る（`{"data": true}`）。GUI のボタンで押す・離す |
 | `/leds/<name>` | Subscriber | `/leds/<name>/on` | `std_msgs/msg/Bool` | `true` を受けている間だけ、パラメータ `color` の色で点灯する。点灯・消灯が変わるとログに出す |
 | `/leds/<name>` | Publisher | `/leds/<name>/light` | `std_msgs/msg/ColorRGBA` | 出している光を 10 Hz で送る: 点灯中は `color` の色、消灯中は黒（r・g・b が 0）。`a` は 1。結線変更では動かない |
 | `/thermometers/<name>` | Publisher | `/thermometers/<name>/temperature` | `std_msgs/msg/Float32` | パラメータ `temperature`（-20〜60 °C、既定 20）を 10 Hz で送る |
 | `/light_sensors/<name>` | Publisher | `/light_sensors/<name>/illuminance` | `std_msgs/msg/Float32` | パラメータ `illuminance`（0〜1000 lx、既定 500）を 10 Hz で送る |
-| `/ultrasonics/<name>` | Publisher | `/ultrasonics/<name>/range` | `sensor_msgs/msg/Range` | パラメータ `distance`（障害物までの距離。0〜5 m、既定 1.0）を 10 Hz で送る。`radiation_type` は ULTRASOUND、`field_of_view` は 15°、`min_range` 0.02 m・`max_range` 4.0 m、`header.frame_id` は `<name>_ultrasonic`。`min_range` より近いと `-inf`、`max_range` より遠いと `+inf`（REP 117）。rosbridge は JSON に inf がないため `null` で送る |
+| `/ultrasonics/<name>` | Publisher | `/ultrasonics/<name>/range` | `sensor_msgs/msg/Range` | パラメータ `distance`（障害物までの距離。0〜5 m、既定 1.0）を 10 Hz で送る。`radiation_type` は ULTRASOUND、`field_of_view` は 15°、`min_range` 0.02 m・`max_range` 4.0 m、`header.frame_id` は `<name>_ultrasonic`。`min_range` より近いと `-inf`、`max_range` より遠いと `+inf`（REP 117）。rosbridge は JSON に inf がないため `null` で送る。安全制御は既定のトピックのあいだ自分で見つけて読み、m を cm に直して距離センサーと同じに扱う。`+inf` は障害物なし、`-inf` は近すぎるので止める、NaN は読まなかったことにする（`extra_sensor_topics` は `Float32` として読むので、トピックを変えた超音波距離センサーはつなぎ直せない） |
 | `/imus/<name>` | Publisher | `/imus/<name>/data` | `sensor_msgs/msg/Imu` | パラメータ `roll`・`pitch`・`yaw`（度）の傾きへ毎秒 90° で回りながら、10 Hz で送る。`orientation` はクォータニオン（x → y → z の順に回す）、`angular_velocity` は IMU 自身の軸での回る速さ（rad/s。止まると 0）、`linear_acceleration` は感じる加速度（止まっていると重力だけ。水平なら z が 9.81 m/s²）。3 つの共分散は対角だけ（向き (2°)²、角速度 0.02²、加速度 0.1²）。`header.frame_id` は `<name>_imu` |
 | `/lidars/<name>` | Publisher | `/lidars/<name>/scan` | `sensor_msgs/msg/LaserScan` | 6 m × 4 m の仮想の部屋の真ん中で +x を向き、1° ごとに 360 本の距離を 10 Hz で送る（`angle_min` -π、`angle_increment` 1°、`range_min` 0.12 m・`range_max` 3.5 m、`scan_time` 0.1 s）。部屋には半径 0.25 m の柱が 1 本あり、パラメータ `obstacle_angle`・`obstacle_distance` の位置に立つ。`range_max` より遠い向き（部屋の四隅）は `+inf`。rosbridge は `null` で送る。`intensities` は空。`header.frame_id` は `<name>_laser` |
 | `/gps/<name>` | Publisher | `/gps/<name>/fix` | `sensor_msgs/msg/NavSatFix` | パラメータ `latitude`・`longitude`・`altitude` の位置を 1 秒に 1 回送る。`status.service` は GPS。パラメータ `fix` で状態と確かさが変わる: `no_fix`（NO_FIX。位置は NaN、`position_covariance_type` は UNKNOWN）、`fix`（FIX。水平 ±3 m・垂直 ±5 m）、`sbas`（SBAS_FIX。±1 m・±2 m）、`gbas`（GBAS_FIX。±0.02 m・±0.05 m）。共分散は対角（east・north・up の分散）で、型は DIAGONAL_KNOWN。rosbridge は NaN を `null` で送る。`header.frame_id` は `<name>_gps` |
@@ -30,7 +30,7 @@
 | `/graph_inspector` | Service | — | `kairos_interfaces/srv/GetGraph` | GUI が描くグラフを 1 回の呼び出しで返す（1.3 参照） |
 
 - 安全制御はファンイン（複数センサー → 1 ノード）とファンアウト（1 ノード → モーターごとの別トピック）を担う。
-- 安全制御は 0.5 秒ごとに ROS グラフを調べてデバイスを見つける。センサーは `/sensors/<name>/distance` に Publisher があるあいだ、モーターはノード `/motors/<name>` が `/motors/<name>/cmd_vel` を購読しているあいだ、差動二輪はノード `/diff_drives/<name>` が `/diff_drives/<name>/cmd_vel` を購読しているあいだ有効とみなす（rosbridge や `ros2 topic echo` の購読はモーターとみなさない）。指令は 10 Hz で全モーターと全差動二輪に送る（差動二輪には `angular.z` が 0 の `Twist` なので、まっすぐ進む）。
+- 安全制御は 0.5 秒ごとに ROS グラフを調べてデバイスを見つける。センサーは `/sensors/<name>/distance`（`Float32`、cm）か `/ultrasonics/<name>/range`（`sensor_msgs/msg/Range`、m）に Publisher があるあいだ、モーターはノード `/motors/<name>` が `/motors/<name>/cmd_vel` を購読しているあいだ、差動二輪はノード `/diff_drives/<name>` が `/diff_drives/<name>/cmd_vel` を購読しているあいだ有効とみなす（rosbridge や `ros2 topic echo` の購読はモーターとみなさない）。指令は 10 Hz で全モーターと全差動二輪に送る（差動二輪には `angular.z` が 0 の `Twist` なので、まっすぐ進む）。
 
 ### 1.1 Parameters (GUI からの操作手段)
 GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_interfaces/srv/SetParameters`）を呼び出してノードを操作する。

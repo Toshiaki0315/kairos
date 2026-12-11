@@ -1,10 +1,14 @@
+import math
+
 import pytest
 
 from kairos_nodes.safety_logic import (
     compute_linear_x,
     fresh_readings,
+    range_to_cm,
     receiver_from_topic,
     sensor_name_from_topic,
+    ultrasonic_name_from_topic,
 )
 
 
@@ -67,6 +71,30 @@ def test_sensor_name_from_topic(topic, name):
 )
 def test_receiver_from_topic(topic, receiver):
     assert receiver_from_topic(topic) == receiver
+
+
+@pytest.mark.parametrize(
+    ('topic', 'name'),
+    [
+        ('/ultrasonics/front/range', 'front'),
+        ('/ultrasonics/front/distance', None),
+        ('/sensors/front/range', None),
+        ('/ultrasonics/a/b/range', None),
+    ],
+)
+def test_ultrasonic_name_from_topic(topic, name):
+    assert ultrasonic_name_from_topic(topic) == name
+
+
+def test_range_to_cm_keeps_what_the_sensor_says_beyond_its_reach():
+    assert range_to_cm(0.35) == pytest.approx(35.0)
+    # REP 117: +inf is nothing within reach (clear), -inf nearer than it can measure (stop).
+    assert range_to_cm(math.inf) == math.inf
+    assert range_to_cm(-math.inf) == -math.inf
+    assert compute_linear_x([range_to_cm(math.inf)]) == 0.5
+    assert compute_linear_x([range_to_cm(-math.inf)]) == 0.0
+    # Not a reading at all.
+    assert range_to_cm(math.nan) is None
 
 
 def test_emergency_stop_overrides_everything():

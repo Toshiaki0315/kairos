@@ -159,7 +159,7 @@ export function SafetyControllerCard({ client, connected, running, onKill, onSta
           </label>
           {wiring === null ? (
             <div className="remap remap-controller">
-              <span className="remap-role">入力</span> <code>/sensors/*/distance</code>
+              <span className="remap-role">入力</span> <code>/sensors/*/distance</code>・<code>/ultrasonics/*/range</code>
               <button type="button" className="link" disabled={!live} aria-label="安全制御の結線を変更" onClick={openWiring}>
                 結線変更
               </button>

@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
 import { IpcChannels, type KairosApi } from './ipc';
 import type { ContainerState } from './container/types';
+import type { SetupMenuCommand } from './ipc';
 
 const api: KairosApi = {
   container: {
@@ -53,6 +54,13 @@ const api: KairosApi = {
   setup: {
     save: (text) => ipcRenderer.invoke(IpcChannels.setupSave, text),
     open: () => ipcRenderer.invoke(IpcChannels.setupOpen),
+    onMenu: (listener) => {
+      const handler = (_event: IpcRendererEvent, command: SetupMenuCommand) => listener(command);
+      ipcRenderer.on(IpcChannels.setupMenu, handler);
+      return () => {
+        ipcRenderer.removeListener(IpcChannels.setupMenu, handler);
+      };
+    },
   },
 };
 

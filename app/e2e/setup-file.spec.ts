@@ -14,6 +14,15 @@ async function pickFile(electronApp: ElectronApplication, file: string): Promise
   }, file);
 }
 
+/** Chooses an item of the application menu, as the user would. */
+async function chooseMenuItem(electronApp: ElectronApplication, id: string): Promise<void> {
+  await electronApp.evaluate(({ Menu }, itemId) => {
+    const item = Menu.getApplicationMenu()?.getMenuItemById(itemId);
+    if (!item) throw new Error(`no menu item ${itemId}`);
+    item.click();
+  }, id);
+}
+
 test('a saved setup comes back with its devices and their wiring', async ({ kairos, electronApp }) => {
   const dir = await mkdtemp(path.join(os.tmpdir(), 'kairos-setup-'));
   const file = path.join(dir, 'lab.json');
@@ -23,7 +32,7 @@ test('a saved setup comes back with its devices and their wiring', async ({ kair
     await kairos.addDevice('led', 'desk');
     await kairos.remap(kairos.led('desk'), 'LED desk の結線を変更', 'LED desk の入力トピック', '/switches/door/pressed');
 
-    await kairos.button('組み合わせを保存').click();
+    await chooseMenuItem(electronApp, 'setup-save');
     await expect(kairos.page.getByRole('status')).toHaveText('保存しました: lab.json（デバイス 5 台）');
     const saved = JSON.parse(await readFile(file, 'utf8'));
     expect(saved.devices).toContainEqual(
@@ -34,7 +43,7 @@ test('a saved setup comes back with its devices and their wiring', async ({ kair
     await kairos.button('スイッチ door を削除').click();
     await expect(kairos.graph).not.toContainText('/switches/door');
 
-    await kairos.button('組み合わせを読み込む').click();
+    await chooseMenuItem(electronApp, 'setup-open');
     await expect(kairos.page.getByRole('status')).toHaveText('読み込みました: lab.json（デバイス 5 台）');
     await expect(kairos.page.getByRole('alert')).toHaveCount(0);
     const lamp = kairos.led('desk').getByTestId('led-state');
@@ -73,9 +82,9 @@ test('every kind of device loads back without a problem', async ({ kairos, elect
     // The emulator lists the devices of the graph, which it reads once a second: wait for the last one.
     await expect(kairos.graph).toContainText('/diff_drives/a_diff_drive');
 
-    await kairos.button('組み合わせを保存').click();
+    await chooseMenuItem(electronApp, 'setup-save');
     await expect(kairos.page.getByRole('status')).toHaveText(`保存しました: all.json（デバイス ${kinds.length + 3} 台）`);
-    await kairos.button('組み合わせを読み込む').click();
+    await chooseMenuItem(electronApp, 'setup-open');
     await expect(kairos.page.getByRole('status')).toHaveText(`読み込みました: all.json（デバイス ${kinds.length + 3} 台）`, {
       timeout: 30_000,
     });
@@ -83,4 +92,78 @@ test('every kind of device loads back without a problem', async ({ kairos, elect
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('every sample opens from the file menu without a problem', async ({ kairos, electronApp }) => {
+  const samples = [
+    ['arm', 'アームロボット', 6, '/linear_actuators/gripper'],
+    ['car', '自動運転車', 8, '/diff_drives/base'],
+    ['biped', '二足歩行ロボット', 9, '/servos/knee_r'],
+    ['amr', '搬送ロボット', 8, '/linear_actuators/lift'],
+    ['drone', 'ドローン', 11, '/bldc_motors/rear_r'],
+  ] as const;
+  await kairos.waitUntilReady();
+  for (const [id, title, count, node] of samples) {
+    await chooseMenuItem(electronApp, `sample-${id}`);
+    await expect(kairos.page.getByRole('status')).toHaveText(`サンプル「${title}」を読み込みました（デバイス ${count} 台）`, {
+      timeout: 30_000,
+    });
+    // The problems are shown with the status, so they are there by now: name them if any.
+    expect(await kairos.page.getByRole('alert').allTextContents()).toEqual([]);
+    await expect(kairos.graph).toContainText(node);
+  }
+});
+
+test('the self-driving car sample stops at an obstacle and lights its brake lamp', async ({ kairos, electronApp }) => {
+  await kairos.waitUntilReady();
+  await chooseMenuItem(electronApp, 'sample-car');
+  await expect(kairos.page.getByRole('status')).toContainText('自動運転車', { timeout: 30_000 });
+  const twist = kairos.diffDrive('base').getByTestId('diff-twist-base');
+  const brake = kairos.led('brake').getByTestId('led-state');
+  await expect(twist).toHaveText('前進 0.50 m/s・曲がる 0.00 rad/s');
+  await expect(brake).toHaveText('消灯');
+
+  await kairos.setRange('距離センサー front の距離', 10);
+
+  await expect(twist).toHaveText('前進 0.00 m/s・曲がる 0.00 rad/s');
+  await expect(brake).toHaveText('点灯');
+});
+
+test('the transport robot sample stops and sounds its alarm on the emergency stop', async ({ kairos, electronApp }) => {
+  await kairos.waitUntilReady();
+  await chooseMenuItem(electronApp, 'sample-amr');
+  await expect(kairos.page.getByRole('status')).toContainText('搬送ロボット', { timeout: 30_000 });
+  const twist = kairos.diffDrive('base').getByTestId('diff-twist-base');
+  await expect(twist).toHaveText('前進 0.50 m/s・曲がる 0.00 rad/s');
+
+  await kairos.button('スイッチ estop を押す').click();
+
+  await expect(twist).toHaveText('前進 0.00 m/s・曲がる 0.00 rad/s');
+  await expect(kairos.buzzer('alarm').getByTestId('buzzer-state')).toHaveText('鳴っている（ピー）');
+});
+
+test('the arm sample bends its elbow with the hand sensor', async ({ kairos, electronApp }) => {
+  await kairos.waitUntilReady();
+  await chooseMenuItem(electronApp, 'sample-arm');
+  await expect(kairos.page.getByRole('status')).toContainText('アームロボット', { timeout: 30_000 });
+  const command = kairos.servo('elbow').getByTestId('servo-command');
+  await expect(command).toHaveText('指令: 60.0°');
+
+  await kairos.setRange('距離センサー hand の距離', 90);
+
+  await expect(command).toHaveText('指令: 90.0°');
+});
+
+test('the drone sample warns when its battery gets hot', async ({ kairos, electronApp }) => {
+  await kairos.waitUntilReady();
+  await chooseMenuItem(electronApp, 'sample-drone');
+  await expect(kairos.page.getByRole('status')).toContainText('ドローン', { timeout: 30_000 });
+  const lamp = kairos.led('warning').getByTestId('led-state');
+  const alarm = kairos.buzzer('warning').getByTestId('buzzer-state');
+  await expect(lamp).toHaveText('消灯');
+
+  await kairos.setRange('温度センサー battery の温度', 50);
+
+  await expect(lamp).toHaveText('点灯');
+  await expect(alarm).toHaveText('鳴っている（ピー）');
 });

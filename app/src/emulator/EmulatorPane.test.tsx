@@ -5,7 +5,7 @@ import type { DeviceNames } from '../ros/devices';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
 import { setDeviceTopic } from '../ros/wiring';
 import { EmulatorPane } from './EmulatorPane';
-import type { SetupFileApi } from '../../electron/ipc';
+import type { SetupFileApi, SetupMenuCommand } from '../../electron/ipc';
 
 const TWIST = (x: number) => ({ linear: { x, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } });
 
@@ -1335,13 +1335,22 @@ describe('EmulatorPane', () => {
 });
 
 describe('saving and loading the setup', () => {
-  const saveButton = () => screen.getByRole('button', { name: '組み合わせを保存' });
-  const loadButton = () => screen.getByRole('button', { name: '組み合わせを読み込む' });
+  // The file menu sends its commands here; the last listener the pane subscribed stands for it.
+  let menuListener: ((command: SetupMenuCommand) => void) | null = null;
+  const unsubscribe = vi.fn();
+  const menu = (command: SetupMenuCommand) => act(() => menuListener?.(command));
+  const saveFromMenu = () => menu({ type: 'save' });
+  const openFromMenu = () => menu({ type: 'open' });
 
   function files(open: SetupFileApi['open'] = vi.fn(async () => ({ ok: false as const, canceled: true as const }))) {
+    menuListener = null;
     return {
       save: vi.fn(async (_text: string) => ({ ok: true as const, path: '/docs/lab.json' })),
       open,
+      onMenu: vi.fn((listener: (command: SetupMenuCommand) => void) => {
+        menuListener = listener;
+        return unsubscribe;
+      }),
     } satisfies SetupFileApi;
   }
 
@@ -1357,9 +1366,69 @@ describe('saving and loading the setup', () => {
     }));
   }
 
-  it('is not offered outside the app, where there is no way to pick a file', () => {
-    setup();
-    expect(screen.queryByRole('button', { name: '組み合わせを保存' })).not.toBeInTheDocument();
+  it('leaves saving and opening to the file menu, and stops listening to it when it goes', () => {
+    const setupFiles = files();
+    const { unmount } = setup({ setupFiles });
+
+    expect(setupFiles.onMenu).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: /組み合わせ/ })).not.toBeInTheDocument();
+    unmount();
+    expect(unsubscribe).toHaveBeenCalled();
+  });
+
+  it('says to connect first when the menu is used before ROS is there', async () => {
+    const setupFiles = files();
+    const { client } = setup({ connected: false, devices: null, setupFiles });
+
+    await saveFromMenu();
+    await menu({ type: 'sample', id: 'car' });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('ROS 2 につながってから使ってください');
+    expect(setupFiles.save).not.toHaveBeenCalled();
+    expect(client.callService).not.toHaveBeenCalled();
+  });
+
+  it('opens a sample in place of the devices running, and says what the robot is', async () => {
+    const { client, onDevicesChanged } = setup({ setupFiles: files() });
+
+    await menu({ type: 'sample', id: 'car' });
+
+    await waitFor(() =>
+      expect(screen.getByRole('status')).toHaveTextContent('サンプル「自動運転車」を読み込みました（デバイス 8 台）'),
+    );
+    expect(screen.getByText(/二輪の車体を安全制御が走らせ/)).toBeInTheDocument();
+    const calls = client.callService.mock.calls.map(([service, , request]) => [service, request]);
+    expect(calls.slice(0, 3).map(([service]) => service)).toEqual(Array(3).fill('/device_manager/remove_device'));
+    expect(calls).toContainEqual(['/device_manager/add_device', { kind: 'diff_drive', name: 'base' }]);
+    expect(client.params.get('/converters/brake:output_topic')).toBe('/leds/brake/on');
+    expect(client.params.get('/safety_controller:extra_motor_topics')).toEqual(['/diff_drives/base/cmd_vel']);
+    expect(onDevicesChanged).toHaveBeenCalled();
+  });
+
+  it('drops the cards of the devices the load removed at once, without waiting for the graph', async () => {
+    // Left there, they would read the parameters of nodes that are gone and report it as errors.
+    const { update } = setup({ setupFiles: files() });
+
+    await menu({ type: 'sample', id: 'arm' });
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('アームロボット'));
+    expect(screen.queryByRole('region', { name: '距離センサー front' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'DC モーター main' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '安全制御を起動' })).toBeInTheDocument();
+
+    // Once the graph has caught up, a device of the same name is shown again when it comes back.
+    update({ sensors: ['hand'], motors: [] }, false);
+    update({ sensors: ['hand', 'front'], motors: [] }, false);
+    expect(screen.getByRole('region', { name: '距離センサー front' })).toBeInTheDocument();
+  });
+
+  it('says so when the menu names a sample it does not have', async () => {
+    const { client } = setup({ setupFiles: files() });
+
+    await menu({ type: 'sample', id: 'submarine' });
+
+    expect(screen.getByRole('alert')).toHaveTextContent('サンプル submarine はありません');
+    expect(client.callService).not.toHaveBeenCalled();
   });
 
   it('saves the devices running now with their parameters to the file the user picks', async () => {
@@ -1370,7 +1439,7 @@ describe('saving and loading the setup', () => {
     const setupFiles = files();
     setup({ client, setupFiles });
 
-    fireEvent.click(saveButton());
+    await saveFromMenu();
 
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('保存しました: lab.json（デバイス 3 台）'));
     const saved = JSON.parse(setupFiles.save.mock.calls[0][0]);
@@ -1395,7 +1464,7 @@ describe('saving and loading the setup', () => {
       setupFiles: files(vi.fn(async () => ({ ok: true as const, path: '/docs/lab.json', text }))),
     });
 
-    fireEvent.click(loadButton());
+    await openFromMenu();
 
     await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('読み込みました: lab.json（デバイス 1 台）'));
     const calls = client.callService.mock.calls.map(([service, , request]) => [service, request]);
@@ -1425,7 +1494,7 @@ describe('saving and loading the setup', () => {
     client.params.set('/leds/desk:topic', '~/on');
     await waitFor(() => expect(within(ledCard('desk')).getByText('/leds/desk/on')).toBeInTheDocument());
 
-    fireEvent.click(loadButton());
+    await openFromMenu();
 
     await waitFor(() => expect(within(ledCard('desk')).getByText('/switches/door/pressed')).toBeInTheDocument());
   });
@@ -1435,7 +1504,7 @@ describe('saving and loading the setup', () => {
       setupFiles: files(vi.fn(async () => ({ ok: true as const, path: '/docs/other.json', text: '{"name":"x"}' }))),
     });
 
-    fireEvent.click(loadButton());
+    await openFromMenu();
 
     await waitFor(() =>
       expect(screen.getByRole('alert')).toHaveTextContent('読み込めません: KaiRos の組み合わせのファイルではありません'),
@@ -1461,7 +1530,7 @@ describe('saving and loading the setup', () => {
       name === 'hall' ? { success: false, message: 'too many leds' } : { success: true, message: '' },
     );
 
-    fireEvent.click(loadButton());
+    await openFromMenu();
 
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('led hall を追加できません: too many leds'));
     expect(screen.getByRole('status')).toHaveTextContent('読み込みました: lab.json（デバイス 1 台）');
@@ -1471,7 +1540,7 @@ describe('saving and loading the setup', () => {
     const setupFiles = files();
     const { client } = setup({ setupFiles });
 
-    fireEvent.click(loadButton());
+    await openFromMenu();
 
     await waitFor(() => expect(setupFiles.open).toHaveBeenCalled());
     expect(client.callService).not.toHaveBeenCalled();

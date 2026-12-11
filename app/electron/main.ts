@@ -5,10 +5,11 @@ import { ContainerConsole } from './console/ContainerConsole';
 import { ContainerManager } from './container/ContainerManager';
 import { LAUNCH_COMMAND, LAUNCH_FILE, LaunchLog } from './launch/LaunchLog';
 import { menuTemplate } from './menu';
+import { SAMPLES } from '../src/emulator/samples';
 import { NodeCommandRunner } from './container/NodeCommandRunner';
 import { resolveComposePath } from './composePath';
 import { PythonNodeManager } from './nodes/PythonNodeManager';
-import { IpcChannels, type ConsoleOutcome, type IpcResult, type LaunchFileResult, type LaunchLinesResult } from './ipc';
+import { IpcChannels, type ConsoleOutcome, type IpcResult, type LaunchFileResult, type LaunchLinesResult, type SetupMenuCommand } from './ipc';
 import { describeColimaStop, shutdownBackend } from './quitFlow';
 import { SetupFiles } from './setup/SetupFiles';
 
@@ -174,7 +175,17 @@ function createWindow(): void {
 }
 
 app.whenReady().then(() => {
-  Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate(APP_NAME, process.platform)));
+  const toWindow = (command: SetupMenuCommand) => mainWindow?.webContents.send(IpcChannels.setupMenu, command);
+  Menu.setApplicationMenu(
+    Menu.buildFromTemplate(
+      menuTemplate(APP_NAME, process.platform, {
+        openSetup: () => toWindow({ type: 'open' }),
+        saveSetup: () => toWindow({ type: 'save' }),
+        openSample: (id) => toWindow({ type: 'sample', id }),
+        samples: SAMPLES,
+      }),
+    ),
+  );
   app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: app.getVersion() });
   registerIpcHandlers();
   createWindow();

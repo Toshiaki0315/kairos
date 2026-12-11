@@ -18,6 +18,7 @@ export const IpcChannels = {
   launchOutput: 'launch:output',
   setupSave: 'setup:save',
   setupOpen: 'setup:open',
+  setupMenu: 'setup:menu',
 } as const;
 
 /** Result of an invoke call; errors are serialized as messages so the renderer can display them. */
@@ -74,12 +75,17 @@ export type SetupOpenResult =
   | { ok: false; canceled: true }
   | { ok: false; error: string };
 
+/** What the file menu asks the window to do with setups. */
+export type SetupMenuCommand = { type: 'open' } | { type: 'save' } | { type: 'sample'; id: string };
+
 /** Saves and opens setup files (the devices running and their parameters) where the user picks. */
 export interface SetupFileApi {
   /** Asks where to save, then writes `text` there. */
   save(text: string): Promise<SetupSaveResult>;
   /** Asks for a file, then reads it. */
   open(): Promise<SetupOpenResult>;
+  /** Calls `listener` with each command the file menu gives; returns how to stop. */
+  onMenu(listener: (command: SetupMenuCommand) => void): () => void;
 }
 
 /** API exposed to the renderer as window.kairos via contextBridge. */

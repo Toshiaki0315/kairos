@@ -70,6 +70,29 @@ export function devicesInSetup(devices: DeviceNames, controllerRunning: boolean)
   return found;
 }
 
+const sameDevice = (a: DeviceRef) => (b: DeviceRef) => a.kind === b.kind && a.name === b.name;
+
+/** The devices of `before` that `setup` does not have: those loading it removes. */
+export function devicesRemovedBy(before: DeviceRef[], setup: Setup): DeviceRef[] {
+  return before.filter((device) => !setup.devices.some(sameDevice(device)));
+}
+
+/** `devices` without the hardware devices of `gone`. */
+export function withoutDevices(devices: DeviceNames, gone: DeviceRef[]): DeviceNames {
+  const kept = { ...devices };
+  for (const { kind, name } of gone) {
+    if (kind === 'controller') continue;
+    const key = DEVICE_NAME_KEYS[kind];
+    kept[key] = kept[key].filter((n) => n !== name);
+  }
+  return kept;
+}
+
+/** Whether any device of `refs` is still in `found`. */
+export function anyListed(found: DeviceRef[], refs: DeviceRef[]): boolean {
+  return refs.some((ref) => found.some(sameDevice(ref)));
+}
+
 /** Reads every parameter of each device into a setup. */
 export async function captureSetup(client: RosClient, devices: DeviceRef[]): Promise<Setup> {
   const captured = await Promise.all(

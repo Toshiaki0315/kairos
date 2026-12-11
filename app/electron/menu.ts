@@ -2,12 +2,25 @@ import type { MenuItemConstructorOptions } from 'electron';
 
 const separator: MenuItemConstructorOptions = { type: 'separator' };
 
+/** What the file menu does: the renderer carries these out, since it talks to ROS. */
+export interface FileMenuActions {
+  openSetup(): void;
+  saveSetup(): void;
+  openSample(id: string): void;
+  /** The sample setups, in the order the menu lists them. */
+  samples: readonly { id: string; title: string }[];
+}
+
 /**
  * The application menu in Japanese. Each item keeps the role Electron gives it, so it does what
  * the standard item does (and keeps its shortcut); only the labels change. On macOS the first menu
  * is the app menu named after the app.
  */
-export function menuTemplate(appName: string, platform: NodeJS.Platform): MenuItemConstructorOptions[] {
+export function menuTemplate(
+  appName: string,
+  platform: NodeJS.Platform,
+  file: FileMenuActions,
+): MenuItemConstructorOptions[] {
   const mac = platform === 'darwin';
   const appMenu: MenuItemConstructorOptions = {
     label: appName,
@@ -27,6 +40,17 @@ export function menuTemplate(appName: string, platform: NodeJS.Platform): MenuIt
   const fileMenu: MenuItemConstructorOptions = {
     label: 'ファイル',
     submenu: [
+      { id: 'setup-open', label: '組み合わせを開く…', accelerator: 'CmdOrCtrl+O', click: () => file.openSetup() },
+      { id: 'setup-save', label: '組み合わせを保存…', accelerator: 'CmdOrCtrl+S', click: () => file.saveSetup() },
+      {
+        label: 'サンプルを開く',
+        submenu: file.samples.map(({ id, title }) => ({
+          id: `sample-${id}`,
+          label: title,
+          click: () => file.openSample(id),
+        })),
+      },
+      separator,
       { label: 'ウインドウを閉じる', role: 'close' },
       ...(mac ? [] : [separator, { label: '終了', role: 'quit' } as MenuItemConstructorOptions]),
     ],

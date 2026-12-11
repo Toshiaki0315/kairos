@@ -14,4 +14,7 @@ test('the menus are in Japanese', async ({ kairos, electronApp }) => {
       : ['ファイル', '編集', '表示', 'ウインドウ'],
   );
   expect(labels.find(([label]) => label === '編集')?.[1]).toContain('すべてを選択');
+  expect(labels.find(([label]) => label === 'ファイル')?.[1]).toEqual(
+    expect.arrayContaining(['組み合わせを開く…', '組み合わせを保存…', 'サンプルを開く']),
+  );
 });

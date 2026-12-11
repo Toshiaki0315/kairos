@@ -29,7 +29,7 @@ const parseTopicList = (text: string) =>
 export function SafetyControllerCard({ client, connected, running, onKill, onStart, onError }: SafetyControllerCardProps) {
   const [enabled, setEnabled] = useState(true);
   const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
-  const [wiring, setWiring] = useState<{ sensors: string; motors: string } | null>(null);
+  const [wiring, setWiring] = useState<{ sensors: string; motors: string; loading?: boolean } | null>(null);
   const live = connected && running;
   // What the person has set since the controller was last asked for its parameters. The answer
   // is older than that, so it must not put the control back.
@@ -82,14 +82,15 @@ export function SafetyControllerCard({ client, connected, running, onKill, onSta
       const value = await client.getParameter(SAFETY_CONTROLLER_NODE, name).catch(() => undefined);
       return Array.isArray(value) ? value.join(', ') : '';
     };
-    setWiring({ sensors: '', motors: '' });
+    // Editable only once read: applying sets both lists, so a field left empty would clear its list.
+    setWiring({ sensors: '', motors: '', loading: true });
     const [sensors, motors] = await Promise.all([read('extra_sensor_topics'), read('extra_motor_topics')]);
-    setWiring((prev) => (prev && prev.sensors === '' && prev.motors === '' ? { sensors, motors } : prev));
+    setWiring((prev) => (prev?.loading ? { sensors, motors, loading: false } : prev));
   };
 
   const applyWiring = async (e: FormEvent) => {
     e.preventDefault();
-    if (!wiring) return;
+    if (!wiring || wiring.loading) return;
     try {
       await client.setParameter(SAFETY_CONTROLLER_NODE, 'extra_sensor_topics', parseTopicList(wiring.sensors));
       await client.setParameter(SAFETY_CONTROLLER_NODE, 'extra_motor_topics', parseTopicList(wiring.motors));
@@ -175,6 +176,7 @@ export function SafetyControllerCard({ client, connected, running, onKill, onSta
                   placeholder="例: /my_custom_distance"
                   value={wiring.sensors}
                   spellCheck={false}
+                  disabled={wiring.loading}
                   onChange={(e) => setWiring({ ...wiring, sensors: e.target.value })}
                 />
               </label>
@@ -186,11 +188,12 @@ export function SafetyControllerCard({ client, connected, running, onKill, onSta
                   placeholder="例: /custom/cmd_vel"
                   value={wiring.motors}
                   spellCheck={false}
+                  disabled={wiring.loading}
                   onChange={(e) => setWiring({ ...wiring, motors: e.target.value })}
                 />
               </label>
               <div className="wiring-actions">
-                <button type="submit" disabled={!live}>
+                <button type="submit" disabled={!live || wiring.loading}>
                   結線を適用
                 </button>
                 <button type="button" onClick={() => setWiring(null)}>

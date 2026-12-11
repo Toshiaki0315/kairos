@@ -453,3 +453,27 @@ test('wiring the four rotors of the drone sample to one topic and sending to it 
 
   await expect(kairos.mission).toContainText('達成！', { timeout: 15_000 });
 });
+
+test('an ultrasonic sensor moved to a topic of its own and wired back into the controller completes the sonar mission', async ({
+  kairos,
+}) => {
+  await kairos.openMissions();
+  await kairos.selectMission('超音波距離センサーで止める');
+  await kairos.addDevice('ultrasonic', 'sonar');
+  const sonar = kairos.ultrasonic('sonar');
+  await expect(sonar.getByTestId('ultrasonic-range-sonar')).toHaveText('1.000 m');
+
+  await kairos.remap(sonar, '超音波距離センサー sonar の結線を変更', '超音波距離センサー sonar の出力トピック', '/my_sonar');
+  const controller = kairos.controller;
+  await controller.getByRole('button', { name: '安全制御の結線を変更', exact: true }).click();
+  await controller.getByLabel('追加の入力トピック', { exact: true }).fill('/my_sonar');
+  await controller.getByRole('button', { name: '結線を適用', exact: true }).click();
+  await expect(kairos.motorMotion('main')).toHaveText('前進');
+  await expect(kairos.mission).toContainText('挑戦中');
+
+  // 15 cm on the slider comes as 0.15 m; the controller reads the Range in metres.
+  await kairos.setRange('超音波距離センサー sonar の距離', 15);
+  await expect(sonar.getByTestId('ultrasonic-range-sonar')).toHaveText('0.150 m');
+  await expect(kairos.motorMotion('main')).toHaveText('停止');
+  await expect(kairos.mission).toContainText('達成！');
+});

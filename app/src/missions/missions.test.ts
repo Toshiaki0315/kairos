@@ -77,7 +77,7 @@ function withDevices(graph: RosGraph, ...wiring: Wiring[]): RosGraph {
 const on = (data: boolean) => ({ data });
 
 describe('missions', () => {
-  it('are eighteen, each with a goal, what it teaches and at least one hint', () => {
+  it('are nineteen, each with a goal, what it teaches and at least one hint', () => {
     expect(MISSIONS.map((m) => m.id)).toEqual([
       'add-sensor',
       'obstacle-stop',
@@ -97,6 +97,7 @@ describe('missions', () => {
       'car-early-brake',
       'amr-red-mark',
       'drone-throttle',
+      'sonar-stop',
     ]);
     for (const mission of MISSIONS) {
       expect(mission.title).not.toBe('');
@@ -665,6 +666,56 @@ describe('missions', () => {
 
     it('watches what each rotor measures', () => {
       expect(watchedTopics(shared)).toContainEqual({ name: '/bldc_motors/rear_r/joint_states', type: 'sensor_msgs/msg/JointState' });
+    });
+  });
+
+  describe('sonar-stop', () => {
+    // A motor, a distance sensor far away and an ultrasonic sensor moved to `topic`.
+    const robot = ({ topic = '/my_sonar', controllerListens = true } = {}) =>
+      withDevices(
+        {
+          ...deviceGraph(['front'], ['main']),
+          nodes: deviceGraph(['front'], ['main']).nodes.map((n) =>
+            n.name === '/safety_controller' && controllerListens ? { ...n, subscribing: [...n.subscribing, topic] } : n,
+          ),
+        },
+        { name: '/ultrasonics/sonar', publishing: [topic] },
+      );
+    const readings = ({ sonar = 0.15, front = 80, x = 0, topic = '/my_sonar' } = {}) => ({
+      [topic]: fresh({ range: sonar, min_range: 0.02, max_range: 4, radiation_type: 0, field_of_view: 0.26 }),
+      '/sensors/front/distance': fresh(distance(front)),
+      '/motors/main/cmd_vel': fresh(twist(x)),
+    });
+
+    it('is complete when the moved ultrasonic sensor, read in metres, has the controller stop the motor', () => {
+      expect(complete('sonar-stop', snapshot(robot(), readings()))).toBe(true);
+    });
+
+    it('is not complete while the obstacle is farther than the 20 cm threshold, 0.2 m, or the motor runs', () => {
+      expect(complete('sonar-stop', snapshot(robot(), readings({ sonar: 0.25, x: 0 })))).toBe(false);
+      expect(complete('sonar-stop', snapshot(robot(), readings({ x: 0.5 })))).toBe(false);
+      // Out of range comes as null: it cannot tell near from far.
+      expect(complete('sonar-stop', snapshot(robot(), readings({ sonar: null as unknown as number })))).toBe(false);
+    });
+
+    it('goes by the threshold the controller has', () => {
+      expect(
+        complete('sonar-stop', snapshot(robot(), readings({ sonar: 0.3 }), { '/safety_controller:threshold': 40 })),
+      ).toBe(true);
+    });
+
+    it('needs the sensor moved and the controller listening to it', () => {
+      const own = '/ultrasonics/sonar/range';
+      expect(complete('sonar-stop', snapshot(robot({ topic: own }), readings({ topic: own })))).toBe(false);
+      expect(complete('sonar-stop', snapshot(robot({ controllerListens: false }), readings()))).toBe(false);
+    });
+
+    it('is not complete when a distance sensor is what is near', () => {
+      expect(complete('sonar-stop', snapshot(robot(), readings({ front: 10 })))).toBe(false);
+    });
+
+    it('watches the ultrasonic sensor as a Range, wherever it is wired', () => {
+      expect(watchedTopics(robot())).toContainEqual({ name: '/my_sonar', type: 'sensor_msgs/msg/Range' });
     });
   });
 });

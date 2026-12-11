@@ -64,7 +64,8 @@ type DeviceNamespace =
   | 'buzzers'
   | 'diff_drives'
   | 'color_sensors'
-  | 'bldc_motors';
+  | 'bldc_motors'
+  | 'ultrasonics';
 
 const isDevice = (n: RosGraphNode, namespace: DeviceNamespace) =>
   n.name.startsWith(`/${namespace}/`) && n.kind === 'device';
@@ -190,6 +191,9 @@ function goalEndedWhileWatching(s: MissionSnapshot, status: number): boolean {
     return goalsIn(s.latest.get(topic)?.message).some((g) => g.status === status && !endedBefore.has(goalId(g)));
   });
 }
+
+/** sensor_msgs/msg/Range as rosbridge sends it: `range` in m, null where ROS has ±inf. */
+const rangeOf = (message: unknown) => asNumber((message as { range?: unknown } | undefined)?.range);
 
 /** The safety controller's stop distance as last read, if it has been read. */
 function controllerThreshold(s: MissionSnapshot): number | undefined {
@@ -546,6 +550,33 @@ export const MISSIONS: readonly Mission[] = [
       );
     },
   },
+  {
+    id: 'sonar-stop',
+    title: '超音波距離センサーで止める',
+    goal: `超音波距離センサーの出力トピックを自分で決めた名前に変えて安全制御につなぎ直し、その超音波距離センサーが近くの障害物を見つけたら、モーターを止めさせる（しきい値の ${STOP_DISTANCE} cm は ${STOP_DISTANCE / 100} m）。`,
+    learn: '超音波距離センサーは標準の型 sensor_msgs/Range でメートルを送り、距離センサーは Float32 でセンチメートルを送る。安全制御は送り手の型を見て読み方を変え、cm にそろえて比べる。トピック名だけでなく型も、送り手と受け手の約束になっている。',
+    hints: [
+      'Emulator の上の欄で「超音波距離センサー」を選び、名前（例: sonar）を入れて「追加」を押す。安全制御がないときは「安全制御を起動」、モーターがないときは「DC モーター」も追加する。',
+      '超音波距離センサーの「結線変更」で、出力トピックを /my_sonar などに変える。',
+      '安全制御の入力の「結線変更」で、同じ名前を追加する（パラメータ extra_sensor_topics）。安全制御は、送り手が Range なのを見て、メートルとして読む。',
+      `超音波距離センサーのスライダーを ${STOP_DISTANCE} cm 以下（例: 15 cm）にする。受信値（range）は 0.150 m と、メートルで届く。距離センサーは ${STOP_DISTANCE} cm より遠いままにする。`,
+    ],
+    isComplete: (s) => {
+      const listening = new Set(controller(s.graph)?.subscribing ?? []);
+      const threshold = controllerThreshold(s) ?? STOP_DISTANCE;
+      const sonarSeesIt = devices(s.graph, 'ultrasonics').some((n) =>
+        n.publishing.some((topic) => {
+          const range = rangeOf(freshMessage(s, topic));
+          return (
+            topic !== `${n.name}/range` && listening.has(topic) && range !== undefined && range * 100 <= threshold
+          );
+        }),
+      );
+      return (
+        sonarSeesIt && !emergencyStopOn(s) && sensorReadings(s).every((d) => d > threshold) && everyMotorStopped(s)
+      );
+    },
+  },
 ];
 
 export function missionById(id: string): Mission {
@@ -570,6 +601,7 @@ export function watchedTopics(graph: RosGraph): { name: string; type: string }[]
   for (const n of devices(graph, 'diff_drives')) for (const t of n.subscribing) topics.set(t, MessageTypes.twist);
   for (const n of devices(graph, 'color_sensors')) topics.set(colorNameTopic(n), MessageTypes.string);
   for (const n of devices(graph, 'bldc_motors')) topics.set(jointStatesTopic(n), MessageTypes.jointState);
+  for (const n of devices(graph, 'ultrasonics')) for (const t of n.publishing) topics.set(t, MessageTypes.range);
   // An LED or buzzer wired to a sensor or motor topic by mistake must not change how that topic is read.
   for (const outputs of ['leds', 'buzzers'] as const) {
     for (const n of devices(graph, outputs)) {

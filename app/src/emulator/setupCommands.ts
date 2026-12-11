@@ -15,6 +15,7 @@ export function withLocalCommands(api: SetupFileApi | undefined): SetupCommands 
     api: {
       save: api.save,
       open: api.open,
+      openRecent: api.openRecent,
       onMenu: (listener) => {
         listeners.add(listener);
         const stopMenu = api.onMenu(listener);

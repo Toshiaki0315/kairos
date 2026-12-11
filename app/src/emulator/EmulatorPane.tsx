@@ -17,7 +17,7 @@ import { LightSensorCard } from './LightSensorCard';
 import { LinearActuatorCard } from './LinearActuatorCard';
 import { ColorSensorCard } from './ColorSensorCard';
 import { MotorCard } from './MotorCard';
-import { SafetyControllerCard } from './SafetyControllerCard';
+import { SafetyControllerCard, type SensorInput } from './SafetyControllerCard';
 import { SensorCard } from './SensorCard';
 import { ServoCard } from './ServoCard';
 import { SetupBar } from './SetupBar';
@@ -36,6 +36,8 @@ export interface EmulatorPaneProps {
   controllerRunning: boolean;
   /** The topics /safety_controller publishes; a diff drive it sends to is not driven by hand. */
   controllerOutputs?: string[];
+  /** The sensor topics /safety_controller reads, with their types. */
+  controllerInputs?: SensorInput[];
   /** Called after a device was added or removed, so the graph can be re-read right away. */
   onDevicesChanged: () => void;
   /** Saves and opens setup files; defaults to the one the KaiRos app provides, and is missing outside it. */
@@ -50,6 +52,7 @@ export function EmulatorPane({
   devices,
   controllerRunning,
   controllerOutputs = NO_OUTPUTS,
+  controllerInputs,
   onDevicesChanged,
   setupFiles = window.kairos?.setup,
 }: EmulatorPaneProps) {
@@ -210,6 +213,7 @@ export function EmulatorPane({
               client={client}
               connected={connected}
               running={controllerShownRunning}
+              inputs={controllerInputs}
               onKill={() => onRemove('controller', SAFETY_CONTROLLER_DEVICE)}
               onStart={() => void onAdd('controller', SAFETY_CONTROLLER_DEVICE)}
               onError={onDeviceError}

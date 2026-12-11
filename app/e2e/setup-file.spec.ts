@@ -158,3 +158,39 @@ test('the drone sample warns when its battery gets hot', async ({ kairos, electr
   await expect(lamp).toHaveText('点灯');
   await expect(alarm).toHaveText('鳴っている（ピー）');
 });
+
+test('a setup saved or opened is listed under the recent setups, opens from there without asking, and the list can be cleared', async ({
+  kairos,
+  electronApp,
+}) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'kairos-setup-'));
+  const file = path.join(dir, 'recent-lab.json');
+  try {
+    await pickFile(electronApp, file);
+    await kairos.addDevice('led', 'desk');
+    // Saving takes the devices from the graph, which shows the LED a moment after its card.
+    await expect(kairos.graph).toContainText('/leds/desk');
+    await chooseMenuItem(electronApp, 'setup-save');
+    await expect(kairos.page.getByRole('status')).toHaveText('保存しました: recent-lab.json（デバイス 4 台）');
+    const recentLabel = () =>
+      electronApp.evaluate(({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('recent-0')?.label ?? null);
+    await expect.poll(recentLabel).toBe('recent-lab.json');
+
+    // Opening from the list does not ask: a dialog would fail the test.
+    await electronApp.evaluate(({ dialog }) => {
+      dialog.showOpenDialog = (async () => {
+        throw new Error('asked for a file');
+      }) as typeof dialog.showOpenDialog;
+    });
+    await kairos.button('LED desk を削除').click();
+    await expect(kairos.graph).not.toContainText('/leds/desk');
+    await chooseMenuItem(electronApp, 'recent-0');
+    await expect(kairos.page.getByRole('status')).toHaveText('読み込みました: recent-lab.json（デバイス 4 台）');
+    await expect(kairos.led('desk')).toBeVisible();
+
+    await chooseMenuItem(electronApp, 'recent-clear');
+    await expect.poll(recentLabel).toBeNull();
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

@@ -54,6 +54,7 @@ const api: KairosApi = {
   setup: {
     save: (text) => ipcRenderer.invoke(IpcChannels.setupSave, text),
     open: () => ipcRenderer.invoke(IpcChannels.setupOpen),
+    openRecent: (path) => ipcRenderer.invoke(IpcChannels.setupOpenRecent, path),
     onMenu: (listener) => {
       const handler = (_event: IpcRendererEvent, command: SetupMenuCommand) => listener(command);
       ipcRenderer.on(IpcChannels.setupMenu, handler);

@@ -8,6 +8,7 @@ import {
   deviceNode,
   devicesFromGraph,
   hasSafetyController,
+  safetyControllerInputs,
   safetyControllerOutputs,
   ledTopic,
   motorTopic,
@@ -239,6 +240,31 @@ describe('safetyControllerOutputs', () => {
     ];
     expect(safetyControllerOutputs(nodes)).toEqual(['/motors/main/cmd_vel', '/diff_drives/base/cmd_vel']);
     expect(safetyControllerOutputs(nodes.slice(0, 1))).toEqual([]);
+  });
+});
+
+describe('safetyControllerInputs', () => {
+  it('lists the distance and range topics /safety_controller reads, with their types', () => {
+    const graph = {
+      nodes: [
+        { name: '/sensors/front', publishing: ['/sensors/front/distance'], subscribing: [] },
+        {
+          name: '/safety_controller',
+          publishing: ['/motors/main/cmd_vel'],
+          subscribing: ['/emergency_stop', '/sensors/front/distance', '/my_sonar'],
+        },
+      ],
+      topics: [
+        { name: '/emergency_stop', type: 'std_msgs/msg/Bool' },
+        { name: '/my_sonar', type: 'sensor_msgs/msg/Range' },
+        { name: '/sensors/front/distance', type: 'std_msgs/msg/Float32' },
+      ],
+    };
+    expect(safetyControllerInputs(graph)).toEqual([
+      { name: '/my_sonar', type: 'sensor_msgs/msg/Range' },
+      { name: '/sensors/front/distance', type: 'std_msgs/msg/Float32' },
+    ]);
+    expect(safetyControllerInputs({ ...graph, nodes: graph.nodes.slice(0, 1) })).toEqual([]);
   });
 });
 

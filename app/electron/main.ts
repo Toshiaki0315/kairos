@@ -11,6 +11,7 @@ import { resolveComposePath } from './composePath';
 import { PythonNodeManager } from './nodes/PythonNodeManager';
 import { IpcChannels, type ConsoleOutcome, type IpcResult, type LaunchFileResult, type LaunchLinesResult, type SetupMenuCommand } from './ipc';
 import { describeColimaStop, shutdownBackend } from './quitFlow';
+import { RecentSetups } from './setup/RecentSetups';
 import { SetupFiles } from './setup/SetupFiles';
 
 // The name in the window title, the menus and the about panel. macOS names the menu bar after the
@@ -59,6 +60,13 @@ containerManager.onStateChange((state) => {
   mainWindow?.webContents.send(IpcChannels.containerStateChanged, state);
 });
 
+// In the app's own folder, so each profile (the E2E tests use their own) has its own list.
+const recentSetupsFile = () => path.join(app.getPath('userData'), 'recent-setups.json');
+const recentSetups = new RecentSetups({
+  read: () => readFile(recentSetupsFile(), 'utf8').catch(() => null),
+  write: (text) => writeFile(recentSetupsFile(), text, 'utf8'),
+});
+
 // dialog is read at each call, not bound here, so the E2E tests can stand in for the dialogs.
 const setupFiles = new SetupFiles(
   {
@@ -71,6 +79,7 @@ const setupFiles = new SetupFiles(
     size: async (file) => (await stat(file)).size,
   },
   () => app.getPath('documents'),
+  recentSetups,
 );
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -137,6 +146,9 @@ function registerIpcHandlers(): void {
     typeof text === 'string' ? setupFiles.save(text) : { ok: false, error: 'text must be a string' },
   );
   ipcMain.handle(IpcChannels.setupOpen, () => setupFiles.open());
+  ipcMain.handle(IpcChannels.setupOpenRecent, (_event, file: unknown) =>
+    typeof file === 'string' ? setupFiles.openRecent(file) : { ok: false, error: 'path must be a string' },
+  );
 }
 
 function createWindow(): void {
@@ -174,18 +186,29 @@ function createWindow(): void {
   });
 }
 
-app.whenReady().then(() => {
-  const toWindow = (command: SetupMenuCommand) => mainWindow?.webContents.send(IpcChannels.setupMenu, command);
+const toWindow = (command: SetupMenuCommand) => mainWindow?.webContents.send(IpcChannels.setupMenu, command);
+
+/** Builds the application menu; again whenever the list of recent setups changes. */
+function setMenu(): void {
   Menu.setApplicationMenu(
     Menu.buildFromTemplate(
       menuTemplate(APP_NAME, process.platform, {
         openSetup: () => toWindow({ type: 'open' }),
         saveSetup: () => toWindow({ type: 'save' }),
         openSample: (id) => toWindow({ type: 'sample', id }),
+        openRecent: (file) => toWindow({ type: 'recent', path: file }),
+        clearRecent: () => void recentSetups.clear(),
+        recent: recentSetups.list(),
         samples: SAMPLES,
       }),
     ),
   );
+}
+
+app.whenReady().then(async () => {
+  await recentSetups.load();
+  setMenu();
+  recentSetups.onChange(setMenu);
   app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: app.getVersion() });
   registerIpcHandlers();
   createWindow();

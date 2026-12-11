@@ -4,7 +4,7 @@ import type { AppMode } from './container/ModeSwitch';
 import { EmulatorPane } from './emulator/EmulatorPane';
 import { withLocalCommands } from './emulator/setupCommands';
 import { MissionPanel } from './missions/MissionPanel';
-import { devicesFromGraph, hasSafetyController, safetyControllerOutputs } from './ros/devices';
+import { devicesFromGraph, hasSafetyController, safetyControllerInputs, safetyControllerOutputs } from './ros/devices';
 import { ROSBRIDGE_URL } from './ros/graph';
 import { RoslibRosClient } from './ros/RoslibRosClient';
 import { useRosConnection } from './ros/useRosConnection';
@@ -18,6 +18,7 @@ export function App() {
   const nodeNames = useMemo(() => graph?.nodes.map((n) => n.name) ?? null, [graph]);
   const devices = useMemo(() => (nodeNames ? devicesFromGraph(nodeNames) : null), [nodeNames]);
   const controllerOutputs = useMemo(() => (graph ? safetyControllerOutputs(graph.nodes) : []), [graph]);
+  const controllerInputs = useMemo(() => (graph ? safetyControllerInputs(graph) : []), [graph]);
   const [mode, setMode] = useState<AppMode>('sandbox');
   // A mission opens its sample the file menu's way, so the setup bar reports it as it does a menu's.
   const [setupCommands] = useState(() => withLocalCommands(window.kairos?.setup));
@@ -36,6 +37,7 @@ export function App() {
             devices={devices}
             controllerRunning={nodeNames ? hasSafetyController(nodeNames) : false}
             controllerOutputs={controllerOutputs}
+            controllerInputs={controllerInputs}
             setupFiles={setupCommands.api}
             onDevicesChanged={() => void refresh()}
           />

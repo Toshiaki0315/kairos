@@ -1373,11 +1373,15 @@ describe('saving and loading the setup', () => {
   const saveFromMenu = () => menu({ type: 'save' });
   const openFromMenu = () => menu({ type: 'open' });
 
-  function files(open: SetupFileApi['open'] = vi.fn(async () => ({ ok: false as const, canceled: true as const }))) {
+  function files(
+    open: SetupFileApi['open'] = vi.fn(async () => ({ ok: false as const, canceled: true as const })),
+    openRecent: SetupFileApi['openRecent'] = vi.fn(async () => ({ ok: false as const, error: 'not on the list' })),
+  ) {
     menuListener = null;
     return {
       save: vi.fn(async (_text: string) => ({ ok: true as const, path: '/docs/lab.json' })),
       open,
+      openRecent,
       onMenu: vi.fn((listener: (command: SetupMenuCommand) => void) => {
         menuListener = listener;
         return unsubscribe;
@@ -1508,6 +1512,32 @@ describe('saving and loading the setup', () => {
     ]);
     expect(client.params.get('/leds/desk:color')).toBe('green');
     expect(onDevicesChanged).toHaveBeenCalled();
+  });
+
+  it('opens a setup used recently from the menu, without asking for the file', async () => {
+    const text = JSON.stringify({
+      format: 'kairos-setup',
+      version: 1,
+      devices: [{ kind: 'led', name: 'desk', parameters: { color: 'green' } }],
+    });
+    const openRecent = vi.fn(async (path: string) => ({ ok: true as const, path, text }));
+    const setupFiles = files(undefined, openRecent);
+    const { client } = setup({ setupFiles });
+
+    await menu({ type: 'recent', path: '/docs/lab.json' });
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('読み込みました: lab.json（デバイス 1 台）'));
+    expect(openRecent).toHaveBeenCalledWith('/docs/lab.json');
+    expect(setupFiles.open).not.toHaveBeenCalled();
+    expect(client.params.get('/leds/desk:color')).toBe('green');
+  });
+
+  it('says why a setup used recently could not be opened', async () => {
+    setup({ setupFiles: files(undefined, vi.fn(async () => ({ ok: false as const, error: 'ENOENT（一覧から外しました）' }))) });
+
+    await menu({ type: 'recent', path: '/docs/gone.json' });
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('読み込めません: ENOENT（一覧から外しました）'));
   });
 
   it('has the cards read their parameters again once the setup is loaded', async () => {

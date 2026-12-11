@@ -76,7 +76,7 @@ function withDevices(graph: RosGraph, ...wiring: Wiring[]): RosGraph {
 const on = (data: boolean) => ({ data });
 
 describe('missions', () => {
-  it('are fifteen, each with a goal, what it teaches and at least one hint', () => {
+  it('are eighteen, each with a goal, what it teaches and at least one hint', () => {
     expect(MISSIONS.map((m) => m.id)).toEqual([
       'add-sensor',
       'obstacle-stop',
@@ -93,6 +93,9 @@ describe('missions', () => {
       'action-goal',
       'action-cancel',
       'static-frame',
+      'car-early-brake',
+      'amr-red-mark',
+      'drone-throttle',
     ]);
     for (const mission of MISSIONS) {
       expect(mission.title).not.toBe('');
@@ -532,5 +535,124 @@ describe('missions', () => {
     const graph = deviceGraph(['front'], ['main']);
     expect(watchedParameters(graph)).toEqual([{ node: '/safety_controller', name: 'threshold' }]);
     expect(watchedParameters(withoutController(graph))).toEqual([]);
+  });
+  describe('car-early-brake', () => {
+    // The self-driving car sample: the controller drives the diff drive, a converter lights the brake lamp.
+    const car = (mode = 'below') => ({
+      graph: withDevices(
+        withoutController(deviceGraph(['front'], [])),
+        { name: '/safety_controller', kind: 'controller' as const, subscribing: ['/sensors/front/distance'], publishing: ['/diff_drives/base/cmd_vel'] } as Wiring,
+        { name: '/diff_drives/base', subscribing: ['/diff_drives/base/cmd_vel'] },
+        { name: '/converters/brake', subscribing: ['/sensors/front/distance'], publishing: ['/leds/brake/on'] },
+        { name: '/leds/brake', subscribing: ['/leds/brake/on'] },
+      ),
+      parameters: { '/safety_controller:threshold': 30, '/converters/brake:mode': mode } as Record<string, ParameterValue>,
+    });
+    const at = (cm: number, x: number, lamp: boolean) => ({
+      '/sensors/front/distance': fresh(distance(cm)),
+      '/diff_drives/base/cmd_vel': fresh(twist(x)),
+      '/leds/brake/on': fresh(on(lamp)),
+    });
+
+    it('is complete when the car stops and its brake lamp lights farther than 20 cm', () => {
+      const { graph, parameters } = car();
+      expect(complete('car-early-brake', snapshot(graph, at(25, 0, true), parameters))).toBe(true);
+    });
+
+    it('is not complete when only one of the two thresholds was raised', () => {
+      const { graph, parameters } = car();
+      expect(complete('car-early-brake', snapshot(graph, at(25, 0, false), parameters))).toBe(false);
+      expect(complete('car-early-brake', snapshot(graph, at(25, 0.5, true), { ...parameters, '/safety_controller:threshold': 20 }))).toBe(false);
+    });
+
+    it('is not complete at 20 cm or less, where the sample already brakes', () => {
+      const { graph, parameters } = car();
+      expect(complete('car-early-brake', snapshot(graph, at(15, 0, true), parameters))).toBe(false);
+    });
+
+    it('needs the lamp to light when near, not when far', () => {
+      const { graph, parameters } = car('above');
+      expect(complete('car-early-brake', snapshot(graph, at(25, 0, true), parameters))).toBe(false);
+    });
+
+    it('watches the diff drive command and the converter mode', () => {
+      const { graph } = car();
+      expect(watchedTopics(graph)).toContainEqual({ name: '/diff_drives/base/cmd_vel', type: 'geometry_msgs/msg/Twist' });
+      expect(watchedParameters(graph)).toContainEqual({ node: '/converters/brake', name: 'mode' });
+    });
+  });
+
+  describe('amr-red-mark', () => {
+    // The transport robot sample, with the learner's node turning the floor color into a distance.
+    const robot = ({ ownNode = true, controllerListens = true } = {}) =>
+      withDevices(
+        withoutController(deviceGraph(['front'], [])),
+        {
+          name: '/safety_controller',
+          kind: 'controller' as const,
+          subscribing: ['/sensors/front/distance', EMERGENCY_STOP_TOPIC, ...(controllerListens ? ['/floor_mark/distance'] : [])],
+          publishing: ['/diff_drives/base/cmd_vel'],
+        } as Wiring,
+        { name: '/diff_drives/base', subscribing: ['/diff_drives/base/cmd_vel'] },
+        { name: '/switches/estop', publishing: [EMERGENCY_STOP_TOPIC] },
+        { name: '/color_sensors/floor', publishing: ['/color_sensors/floor/color', '/color_sensors/floor/name'] },
+        ...(ownNode
+          ? [{ name: '/floor_mark', kind: 'external' as const, subscribing: ['/color_sensors/floor/name'], publishing: ['/floor_mark/distance'] } as Wiring]
+          : []),
+      );
+    const seen = (color: string, x: number) => ({
+      '/color_sensors/floor/name': fresh({ data: color }),
+      '/diff_drives/base/cmd_vel': fresh(twist(x)),
+    });
+
+    it('is complete when a node of its own has the controller stop the robot on a red mark', () => {
+      expect(complete('amr-red-mark', snapshot(robot(), seen('red', 0)))).toBe(true);
+    });
+
+    it('is not complete while the floor is not red or the robot still runs', () => {
+      expect(complete('amr-red-mark', snapshot(robot(), seen('blue', 0)))).toBe(false);
+      expect(complete('amr-red-mark', snapshot(robot(), seen('red', 0.5)))).toBe(false);
+    });
+
+    it('needs the node, and the controller listening to what it sends', () => {
+      expect(complete('amr-red-mark', snapshot(robot({ ownNode: false }), seen('red', 0)))).toBe(false);
+      expect(complete('amr-red-mark', snapshot(robot({ controllerListens: false }), seen('red', 0)))).toBe(false);
+    });
+
+    it('watches the color name as a String', () => {
+      expect(watchedTopics(robot())).toContainEqual({ name: '/color_sensors/floor/name', type: 'std_msgs/msg/String' });
+    });
+  });
+
+  describe('drone-throttle', () => {
+    const rotors = ['front_l', 'front_r', 'rear_l', 'rear_r'];
+    const drone = (inputs: (rotor: string) => string) =>
+      withDevices(
+        { ...deviceGraph([], []), nodes: [] },
+        ...rotors.map((r) => ({
+          name: `/bldc_motors/${r}`,
+          subscribing: [inputs(r)],
+          publishing: [`/bldc_motors/${r}/joint_states`],
+        })),
+      );
+    const spinning = (velocity: number) =>
+      Object.fromEntries(
+        rotors.map((r) => [`/bldc_motors/${r}/joint_states`, fresh({ name: [`${r}_joint`], position: [1], velocity: [velocity], effort: [] })]),
+      );
+    const shared = drone(() => '/drone/throttle');
+
+    it('is complete when every rotor listens to one command and turns', () => {
+      expect(complete('drone-throttle', snapshot(shared, spinning(50)))).toBe(true);
+    });
+
+    it('is not complete while each rotor still has its own command, or they do not turn yet', () => {
+      const own = drone((r) => `/bldc_motors/${r}/command`);
+      expect(complete('drone-throttle', snapshot(own, spinning(50)))).toBe(false);
+      expect(complete('drone-throttle', snapshot(shared, spinning(0)))).toBe(false);
+    });
+
+    it('watches what each rotor measures', () => {
+      expect(watchedTopics(shared)).toContainEqual({ name: '/bldc_motors/rear_r/joint_states', type: 'sensor_msgs/msg/JointState' });
+    });
   });
 });

@@ -1,4 +1,4 @@
-import { expect, test } from './fixtures';
+import { chooseMenuItem, expect, test } from './fixtures';
 
 test('adding a sensor completes the first mission, and the record survives a reload', async ({ kairos }) => {
   await kairos.openMissions();
@@ -331,4 +331,123 @@ test('a fixed frame added under the servo\'s tip from the console completes that
   const again = await kairos.openTab('コンソール');
   await again.getByRole('button', { name: '停止', exact: true }).click();
   await expect(again.getByRole('log', { name: '出力' })).toContainText('[停止しました]');
+});
+
+test('raising both thresholds of the self-driving car sample completes the early brake mission', async ({
+  kairos,
+  electronApp,
+}) => {
+  await kairos.openMissions();
+  await kairos.selectMission('自動運転車のブレーキを早める');
+  await chooseMenuItem(electronApp, 'sample-car');
+  await expect(kairos.page.getByRole('status')).toContainText('自動運転車', { timeout: 30_000 });
+  const twist = kairos.diffDrive('base').getByTestId('diff-twist-base');
+  const lamp = kairos.led('brake').getByTestId('led-state');
+
+  // Only the controller stops farther away: the car stops, but its brake lamp stays off.
+  await kairos.setRange('しきい値', 30);
+  await kairos.setRange('距離センサー front の距離', 25);
+  await expect(twist).toHaveText('前進 0.00 m/s・曲がる 0.00 rad/s');
+  await expect(lamp).toHaveText('消灯');
+  await expect(kairos.mission).toContainText('挑戦中');
+
+  const converter = kairos.converter('brake');
+  await converter.getByLabel('変換ノード brake のしきい値', { exact: true }).fill('30');
+  await converter.getByRole('button', { name: 'しきい値を設定', exact: true }).click();
+  await expect(lamp).toHaveText('点灯');
+  await expect(kairos.mission).toContainText('達成！');
+});
+
+test('a node that turns the floor color into a distance for the controller completes the red mark mission', async ({
+  kairos,
+  electronApp,
+}) => {
+  await kairos.openMissions();
+  await kairos.selectMission('赤い印で止まる');
+  await chooseMenuItem(electronApp, 'sample-amr');
+  await expect(kairos.page.getByRole('status')).toContainText('搬送ロボット', { timeout: 30_000 });
+  const twist = kairos.diffDrive('base').getByTestId('diff-twist-base');
+  await expect(twist).toHaveText('前進 0.50 m/s・曲がる 0.00 rad/s');
+
+  const panel = await kairos.openTab('ノード作成');
+  const output = panel.getByRole('log', { name: 'ノードの出力' });
+  await panel.getByRole('combobox', { name: 'ひな形' }).selectOption('converter');
+  await panel.getByRole('button', { name: 'ひな形から追加', exact: true }).click();
+  await panel.getByRole('textbox', { name: 'コード' }).click();
+  await kairos.page.keyboard.press('ControlOrMeta+a');
+  await kairos.page.keyboard.insertText(FLOOR_MARK);
+  await panel.getByRole('button', { name: '実行', exact: true }).click();
+  await expect(output).toContainText('色 blue', { timeout: 15_000 });
+
+  const controller = kairos.controller;
+  await controller.getByRole('button', { name: '安全制御の結線を変更', exact: true }).click();
+  await controller.getByLabel('追加の入力トピック', { exact: true }).fill('/floor_mark/distance');
+  await controller.getByRole('button', { name: '結線を適用', exact: true }).click();
+  await expect(kairos.mission).toContainText('挑戦中');
+
+  await kairos.label('カラーセンサー floor の前にある物の色').selectOption('red');
+  await expect(output).toContainText('色 red');
+  await expect(twist).toHaveText('前進 0.00 m/s・曲がる 0.00 rad/s');
+  await expect(kairos.mission).toContainText('達成！');
+
+  await panel.getByRole('button', { name: '停止', exact: true }).click();
+  await expect(output).toContainText('[停止しました]');
+  await expect(output).not.toContainText('Traceback');
+});
+
+const FLOOR_MARK = `import rclpy
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from std_msgs.msg import Float32, String
+
+
+class FloorMark(Node):
+    def __init__(self):
+        super().__init__('floor_mark')
+        self.publisher = self.create_publisher(Float32, '/floor_mark/distance', 10)
+        self.create_subscription(String, '/color_sensors/floor/name', self.on_color, 10)
+        self.color = None
+
+    def on_color(self, message):
+        self.publisher.publish(Float32(data=0.0 if message.data == 'red' else 100.0))
+        if message.data != self.color:
+            self.color = message.data
+            print(f'色 {self.color}')
+
+
+def main():
+    rclpy.init()
+    node = FloorMark()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass
+
+
+main()
+`;
+
+test('wiring the four rotors of the drone sample to one topic and sending to it completes the throttle mission', async ({
+  kairos,
+  electronApp,
+}) => {
+  await kairos.openMissions();
+  await kairos.selectMission('4 つのプロペラを 1 つの指令で回す');
+  await chooseMenuItem(electronApp, 'sample-drone');
+  await expect(kairos.page.getByRole('status')).toContainText('ドローン', { timeout: 30_000 });
+
+  for (const rotor of ['front_l', 'front_r', 'rear_l', 'rear_r']) {
+    const device = `BLDC モーター ${rotor}`;
+    await kairos.remap(kairos.bldcMotor(rotor), `${device} の結線を変更`, `${device} の入力トピック`, '/drone/throttle');
+  }
+
+  await kairos.openInjector();
+  await kairos.label('トピック名').fill('/drone/throttle');
+  const types = kairos.label('メッセージ型');
+  await expect(types.locator('option[value="std_msgs/msg/Float64"]')).toHaveCount(1, { timeout: 10_000 });
+  await types.selectOption('std_msgs/msg/Float64');
+  await kairos.label('メッセージ (JSON)').fill('{"data": 50}');
+  await kairos.button('単発送信').click();
+
+  await expect(kairos.mission).toContainText('達成！', { timeout: 15_000 });
 });

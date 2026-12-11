@@ -2,7 +2,7 @@ import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import type { ElectronApplication } from '@playwright/test';
-import { expect, test } from './fixtures';
+import { chooseMenuItem, expect, test } from './fixtures';
 
 // The devices running and their parameters (wiring included) go to a file and come back from it.
 
@@ -12,15 +12,6 @@ async function pickFile(electronApp: ElectronApplication, file: string): Promise
     dialog.showSaveDialog = (async () => ({ canceled: false, filePath: picked })) as typeof dialog.showSaveDialog;
     dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [picked] })) as typeof dialog.showOpenDialog;
   }, file);
-}
-
-/** Chooses an item of the application menu, as the user would. */
-async function chooseMenuItem(electronApp: ElectronApplication, id: string): Promise<void> {
-  await electronApp.evaluate(({ Menu }, itemId) => {
-    const item = Menu.getApplicationMenu()?.getMenuItemById(itemId);
-    if (!item) throw new Error(`no menu item ${itemId}`);
-    item.click();
-  }, id);
 }
 
 test('a saved setup comes back with its devices and their wiring', async ({ kairos, electronApp }) => {

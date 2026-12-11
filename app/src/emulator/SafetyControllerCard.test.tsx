@@ -162,4 +162,62 @@ describe('SafetyControllerCard', () => {
 
     expect(screen.getByText(/読んでいるセンサーはありません/)).toBeInTheDocument();
   });
+
+  it('shows a reading older than the controller uses as old, and leaves it out of the nearest', async () => {
+    vi.useFakeTimers();
+    try {
+      const client = new FakeRosClient();
+      renderCard(client, [
+        { name: '/sensors/front/distance', type: FLOAT32 },
+        { name: '/my_sonar', type: RANGE },
+      ]);
+      act(() => {
+        client.emit('/sensors/front/distance', { data: 80 });
+        client.emit('/my_sonar', rangeMessage(0.15));
+      });
+      expect(row('/my_sonar')).toHaveTextContent('最も近い');
+
+      // The sonar went quiet; the distance sensor keeps sending. The controller drops a reading
+      // after sensor_timeout, 1 s by default.
+      for (let i = 0; i < 6; i++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(250);
+          client.emit('/sensors/front/distance', { data: 80 });
+        });
+      }
+
+      expect(row('/my_sonar')).toHaveTextContent('0.150 m → 15.0 cm');
+      expect(row('/my_sonar')).toHaveTextContent('古い（使っていない）');
+      expect(row('/my_sonar')).not.toHaveTextContent('最も近い');
+      expect(row('/sensors/front/distance')).not.toHaveTextContent('古い');
+      expect(row('/sensors/front/distance')).toHaveTextContent('最も近い');
+
+      // A new reading makes it count again.
+      act(() => client.emit('/my_sonar', rangeMessage(0.15)));
+      expect(row('/my_sonar')).not.toHaveTextContent('古い');
+      expect(row('/my_sonar')).toHaveTextContent('最も近い');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('goes by the sensor_timeout the controller has', async () => {
+    vi.useFakeTimers();
+    try {
+      const client = new FakeRosClient();
+      client.params.set('safety_controller:sensor_timeout', 3);
+      renderCard(client, [{ name: '/my_sonar', type: RANGE }]);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+        client.emit('/my_sonar', rangeMessage(0.15));
+      });
+
+      await act(() => vi.advanceTimersByTimeAsync(2_000));
+      expect(row('/my_sonar')).not.toHaveTextContent('古い');
+      await act(() => vi.advanceTimersByTimeAsync(1_500));
+      expect(row('/my_sonar')).toHaveTextContent('古い（使っていない）');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });

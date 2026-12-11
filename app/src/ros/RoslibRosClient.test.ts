@@ -412,6 +412,50 @@ describe('RoslibRosClient', () => {
       },
     );
 
+    it('stops listening and rejects when the client stops being connected without a close event', async () => {
+      // The workbench gives up on the goal as soon as the client is not connected: connecting
+      // again comes with no close or error from roslib, and the result's listener must go too.
+      const fake = createFakeRoslib();
+      const client = new RoslibRosClient(fake.lib);
+      const ros = fake.rosInstances[0];
+      ros.emit('connection');
+      const goal = client.sendActionGoal(ACTION, TYPE, {}, () => {});
+      const id = ros.sent[0].id as string;
+
+      client.connect('ws://localhost:9090');
+
+      await expect(goal.outcome).rejects.toThrow('/servos/arm/move failed: the connection ended before the result');
+      expect(ros.handlers.get(id)).toEqual([]);
+      expect(ros.handlers.get('close')).toHaveLength(1);
+      expect(ros.handlers.get('error')).toHaveLength(1);
+    });
+
+    it('keeps a goal sent before the connection was made while it is being made', async () => {
+      const { client, ros, goal, id } = send();
+
+      client.connect('ws://localhost:9090');
+      ros.emit('connection');
+      ros.emit(id, { op: 'action_result', id, action: ACTION, values: { angle: 30 }, status: 4, result: true });
+
+      await expect(goal.outcome).resolves.toEqual({ status: 'succeeded', result: { angle: 30 } });
+    });
+
+    it('stops watching the client\'s state once the goal has ended', async () => {
+      const fake = createFakeRoslib();
+      const client = new RoslibRosClient(fake.lib);
+      const ros = fake.rosInstances[0];
+      const states: RosConnectionState[] = [];
+      client.onConnectionChange((s) => states.push(s));
+      ros.emit('connection');
+      const goal = client.sendActionGoal(ACTION, TYPE, {}, () => {});
+      const id = ros.sent[0].id as string;
+      ros.emit(id, { op: 'action_result', id, action: ACTION, values: {}, status: 4, result: true });
+      await goal.outcome;
+
+      // Only the listener this test added is left on the client.
+      expect((client as unknown as { listeners: Set<unknown> }).listeners.size).toBe(1);
+    });
+
     it('stops watching the connection once the result has come', async () => {
       const { ros, goal, id } = send();
 

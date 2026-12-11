@@ -1,4 +1,5 @@
 import { app, BrowserWindow, dialog, ipcMain, type MessageBoxOptions } from 'electron';
+import { readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { ContainerConsole } from './console/ContainerConsole';
 import { ContainerManager } from './container/ContainerManager';
@@ -8,6 +9,7 @@ import { resolveComposePath } from './composePath';
 import { PythonNodeManager } from './nodes/PythonNodeManager';
 import { IpcChannels, type ConsoleOutcome, type IpcResult, type LaunchFileResult, type LaunchLinesResult } from './ipc';
 import { describeColimaStop, shutdownBackend } from './quitFlow';
+import { SetupFiles } from './setup/SetupFiles';
 
 let mainWindow: BrowserWindow | null = null;
 
@@ -49,6 +51,20 @@ const launchLog = new LaunchLog({
 containerManager.onStateChange((state) => {
   mainWindow?.webContents.send(IpcChannels.containerStateChanged, state);
 });
+
+// dialog is read at each call, not bound here, so the E2E tests can stand in for the dialogs.
+const setupFiles = new SetupFiles(
+  {
+    showSaveDialog: (options) => (mainWindow ? dialog.showSaveDialog(mainWindow, options) : dialog.showSaveDialog(options)),
+    showOpenDialog: (options) => (mainWindow ? dialog.showOpenDialog(mainWindow, options) : dialog.showOpenDialog(options)),
+  },
+  {
+    writeFile: (file, text) => writeFile(file, text, 'utf8'),
+    readFile: (file) => readFile(file, 'utf8'),
+    size: async (file) => (await stat(file)).size,
+  },
+  () => app.getPath('documents'),
+);
 
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -110,6 +126,10 @@ function registerIpcHandlers(): void {
     ),
   );
   ipcMain.handle(IpcChannels.launchUnfollow, () => launchLog.unfollow());
+  ipcMain.handle(IpcChannels.setupSave, (_event, text: unknown) =>
+    typeof text === 'string' ? setupFiles.save(text) : { ok: false, error: 'text must be a string' },
+  );
+  ipcMain.handle(IpcChannels.setupOpen, () => setupFiles.open());
 }
 
 function createWindow(): void {

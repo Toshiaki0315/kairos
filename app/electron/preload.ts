@@ -50,6 +50,10 @@ const api: KairosApi = {
       };
     },
   },
+  setup: {
+    save: (text) => ipcRenderer.invoke(IpcChannels.setupSave, text),
+    open: () => ipcRenderer.invoke(IpcChannels.setupOpen),
+  },
 };
 
 contextBridge.exposeInMainWorld('kairos', api);

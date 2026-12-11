@@ -109,6 +109,10 @@ button.mode-mission { color: var(--orange); background: var(--orange-soft); bord
 .bldc-command { background: transparent; border: 2px solid var(--accent); }
 .bldc-velocity { background: var(--accent); }
 .nowrap { white-space: nowrap; }
+/* Saving and loading the setup: a row under the add form. */
+.setup-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 4px; }
+.setup-label { font-size: 12px; color: var(--muted); }
+.setup-status { font-size: 12px; color: var(--muted); }
 /* A linear actuator: the body, and the rod that slides out of it. */
 .actuator { display: block; width: 100%; max-width: 280px; height: 34px; margin: 8px 0 4px; }
 .actuator-body { fill: var(--surface-2); stroke: var(--border); stroke-width: 2; }

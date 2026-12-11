@@ -8,4 +8,5 @@ services:
       dockerfile: docker/Dockerfile
     image: kairos-ros2:latest
     ports:
-      - "9090:9090"
+      # rosbridge has no authentication: publish it on this Mac only, not on every interface.
+      - "127.0.0.1:9090:9090"

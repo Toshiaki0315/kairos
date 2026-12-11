@@ -64,6 +64,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 
 - パッケージ: `ros2_ws/src/kairos_nodes`（`ament_python`）、`ros2_ws/src/kairos_interfaces`（`ament_cmake`、サービス・メッセージ定義）
 - 起動: `ros2 launch kairos_nodes kairos.launch.py`（rosbridge_websocket :9090、rosapi、`/device_manager`（センサー・モーター・`/safety_controller` を同じプロセスで動かす）、`/graph_inspector`）
+- rosbridge には認証がないので、`docker/docker-compose.yml` はポート 9090 を `127.0.0.1` にだけ公開する（ホストの IP を書かないと、Docker はすべてのネットワークインターフェースに公開し、同じネットワークのほかの端末からトピックの送信やサービスの呼び出しができてしまう）。
 - `/motors/<name>` は最新の `linear.x` を保持しログ出力する。`cmd_timeout`（既定 0.5 秒）のあいだ指令が来なければ、自分で `linear.x` を 0 にして警告をログに出す（4.2 参照）。実際に回っている速度（ウォッチドッグで止めたあとは 0）を `/motors/<name>/speed`（`std_msgs/msg/Float32`）に 10 Hz で送る。入力トピックを変えても、このトピックは変わらない。GUI のモーターカードは「実際の速度」として表示する。GUI のモーターアニメーションは `/motors/<name>/cmd_vel` を直接購読して描画する。
 
 ## 2. GUI Layout

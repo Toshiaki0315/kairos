@@ -111,8 +111,9 @@ button.mode-mission { color: var(--orange); background: var(--orange-soft); bord
 .nowrap { white-space: nowrap; }
 /* Saving and loading the setup: a row under the add form. */
 .setup-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0 4px; }
-.setup-label { font-size: 12px; color: var(--muted); }
 .setup-status { font-size: 12px; color: var(--muted); }
+/* What the sample just opened is made of and what to try with it. */
+.setup-note { flex-basis: 100%; margin: 0; font-size: 12px; line-height: 1.6; }
 /* A linear actuator: the body, and the rod that slides out of it. */
 .actuator { display: block; width: 100%; max-width: 280px; height: 34px; margin: 8px 0 4px; }
 .actuator-body { fill: var(--surface-2); stroke: var(--border); stroke-width: 2; }

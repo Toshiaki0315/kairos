@@ -1,9 +1,10 @@
-import { useState } from 'react';
-import type { SetupFileApi } from '../../electron/ipc';
+import { useEffect, useEffectEvent, useState } from 'react';
+import type { SetupFileApi, SetupMenuCommand } from '../../electron/ipc';
 import type { DeviceNames } from '../ros/devices';
 import type { RosClient } from '../ros/types';
 import { errorMessage } from './errors';
-import { applySetup, captureSetup, devicesInSetup, parseSetup, serializeSetup } from './setupFile';
+import { SAMPLES } from './samples';
+import { applySetup, captureSetup, devicesInSetup, parseSetup, serializeSetup, type Setup } from './setupFile';
 
 export interface SetupBarProps {
   client: RosClient;
@@ -13,25 +14,37 @@ export interface SetupBarProps {
   connected: boolean;
   /** Says what went wrong, or clears it with null. */
   onError: (message: string | null) => void;
-  /** Called after a setup was loaded, so the graph can be re-read right away. */
-  onLoaded: () => void;
+  /** Called after `setup` was loaded, so the graph can be re-read right away. */
+  onLoaded: (setup: Setup) => void;
+}
+
+interface Status {
+  text: string;
+  /** What the sample just opened is, to read before trying it. */
+  note?: string;
 }
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 /**
- * Saves the devices running now with their parameters (which include their wiring) to a file,
- * and loads such a file in their place.
+ * Carries out the file menu's commands: saves the devices running now with their parameters
+ * (which include their wiring) to a file, and loads such a file, or a sample, in their place.
+ * Shows only how the last of these went.
  */
 export function SetupBar({ client, api, devices, controllerRunning, connected, onError, onLoaded }: SetupBarProps) {
   const [busy, setBusy] = useState(false);
-  const [status, setStatus] = useState<string | null>(null);
+  const [status, setStatus] = useState<Status | null>(null);
 
-  const run = async (task: () => Promise<void>) => {
-    setBusy(true);
+  const run = async (task: (current: DeviceNames) => Promise<void>) => {
     onError(null);
+    if (!connected || devices === null) {
+      onError('ROS 2 につながってから使ってください');
+      return;
+    }
+    if (busy) return;
+    setBusy(true);
     try {
-      await task();
+      await task(devices);
     } catch (e) {
       onError(errorMessage(e));
     } finally {
@@ -39,18 +52,25 @@ export function SetupBar({ client, api, devices, controllerRunning, connected, o
     }
   };
 
+  /** Puts `setup` in place of the devices running, then says how many devices it brought. */
+  const load = async (current: DeviceNames, setup: Setup, done: (count: number) => Status) => {
+    const problems = await applySetup(client, devicesInSetup(current, controllerRunning), setup);
+    onLoaded(setup);
+    const failed = new Set(problems.filter((p) => p.includes('を追加できません')).map((p) => p.split(' を')[0]));
+    setStatus(done(setup.devices.filter((d) => !failed.has(`${d.kind} ${d.name}`)).length));
+    if (problems.length > 0) onError(`一部を読み込めませんでした: ${problems.join('／')}`);
+  };
+
   const save = () =>
-    run(async () => {
-      if (!devices) return;
-      const setup = await captureSetup(client, devicesInSetup(devices, controllerRunning));
+    run(async (current) => {
+      const setup = await captureSetup(client, devicesInSetup(current, controllerRunning));
       const result = await api.save(serializeSetup(setup));
-      if (result.ok) setStatus(`保存しました: ${fileName(result.path)}（デバイス ${setup.devices.length} 台）`);
+      if (result.ok) setStatus({ text: `保存しました: ${fileName(result.path)}（デバイス ${setup.devices.length} 台）` });
       else if (!('canceled' in result)) onError(`保存できません: ${result.error}`);
     });
 
-  const load = () =>
-    run(async () => {
-      if (!devices) return;
+  const open = () =>
+    run(async (current) => {
       const opened = await api.open();
       if (!opened.ok) {
         if (!('canceled' in opened)) onError(`読み込めません: ${opened.error}`);
@@ -61,29 +81,45 @@ export function SetupBar({ client, api, devices, controllerRunning, connected, o
         onError(`読み込めません: ${parsed.error}`);
         return;
       }
-      const problems = await applySetup(client, devicesInSetup(devices, controllerRunning), parsed.setup);
-      onLoaded();
-      const failed = new Set(problems.filter((p) => p.includes('を追加できません')).map((p) => p.split(' を')[0]));
-      const loaded = parsed.setup.devices.filter((d) => !failed.has(`${d.kind} ${d.name}`)).length;
-      setStatus(`読み込みました: ${fileName(opened.path)}（デバイス ${loaded} 台）`);
-      if (problems.length > 0) onError(`一部を読み込めませんでした: ${problems.join('／')}`);
+      await load(current, parsed.setup, (count) => ({ text: `読み込みました: ${fileName(opened.path)}（デバイス ${count} 台）` }));
     });
 
-  const disabled = !connected || devices === null || busy;
+  const openSample = (id: string) => {
+    const sample = SAMPLES.find((s) => s.id === id);
+    if (!sample) {
+      onError(`サンプル ${id} はありません`);
+      return Promise.resolve();
+    }
+    return run((current) =>
+      load(current, sample.setup, (count) => ({
+        text: `サンプル「${sample.title}」を読み込みました（デバイス ${count} 台）`,
+        note: sample.description,
+      })),
+    );
+  };
+
+  const onMenu = useEffectEvent((command: SetupMenuCommand) => {
+    if (command.type === 'save') void save();
+    else if (command.type === 'open') void open();
+    else void openSample(command.id);
+  });
+
+  useEffect(() => api.onMenu((command) => onMenu(command)), [api]);
+
+  if (!busy && !status) return null;
   return (
     <div className="setup-bar">
-      <span className="setup-label">組み合わせ</span>
-      <button type="button" disabled={disabled} aria-label="組み合わせを保存" onClick={() => void save()}>
-        保存…
-      </button>
-      <button type="button" disabled={disabled} aria-label="組み合わせを読み込む" onClick={() => void load()}>
-        読み込み…
-      </button>
-      {busy && <span className="setup-status">処理中…</span>}
-      {!busy && status && (
-        <span role="status" className="setup-status">
-          {status}
-        </span>
+      {busy ? (
+        <span className="setup-status">処理中…</span>
+      ) : (
+        status && (
+          <>
+            <span role="status" className="setup-status">
+              {status.text}
+            </span>
+            {status.note && <p className="setup-note">{status.note}</p>}
+          </>
+        )
       )}
     </div>
   );

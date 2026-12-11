@@ -21,6 +21,7 @@ import { SafetyControllerCard } from './SafetyControllerCard';
 import { SensorCard } from './SensorCard';
 import { ServoCard } from './ServoCard';
 import { SetupBar } from './SetupBar';
+import { anyListed, devicesInSetup, devicesRemovedBy, withoutDevices, type DeviceRef } from './setupFile';
 import { StepperCard } from './StepperCard';
 import { SwitchCard } from './SwitchCard';
 import { ThermometerCard } from './ThermometerCard';
@@ -50,6 +51,13 @@ export function EmulatorPane({
   const connected = connectionState === 'connected';
   const [error, setError] = useState<string | null>(null);
   const [loads, setLoads] = useState(0);
+  // The devices the last load removed. The graph lists them for a while yet, and their cards would
+  // read the parameters of nodes that are gone, so they are left out until the graph catches up.
+  const [gone, setGone] = useState<DeviceRef[]>([]);
+  const listed = devices ? devicesInSetup(devices, controllerRunning) : [];
+  if (gone.length > 0 && devices && !anyListed(listed, gone)) setGone([]);
+  const shown = devices && withoutDevices(devices, gone);
+  const controllerShownRunning = controllerRunning && !gone.some(({ kind }) => kind === 'controller');
 
   const onAdd = async (kind: DeviceKind, name: string) => {
     setError(null);
@@ -83,7 +91,8 @@ export function EmulatorPane({
           controllerRunning={controllerRunning}
           connected={connected}
           onError={setError}
-          onLoaded={() => {
+          onLoaded={(setup) => {
+            if (devices) setGone(devicesRemovedBy(listed, setup));
             setLoads((n) => n + 1);
             onDevicesChanged();
           }}
@@ -95,9 +104,9 @@ export function EmulatorPane({
       {/* Remounted after a setup is loaded, so every card reads the parameters it set. */}
       <Fragment key={loads}>
         {/* In the order the data flows: who sends it, who works on it, who receives it. */}
-        {devices && (
+        {shown && (
           <DeviceGroup title="送る側" kinds="距離センサー・超音波距離センサー・IMU・LiDAR・GPS・温度センサー・照度センサー・カラーセンサー・スイッチ">
-            {devices.sensors.map((name) => (
+            {shown.sensors.map((name) => (
               <SensorCard
                 key={name}
                 client={client}
@@ -107,7 +116,7 @@ export function EmulatorPane({
                 onRemove={() => onRemove('sensor', name)}
               />
             ))}
-            {devices.ultrasonics.map((name) => (
+            {shown.ultrasonics.map((name) => (
               <UltrasonicCard
                 key={name}
                 client={client}
@@ -117,7 +126,7 @@ export function EmulatorPane({
                 onRemove={() => onRemove('ultrasonic', name)}
               />
             ))}
-            {devices.imus.map((name) => (
+            {shown.imus.map((name) => (
               <ImuCard
                 key={name}
                 client={client}
@@ -127,7 +136,7 @@ export function EmulatorPane({
                 onRemove={() => onRemove('imu', name)}
               />
             ))}
-            {devices.lidars.map((name) => (
+            {shown.lidars.map((name) => (
               <LidarCard
                 key={name}
                 client={client}
@@ -137,7 +146,7 @@ export function EmulatorPane({
                 onRemove={() => onRemove('lidar', name)}
               />
             ))}
-            {devices.gps.map((name) => (
+            {shown.gps.map((name) => (
               <GpsCard
                 key={name}
                 client={client}
@@ -147,7 +156,7 @@ export function EmulatorPane({
                 onRemove={() => onRemove('gps', name)}
               />
             ))}
-            {devices.thermometers.map((name) => (
+            {shown.thermometers.map((name) => (
               <ThermometerCard
                 key={name}
                 client={client}
@@ -157,7 +166,7 @@ export function EmulatorPane({
                 onRemove={() => onRemove('thermometer', name)}
               />
             ))}
-            {devices.lightSensors.map((name) => (
+            {shown.lightSensors.map((name) => (
               <LightSensorCard
                 key={name}
                 client={client}
@@ -167,7 +176,7 @@ export function EmulatorPane({
                 onRemove={() => onRemove('light_sensor', name)}
               />
             ))}
-            {devices.colorSensors.map((name) => (
+            {shown.colorSensors.map((name) => (
               <ColorSensorCard
                 key={name}
                 client={client}
@@ -177,7 +186,7 @@ export function EmulatorPane({
                 onRemove={() => onRemove('color_sensor', name)}
               />
             ))}
-            {devices.switches.map((name) => (
+            {shown.switches.map((name) => (
               <SwitchCard
                 key={name}
                 client={client}
@@ -190,17 +199,17 @@ export function EmulatorPane({
           </DeviceGroup>
         )}
 
-        {devices && (
+        {shown && (
           <DeviceGroup title="加工する" kinds="安全制御・変換ノード">
             <SafetyControllerCard
               client={client}
               connected={connected}
-              running={controllerRunning}
+              running={controllerShownRunning}
               onKill={() => onRemove('controller', SAFETY_CONTROLLER_DEVICE)}
               onStart={() => void onAdd('controller', SAFETY_CONTROLLER_DEVICE)}
               onError={onDeviceError}
             />
-            {devices.converters.map((name) => (
+            {shown.converters.map((name) => (
               <ConverterCard
                 key={name}
                 client={client}
@@ -213,9 +222,9 @@ export function EmulatorPane({
           </DeviceGroup>
         )}
 
-        {devices && (
+        {shown && (
           <DeviceGroup title="受ける側" kinds="DC モーター・サーボ・ステッピングモーター・BLDC モーター・リニアアクチュエーター・差動二輪・LED・ブザー">
-            {devices.motors.map((name) => (
+            {shown.motors.map((name) => (
               <MotorCard
                 key={name}
                 client={client}
@@ -225,7 +234,7 @@ export function EmulatorPane({
                 onRemove={() => onRemove('motor', name)}
               />
             ))}
-            {devices.servos.map((name) => (
+            {shown.servos.map((name) => (
               <ServoCard
                 key={name}
                 client={client}
@@ -235,7 +244,7 @@ export function EmulatorPane({
                 onRemove={() => onRemove('servo', name)}
               />
             ))}
-            {devices.steppers.map((name) => (
+            {shown.steppers.map((name) => (
               <StepperCard
                 key={name}
                 client={client}
@@ -245,7 +254,7 @@ export function EmulatorPane({
                 onRemove={() => onRemove('stepper', name)}
               />
             ))}
-            {devices.bldcMotors.map((name) => (
+            {shown.bldcMotors.map((name) => (
               <BldcMotorCard
                 key={name}
                 client={client}
@@ -255,7 +264,7 @@ export function EmulatorPane({
                 onRemove={() => onRemove('bldc_motor', name)}
               />
             ))}
-            {devices.linearActuators.map((name) => (
+            {shown.linearActuators.map((name) => (
               <LinearActuatorCard
                 key={name}
                 client={client}
@@ -265,7 +274,7 @@ export function EmulatorPane({
                 onRemove={() => onRemove('linear_actuator', name)}
               />
             ))}
-            {devices.diffDrives.map((name) => (
+            {shown.diffDrives.map((name) => (
               <DiffDriveCard
                 key={name}
                 client={client}
@@ -275,7 +284,7 @@ export function EmulatorPane({
                 onRemove={() => onRemove('diff_drive', name)}
               />
             ))}
-            {devices.leds.map((name) => (
+            {shown.leds.map((name) => (
               <LedCard
                 key={name}
                 client={client}
@@ -285,7 +294,7 @@ export function EmulatorPane({
                 onRemove={() => onRemove('led', name)}
               />
             ))}
-            {devices.buzzers.map((name) => (
+            {shown.buzzers.map((name) => (
               <BuzzerCard
                 key={name}
                 client={client}

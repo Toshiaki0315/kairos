@@ -6,6 +6,7 @@ import { BldcMotorCard } from './BldcMotorCard';
 import { BuzzerCard } from './BuzzerCard';
 import { ConverterCard } from './ConverterCard';
 import { DeviceGroup } from './DeviceGroup';
+import { DiffDriveCard } from './DiffDriveCard';
 import { errorMessage } from './errors';
 import { LedCard } from './LedCard';
 import { GpsCard } from './GpsCard';
@@ -191,7 +192,7 @@ export function EmulatorPane({
       )}
 
       {devices && (
-        <DeviceGroup title="受ける側" kinds="DC モーター・サーボ・ステッピングモーター・BLDC モーター・リニアアクチュエーター・LED・ブザー">
+        <DeviceGroup title="受ける側" kinds="DC モーター・サーボ・ステッピングモーター・BLDC モーター・リニアアクチュエーター・差動二輪・LED・ブザー">
           {devices.motors.map((name) => (
             <MotorCard
               key={name}
@@ -240,6 +241,16 @@ export function EmulatorPane({
               connected={connected}
               onError={onDeviceError}
               onRemove={() => onRemove('linear_actuator', name)}
+            />
+          ))}
+          {devices.diffDrives.map((name) => (
+            <DiffDriveCard
+              key={name}
+              client={client}
+              name={name}
+              connected={connected}
+              onError={onDeviceError}
+              onRemove={() => onRemove('diff_drive', name)}
             />
           ))}
           {devices.leds.map((name) => (

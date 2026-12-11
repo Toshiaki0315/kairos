@@ -28,6 +28,7 @@ import {
   bldcMotorStateTopic,
   linearActuatorTopic,
   linearActuatorStateTopic,
+  diffDriveTopic,
   ledLightTopic,
   colorSensorInputTopic,
   colorSensorOutputTopic,
@@ -68,6 +69,11 @@ describe('device names', () => {
     expect(deviceNode('linear_actuator', 'lift')).toBe('/linear_actuators/lift');
     expect(linearActuatorTopic('lift')).toBe('/linear_actuators/lift/command');
     expect(linearActuatorStateTopic('lift')).toBe('/linear_actuators/lift/joint_states');
+    expect(deviceNode('diff_drive', 'rover')).toBe('/diff_drives/rover');
+    expect(diffDriveTopic('rover', 'cmd_vel')).toBe('/diff_drives/rover/cmd_vel');
+    expect(diffDriveTopic('rover', 'odom')).toBe('/diff_drives/rover/odom');
+    expect(diffDriveTopic('rover', 'ground_truth')).toBe('/diff_drives/rover/ground_truth');
+    expect(diffDriveTopic('rover', 'joint_states')).toBe('/diff_drives/rover/joint_states');
     expect(ledLightTopic('desk')).toBe('/leds/desk/light');
     expect(deviceNode('color_sensor', 'eye')).toBe('/color_sensors/eye');
     expect(colorSensorInputTopic('eye')).toBe('/color_sensors/eye/input');
@@ -96,6 +102,7 @@ describe('device names', () => {
       steppers: [],
       bldcMotors: [],
       linearActuators: [],
+      diffDrives: [],
       colorSensors: [],
       converters: [],
       servos: [],
@@ -119,6 +126,7 @@ describe('device names', () => {
       steppers: [],
       bldcMotors: [],
       linearActuators: [],
+      diffDrives: [],
       colorSensors: [],
       converters: [],
       servos: [],
@@ -134,6 +142,11 @@ describe('device names', () => {
   it('finds light sensors among the node names of the graph', () => {
     const nodes = ['/light_sensors/window', '/light_sensors/desk', '/sensors/front'];
     expect(devicesFromGraph(nodes)).toMatchObject({ lightSensors: ['desk', 'window'], sensors: ['front'] });
+  });
+
+  it('finds differential drive bases among the node names of the graph', () => {
+    const nodes = ['/diff_drives/rover', '/diff_drives/cart', '/motors/main'];
+    expect(devicesFromGraph(nodes)).toMatchObject({ diffDrives: ['cart', 'rover'], motors: ['main'] });
   });
 
   it('finds linear actuators among the node names of the graph', () => {

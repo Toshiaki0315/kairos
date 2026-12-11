@@ -13,6 +13,7 @@ from kairos_nodes.buzzer import VirtualBuzzerNode
 from kairos_nodes.color_sensor import ColorSensorNode
 from kairos_nodes.converter import ThresholdConverterNode
 from kairos_nodes.devices import check_add, check_remove, CONTROLLER_NAME
+from kairos_nodes.diff_drive import VirtualDiffDriveNode
 from kairos_nodes.distance_sensor import DistanceSensorNode
 from kairos_nodes.gps import VirtualGpsNode
 from kairos_nodes.imu import VirtualImuNode
@@ -46,6 +47,7 @@ DEVICE_FACTORIES = {
     'stepper': VirtualStepperNode,
     'bldc_motor': VirtualBldcMotorNode,
     'linear_actuator': VirtualLinearActuatorNode,
+    'diff_drive': VirtualDiffDriveNode,
     # The controller has a fixed name, checked by check_add.
     'controller': lambda _name, **kwargs: SafetyControllerNode(**kwargs),
 }
@@ -166,6 +168,7 @@ class DeviceManagerNode(Node):
         response.steppers = sorted(self._devices['stepper'])
         response.bldc_motors = sorted(self._devices['bldc_motor'])
         response.linear_actuators = sorted(self._devices['linear_actuator'])
+        response.diff_drives = sorted(self._devices['diff_drive'])
         response.controllers = sorted(self._devices['controller'])
         return response
 

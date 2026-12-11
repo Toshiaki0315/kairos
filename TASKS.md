@@ -16,7 +16,7 @@ Emulator に、ROS 2 でよく使われるモーター 4 種類とセンサー 4
 | 5 | ステッピングモーター（済） | `/steppers/<名前>/steps`（`std_msgs/Int32`、回すステップ数）を受け、一定の速さで回る。いまの角度を `sensor_msgs/JointState` で送る | 位置を測らずに「何ステップ回したか」で動かす（オープンループ）。サーボとの違い |
 | 6 | ブラシレス（BLDC）モーター（済） | `/bldc_motors/<名前>/command`（`std_msgs/Float64`、rad/s）を受け、加速の上限つきで速さを変える。測った速さを `JointState` で送る | 指令（command）と実際の状態（state）は別のトピックで、すぐには一致しない（ros2_control の考え方） |
 | 7 | リニアアクチュエーター（済） | `/linear_actuators/<名前>/position`（`std_msgs/Float64`、m）を受け、ロッドを伸び縮みさせる。`JointState` と tf で位置を送る | 回転ではない直動の関節（prismatic） |
-| 8 | 差動二輪（走行ベース） | `/diff_drives/<名前>/cmd_vel`（`geometry_msgs/Twist`）を受け、左右の車輪の速さから進む。`nav_msgs/Odometry` と tf（`<名前>_odom` → `<名前>_base_link`）で位置を送る | `angular.z` で曲がる。オドメトリ（車輪の回転から位置を推定する）と、その誤差 |
+| 8 | 差動二輪（走行ベース）（済） | `/diff_drives/<名前>/cmd_vel`（`geometry_msgs/Twist`）を受け、左右の車輪の速さから進む。`nav_msgs/Odometry` と tf（`<名前>_odom` → `<名前>_base_link`）で位置を送る | `angular.z` で曲がる。オドメトリ（車輪の回転から位置を推定する）と、その誤差 |
 
 - 並びはセンサー（作りやすいもの）から、モーター（動きと tf を伴うもの）の順。トピック名とメッセージの中身は、作るときに決め直してよい。
 - 超音波距離センサーで分かったこと: rosbridge は `float` の inf・NaN を JSON の `null` にして送る（`rosbridge_library` の `message_conversion.py`）。範囲外を ±inf で送る `Range` は、アプリでは `null` として扱う。`Range.range` は `float32` なので、テストでは近い値として比べる。
@@ -26,6 +26,8 @@ Emulator に、ROS 2 でよく使われるモーター 4 種類とセンサー 4
 - ステッピングモーターで決めたこと: 1 ステップ 1.8°（1 回転 200 ステップ）。受けたステップ数は、まだ回していない分に足す（負なら逆向き）。速さはパラメータ `step_rate`（1〜1000 ステップ/秒、既定 100）。JointState は数えた角度と速度だけで、`effort` は空。GUI はボタンで ±1・±50・±200 ステップを送る。グラフで線を引くと、`Int32` のトピックを入力にできる。
 - BLDC モーターで決めたこと: 指令は ±100 rad/s に収め、NaN・inf は無視する。加速の上限はパラメータ `max_acceleration`（1〜500 rad/s²、既定 20）。JointState は測った速度と回った角度だけで、`effort` は空。カードは指令のトピックも購読し、誰が送った指令でも実際の速さと並べて表示する。グラフで線を引くと、`Float64` のトピックを入力にできる。
 - リニアアクチュエーターで決めたこと: 入力のトピックは、JointState の position と紛らわしくないように、BLDC モーターに合わせて `~/command`（`/linear_actuators/<名前>/command`）にした。ストロークは 0〜0.1 m で、外の値は端に収め、NaN・inf は無視する。速さはパラメータ `speed`（0.001〜0.1 m/s、既定 0.02）。tf は `base` → `<名前>_body`（動かない）→ `<名前>_rod`（ロッドの位置だけ x 方向にずれる）で、サーボと同じく `/tf` に 10 Hz で送る。
+- 差動二輪で決めたこと: 車輪の間隔 0.3 m・半径 0.05 m。指令は `linear.x` ±0.5 m/s・`angular.z` ±2 rad/s に収め、数でない値の指令は無視する。diff_drive_controller と同じく、指令が 0.5 秒届かないと止まる（カードは動かしている間 0.1 秒ごとに送り直す）。オドメトリの誤差を見せるため、パラメータ `slip`（0〜0.3）の分だけ右車輪を滑らせ、実際の位置を `~/ground_truth`（`nav_msgs/Odometry`）で別に送る。原点に戻すサービス `~/reset`（`std_srvs/Trigger`）を足した。
+- 計画の 8 種類はすべてそろった（2026-12-11）。
 - 安全制御は、いまの距離センサーと DC モーターだけを扱う。新しい種類を安全制御につなぐか、ミッションにするかは、全部そろってから決める。
 - 計画の外で足したもの（2026-12-11）: LED の色（赤・青・緑・黄・オレンジ・白）と、LED の光を測れるカラーセンサー（`std_msgs/ColorRGBA` と色の名前の `std_msgs/String`）。
 

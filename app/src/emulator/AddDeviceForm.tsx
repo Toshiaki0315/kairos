@@ -11,6 +11,7 @@ const KIND_GROUPS: { label: string; kinds: [HardwareKind, string][] }[] = [
       ['stepper', 'ステッピングモーター'],
       ['bldc_motor', 'BLDC モーター'],
       ['linear_actuator', 'リニアアクチュエーター'],
+      ['diff_drive', '差動二輪'],
     ],
   },
   {

@@ -6,7 +6,7 @@ from typing import Optional
 KINDS = (
     'sensor', 'motor', 'switch', 'led', 'thermometer', 'light_sensor', 'converter', 'servo',
     'buzzer', 'ultrasonic', 'color_sensor', 'imu', 'lidar', 'gps', 'stepper', 'bldc_motor',
-    'linear_actuator',
+    'linear_actuator', 'diff_drive',
     'controller',
 )
 MAX_DEVICES_PER_KIND = 8

@@ -30,6 +30,7 @@ interface DeviceList {
   steppers: string[];
   bldc_motors: string[];
   linear_actuators: string[];
+  diff_drives: string[];
 }
 
 interface DeviceResponse {
@@ -135,6 +136,7 @@ export class Rosbridge {
       ['stepper', current.steppers],
       ['bldc_motor', current.bldc_motors],
       ['linear_actuator', current.linear_actuators],
+      ['diff_drive', current.diff_drives],
       ['controller', current.controllers],
     ] as const;
     for (const [kind, names] of groups) {

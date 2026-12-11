@@ -40,7 +40,7 @@ def test_remove_requires_an_existing_device():
     [
         'switch', 'led', 'thermometer', 'light_sensor', 'converter', 'servo', 'buzzer',
         'ultrasonic', 'color_sensor', 'imu', 'lidar', 'gps', 'stepper', 'bldc_motor',
-        'linear_actuator',
+        'linear_actuator', 'diff_drive',
     ],
 )
 def test_newer_device_kinds_take_the_usual_names(kind):

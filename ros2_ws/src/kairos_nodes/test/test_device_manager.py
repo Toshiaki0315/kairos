@@ -206,6 +206,18 @@ def test_gps_receivers_are_added_listed_hosted_and_removed(harness):
     assert list(response.gps) == []
 
 
+def test_diff_drives_are_added_listed_hosted_and_removed(harness):
+    assert harness.add_device('diff_drive', 'rover').success
+
+    response = harness.call(harness.list, ListDevices.Request())
+    assert list(response.diff_drives) == ['rover']
+    assert '/diff_drives/rover' in harness.hosted_names()
+
+    assert harness.remove_device('diff_drive', 'rover').success
+    response = harness.call(harness.list, ListDevices.Request())
+    assert list(response.diff_drives) == []
+
+
 def test_linear_actuators_are_added_listed_hosted_and_removed(harness):
     assert harness.add_device('linear_actuator', 'lift').success
 

@@ -18,6 +18,7 @@ export type DeviceKind =
   | 'stepper'
   | 'bldc_motor'
   | 'linear_actuator'
+  | 'diff_drive'
   | 'color_sensor'
   | 'controller';
 export type HardwareKind = Exclude<DeviceKind, 'controller'>;
@@ -41,6 +42,7 @@ export interface DeviceNames {
   steppers: string[];
   bldcMotors: string[];
   linearActuators: string[];
+  diffDrives: string[];
   colorSensors: string[];
 }
 
@@ -66,6 +68,7 @@ const NAMESPACES: Record<HardwareKind, string> = {
   stepper: '/steppers',
   bldc_motor: '/bldc_motors',
   linear_actuator: '/linear_actuators',
+  diff_drive: '/diff_drives',
   color_sensor: '/color_sensors',
 };
 
@@ -176,6 +179,14 @@ export function linearActuatorStateTopic(name: string): string {
   return `/linear_actuators/${name}/joint_states`;
 }
 
+/**
+ * The topics of a differential drive base: cmd_vel (geometry_msgs/Twist) it is driven by, and
+ * odom and ground_truth (nav_msgs/Odometry) and joint_states (its wheels) that it sends.
+ */
+export function diffDriveTopic(name: string, topic: 'cmd_vel' | 'odom' | 'ground_truth' | 'joint_states'): string {
+  return `/diff_drives/${name}/${topic}`;
+}
+
 /** What a converter reads (std_msgs/Float32) by default. */
 export function converterInputTopic(name: string): string {
   return `/converters/${name}/input`;
@@ -225,6 +236,7 @@ export function devicesFromGraph(nodeNames: string[]): DeviceNames {
     steppers: pick('/steppers'),
     bldcMotors: pick('/bldc_motors'),
     linearActuators: pick('/linear_actuators'),
+    diffDrives: pick('/diff_drives'),
     colorSensors: pick('/color_sensors'),
   };
 }

@@ -13,6 +13,7 @@ export const MessageTypes = {
   navSatFix: 'sensor_msgs/msg/NavSatFix',
   int32: 'std_msgs/msg/Int32',
   jointState: 'sensor_msgs/msg/JointState',
+  odometry: 'nav_msgs/msg/Odometry',
   colorRGBA: 'std_msgs/msg/ColorRGBA',
   string: 'std_msgs/msg/String',
 } as const;
@@ -101,6 +102,20 @@ export interface JointStateMessage {
   position: number[];
   velocity: number[];
   effort: number[];
+}
+
+/** nav_msgs/Odometry: where a base thinks it is (pose, in frame_id) and how it moves (twist, in child_frame_id). */
+export interface OdometryMessage {
+  header: { stamp: { sec: number; nanosec: number }; frame_id: string };
+  child_frame_id: string;
+  pose: {
+    pose: {
+      position: { x: number; y: number; z: number };
+      orientation: { x: number; y: number; z: number; w: number };
+    };
+    covariance: number[];
+  };
+  twist: { twist: TwistMessage; covariance: number[] };
 }
 
 /** std_msgs/ColorRGBA: each channel from 0 to 1. */

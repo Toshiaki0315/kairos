@@ -24,7 +24,7 @@ function setup(
     <EmulatorPane
       client={client}
       connectionState={client.state}
-      devices={next && { switches: [], leds: [], thermometers: [], lightSensors: [], ultrasonics: [], imus: [], lidars: [], gps: [], steppers: [], bldcMotors: [], linearActuators: [], colorSensors: [], converters: [], servos: [], buzzers: [], ...next }}
+      devices={next && { switches: [], leds: [], thermometers: [], lightSensors: [], ultrasonics: [], imus: [], lidars: [], gps: [], steppers: [], bldcMotors: [], linearActuators: [], diffDrives: [], colorSensors: [], converters: [], servos: [], buzzers: [], ...next }}
       controllerRunning={controller}
       onDevicesChanged={onDevicesChanged}
     />
@@ -50,6 +50,7 @@ const gpsCard = (name: string) => screen.getByRole('region', { name: `GPS ${name
 const stepperCard = (name: string) => screen.getByRole('region', { name: `ステッピングモーター ${name}` });
 const bldcCard = (name: string) => screen.getByRole('region', { name: `BLDC モーター ${name}` });
 const actuatorCard = (name: string) => screen.getByRole('region', { name: `リニアアクチュエーター ${name}` });
+const diffDriveCard = (name: string) => screen.getByRole('region', { name: `差動二輪 ${name}` });
 const converterCard = (name: string) => screen.getByRole('region', { name: `変換ノード ${name}` });
 const servoCard = (name: string) => screen.getByRole('region', { name: `サーボ ${name}` });
 const buzzerCard = (name: string) => screen.getByRole('region', { name: `ブザー ${name}` });
@@ -89,6 +90,7 @@ describe('EmulatorPane', () => {
       steppers: ['table'],
       bldcMotors: ['wheel'],
       linearActuators: ['lift'],
+      diffDrives: ['rover'],
       colorSensors: ['eye'],
       converters: ['hot'],
       servos: ['arm'],
@@ -111,7 +113,7 @@ describe('EmulatorPane', () => {
       ]);
       expect(cardsIn('送る側')).toEqual(['距離センサー front', '超音波距離センサー rear', 'IMU body', 'LiDAR top', 'GPS roof', '温度センサー room', '照度センサー window', 'カラーセンサー eye', 'スイッチ door']);
       expect(cardsIn('加工する')).toEqual(['安全制御', '変換ノード hot']);
-      expect(cardsIn('受ける側')).toEqual(['DC モーター main', 'サーボ arm', 'ステッピングモーター table', 'BLDC モーター wheel', 'リニアアクチュエーター lift', 'LED desk', 'ブザー bell']);
+      expect(cardsIn('受ける側')).toEqual(['DC モーター main', 'サーボ arm', 'ステッピングモーター table', 'BLDC モーター wheel', 'リニアアクチュエーター lift', '差動二輪 rover', 'LED desk', 'ブザー bell']);
     });
 
     it('says how many cards each group holds', () => {
@@ -119,7 +121,7 @@ describe('EmulatorPane', () => {
 
       expect(header('送る側')).toHaveTextContent('10 台');
       expect(header('加工する')).toHaveTextContent('2 台');
-      expect(header('受ける側')).toHaveTextContent('7 台');
+      expect(header('受ける側')).toHaveTextContent('8 台');
     });
 
     it('folds a group away and opens it again, keeping what its cards show', () => {
@@ -572,6 +574,93 @@ describe('EmulatorPane', () => {
     expect(card.getByTestId('gps-certainty-roof')).toHaveTextContent('分からない（UNKNOWN）');
   });
 
+  it('drives a differential drive base with a Twist it keeps sending, and stops it', async () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], diffDrives: ['rover'] } });
+    const card = within(diffDriveCard('rover'));
+    expect(card.getByTestId('diff-odom-rover')).toHaveTextContent('—');
+    expect(card.getByText('/diff_drives/rover/cmd_vel')).toBeInTheDocument();
+    expect(card.getByText('/diff_drives/rover/odom')).toBeInTheDocument();
+
+    fireEvent.change(card.getByRole('slider', { name: '差動二輪 rover の前進の速さ' }), { target: { value: '0.2' } });
+    fireEvent.change(card.getByRole('slider', { name: '差動二輪 rover の曲がる速さ' }), { target: { value: '0.5' } });
+    const twist = { linear: { x: 0.2, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0.5 } };
+    expect(client.published.at(-1)).toEqual({
+      topic: '/diff_drives/rover/cmd_vel',
+      messageType: 'geometry_msgs/msg/Twist',
+      message: twist,
+    });
+    // Like a teleop, it keeps sending: the base stops when commands stop coming.
+    const sent = client.published.length;
+    await waitFor(() => expect(client.published.length).toBeGreaterThan(sent + 1));
+    expect(client.published.at(-1)?.message).toEqual(twist);
+
+    fireEvent.click(card.getByRole('button', { name: '差動二輪 rover を止める' }));
+    expect(client.published.at(-1)?.message).toEqual({ linear: { x: 0, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } });
+    expect(card.getByRole('slider', { name: '差動二輪 rover の前進の速さ' })).toHaveValue('0');
+    const stopped = client.published.length;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(client.published.length).toBe(stopped);
+  });
+
+  it('shows the odometry of a differential drive base next to where it really is', async () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], diffDrives: ['rover'] } });
+    const card = within(diffDriveCard('rover'));
+    const odometry = (x: number, y: number, yawDegrees: number) => {
+      const half = (yawDegrees * Math.PI) / 360;
+      return {
+        header: { stamp: { sec: 1, nanosec: 0 }, frame_id: 'rover_odom' },
+        child_frame_id: 'rover_base_link',
+        pose: {
+          pose: { position: { x, y, z: 0 }, orientation: { x: 0, y: 0, z: Math.sin(half), w: Math.cos(half) } },
+          covariance: [],
+        },
+        twist: { twist: { linear: { x: 0.2, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } }, covariance: [] },
+      };
+    };
+
+    act(() => client.emit('/diff_drives/rover/odom', odometry(1.0, 0, 0)));
+    act(() => client.emit('/diff_drives/rover/ground_truth', odometry(0.96, -0.28, -16.26)));
+    act(() =>
+      client.emit('/diff_drives/rover/joint_states', {
+        header: { stamp: { sec: 1, nanosec: 0 }, frame_id: '' },
+        name: ['rover_left_wheel_joint', 'rover_right_wheel_joint'],
+        position: [20, 20],
+        velocity: [4, 4],
+        effort: [],
+      }),
+    );
+    expect(card.getByTestId('diff-odom-rover')).toHaveTextContent('x 1.000 m・y 0.000 m・向き 0.0°');
+    expect(card.getByTestId('diff-truth-rover')).toHaveTextContent('x 0.960 m・y -0.280 m・向き -16.3°');
+    expect(card.getByTestId('diff-error-rover')).toHaveTextContent('ずれ 0.283 m・向き 16.3°');
+    expect(card.getByTestId('diff-twist-rover')).toHaveTextContent('前進 0.20 m/s・曲がる 0.00 rad/s');
+    expect(card.getByTestId('diff-wheels-rover')).toHaveTextContent('左 4.00 rad/s・右 4.00 rad/s');
+    expect(card.getByTestId('diff-frames-rover')).toHaveTextContent('rover_odom → rover_base_link');
+    expect(card.getByRole('img', { name: '差動二輪 rover の走った跡' })).toBeInTheDocument();
+
+    fireEvent.change(card.getByRole('slider', { name: '差動二輪 rover の右車輪の滑り' }), { target: { value: '20' } });
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('/diff_drives/rover', 'slip', 0.2));
+
+    client.services.set('/diff_drives/rover/reset', () => ({ success: true, message: 'back at the origin' }));
+    fireEvent.click(card.getByRole('button', { name: '差動二輪 rover の位置を戻す' }));
+    await waitFor(() =>
+      expect(client.callService).toHaveBeenCalledWith('/diff_drives/rover/reset', 'std_srvs/srv/Trigger', {}),
+    );
+  });
+
+  it('drives a differential drive base on the topic it was rewired to, from the slip the node has', async () => {
+    const client = new FakeRosClient();
+    client.params.set('/diff_drives/rover:topic', '/my_cmd_vel');
+    client.params.set('/diff_drives/rover:slip', 0.1);
+    setup({ client, devices: { sensors: [], motors: [], diffDrives: ['rover'] } });
+    const card = within(diffDriveCard('rover'));
+    await waitFor(() => expect(card.getByText('/my_cmd_vel')).toBeInTheDocument());
+    await waitFor(() => expect(card.getByRole('slider', { name: '差動二輪 rover の右車輪の滑り' })).toHaveValue('10'));
+
+    fireEvent.change(card.getByRole('slider', { name: '差動二輪 rover の前進の速さ' }), { target: { value: '-0.3' } });
+    expect(client.published.at(-1)).toMatchObject({ topic: '/my_cmd_vel', message: { linear: { x: -0.3 } } });
+    fireEvent.click(card.getByRole('button', { name: '差動二輪 rover を止める' }));
+  });
+
   it('slides a linear actuator rod and shows where it is and its frames', async () => {
     const { client } = setup({ devices: { sensors: [], motors: [], linearActuators: ['lift'] } });
     const card = within(actuatorCard('lift'));
@@ -984,15 +1073,15 @@ describe('EmulatorPane', () => {
       Array.from(group.querySelectorAll('option')).map((o) => o.textContent),
     ]);
     expect(groups).toEqual([
-      ['モーター', ['DC モーター', 'サーボ', 'ステッピングモーター', 'BLDC モーター', 'リニアアクチュエーター']],
+      ['モーター', ['DC モーター', 'サーボ', 'ステッピングモーター', 'BLDC モーター', 'リニアアクチュエーター', '差動二輪']],
       ['センサー', ['距離センサー', '超音波距離センサー', 'IMU', 'LiDAR', 'GPS', '温度センサー', '照度センサー', 'カラーセンサー']],
       ['その他', ['スイッチ', 'LED', 'ブザー', '変換ノード']],
     ]);
     // Every option is in a group, and the distance sensor is still the one chosen at first.
-    expect(select.querySelectorAll('option')).toHaveLength(17);
+    expect(select.querySelectorAll('option')).toHaveLength(18);
     expect(select).toHaveValue('sensor');
     expect(screen.getByText('距離センサー・超音波距離センサー・IMU・LiDAR・GPS・温度センサー・照度センサー・カラーセンサー・スイッチ')).toBeInTheDocument();
-    expect(screen.getByText('DC モーター・サーボ・ステッピングモーター・BLDC モーター・リニアアクチュエーター・LED・ブザー')).toBeInTheDocument();
+    expect(screen.getByText('DC モーター・サーボ・ステッピングモーター・BLDC モーター・リニアアクチュエーター・差動二輪・LED・ブザー')).toBeInTheDocument();
   });
 
   it.each([
@@ -1007,6 +1096,7 @@ describe('EmulatorPane', () => {
     ['stepper', 'ステッピングモーター'],
     ['bldc_motor', 'BLDC モーター'],
     ['linear_actuator', 'リニアアクチュエーター'],
+    ['diff_drive', '差動二輪'],
     ['color_sensor', 'カラーセンサー'],
     ['converter', '変換ノード'],
     ['servo', 'サーボ'],
@@ -1035,6 +1125,7 @@ describe('EmulatorPane', () => {
       stepper: 'steppers',
       bldc_motor: 'bldcMotors',
       linear_actuator: 'linearActuators',
+      diff_drive: 'diffDrives',
       color_sensor: 'colorSensors',
       converter: 'converters',
       servo: 'servos',

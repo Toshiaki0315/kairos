@@ -9,6 +9,7 @@ from std_msgs.msg import Bool, Float32
 from kairos_nodes.diff_drive import VirtualDiffDriveNode
 from kairos_nodes.distance_sensor import DistanceSensorNode
 from kairos_nodes.safety_controller import SafetyControllerNode
+from kairos_nodes.ultrasonic import VirtualUltrasonicNode
 from kairos_nodes.virtual_motor import VirtualMotorNode
 
 
@@ -152,6 +153,36 @@ def test_safety_controller_stops_when_obstacle_is_close(ros):
     front.set_parameters([Parameter('distance', value=15.0)])
 
     assert spin_until(nodes, lambda: motor.last() == 0.0)
+
+
+def ultrasonic(ros, name, metres):
+    overrides = [Parameter('distance', value=metres)]
+    return ros.add(VirtualUltrasonicNode(name, parameter_overrides=overrides))
+
+
+def test_safety_controller_reads_an_ultrasonic_sensor_in_metres(ros):
+    controller = ros.add(SafetyControllerNode())
+    sonar = ultrasonic(ros, 'front', 1.0)
+    motor = ros.add(MotorProbe('main'))
+    nodes = [controller, sonar, motor]
+    assert spin_until(nodes, lambda: motor.last() == 0.5)
+
+    # 0.15 m is 15 cm, within the 20 cm threshold.
+    sonar.set_parameters([Parameter('distance', value=0.15)])
+    assert spin_until(nodes, lambda: motor.last() == 0.0)
+
+    # Nothing within its 4 m reach (+inf) is a clear path.
+    sonar.set_parameters([Parameter('distance', value=4.5)])
+    assert spin_until(nodes, lambda: motor.last() == 0.5)
+
+    # Nearer than it can measure (-inf) is an obstacle.
+    sonar.set_parameters([Parameter('distance', value=0.01)])
+    assert spin_until(nodes, lambda: motor.last() == 0.0)
+
+    ros.destroy(sonar)
+    assert spin_until(
+        [controller, motor], lambda: controller.count_subscribers('/ultrasonics/front/range') == 0
+    )
 
 
 def test_safety_controller_stops_without_sensors(ros):

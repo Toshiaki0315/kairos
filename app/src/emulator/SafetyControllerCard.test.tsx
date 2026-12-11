@@ -91,4 +91,11 @@ describe('SafetyControllerCard', () => {
     expect(screen.getByText('/motors/*/cmd_vel')).toBeInTheDocument();
     expect(screen.getByText('/diff_drives/*/cmd_vel')).toBeInTheDocument();
   });
+
+  it('says it reads the distance sensors and the ultrasonic sensors it finds', () => {
+    renderCard(new FakeRosClient());
+
+    expect(screen.getByText('/sensors/*/distance')).toBeInTheDocument();
+    expect(screen.getByText('/ultrasonics/*/range')).toBeInTheDocument();
+  });
 });

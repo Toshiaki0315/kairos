@@ -2,7 +2,7 @@ import { expect, test } from './fixtures';
 
 // An ultrasonic sensor sends sensor_msgs/Range: the range, and how it was measured.
 
-test('an ultrasonic sensor sends a Range, and says when the obstacle is out of what it measures', async ({ kairos }) => {
+test('an ultrasonic sensor sends a Range that the safety controller reads, and says when the obstacle is out of what it measures', async ({ kairos }) => {
   await kairos.addDevice('ultrasonic', 'rear');
   const card = kairos.ultrasonic('rear');
   const range = card.getByTestId('ultrasonic-range-rear');
@@ -19,10 +19,17 @@ test('an ultrasonic sensor sends a Range, and says when the obstacle is out of w
   await kairos.setRange('超音波距離センサー rear の距離', 35);
   await expect(range).toHaveText('0.350 m');
 
+  // The safety controller reads it too, in cm: 0.15 m is within its 20 cm threshold.
+  await expect(kairos.motorMotion('main')).toHaveText('前進');
+  await kairos.setRange('超音波距離センサー rear の距離', 15);
+  await expect(kairos.motorMotion('main')).toHaveText('停止');
+
   // Past max_range ROS sends +inf, which reaches the app as null.
   await kairos.setRange('超音波距離センサー rear の距離', 450);
   await expect(range).toHaveText('範囲外');
   await expect(card).toContainText('±inf');
+  // +inf is nothing within reach: a clear path for the controller.
+  await expect(kairos.motorMotion('main')).toHaveText('前進');
 
   await kairos.setRange('超音波距離センサー rear の距離', 120);
   await expect(range).toHaveText('1.200 m');

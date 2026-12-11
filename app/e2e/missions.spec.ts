@@ -477,3 +477,31 @@ test('an ultrasonic sensor moved to a topic of its own and wired back into the c
   await expect(kairos.motorMotion('main')).toHaveText('停止');
   await expect(kairos.mission).toContainText('達成！');
 });
+
+test('a distance sent from the topic injector that goes quiet has the controller stop the motor, completing that mission', async ({
+  kairos,
+}) => {
+  await kairos.openMissions();
+  await kairos.selectMission('途切れたセンサーを使わない');
+  await kairos.button('距離センサー front を削除').click();
+  await expect(kairos.graph).not.toContainText('/sensors/front');
+
+  await kairos.openInjector();
+  await kairos.label('トピック名').fill('/my_distance');
+  await kairos.label('メッセージ型').selectOption('std_msgs/msg/Float32');
+  await kairos.label('data').fill('80');
+  await kairos.label('送信レート').selectOption('10');
+  await kairos.button('連続送信').click();
+  const controller = kairos.controller;
+  await controller.getByRole('button', { name: '安全制御の結線を変更', exact: true }).click();
+  await controller.getByLabel('追加の入力トピック', { exact: true }).fill('/my_distance');
+  await controller.getByRole('button', { name: '結線を適用', exact: true }).click();
+  await expect(kairos.motorMotion('main')).toHaveText('前進');
+  await expect(kairos.mission).toContainText('挑戦中');
+
+  // The sender goes quiet: after sensor_timeout (1 s) the controller no longer uses the reading.
+  await kairos.button('停止').click();
+  await expect(controller.getByRole('listitem', { name: '/my_distance' })).toContainText('古い（使っていない）');
+  await expect(kairos.motorMotion('main')).toHaveText('停止');
+  await expect(kairos.mission).toContainText('達成！');
+});

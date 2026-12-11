@@ -77,7 +77,7 @@ function withDevices(graph: RosGraph, ...wiring: Wiring[]): RosGraph {
 const on = (data: boolean) => ({ data });
 
 describe('missions', () => {
-  it('are nineteen, each with a goal, what it teaches and at least one hint', () => {
+  it('are twenty, each with a goal, what it teaches and at least one hint', () => {
     expect(MISSIONS.map((m) => m.id)).toEqual([
       'add-sensor',
       'obstacle-stop',
@@ -98,6 +98,7 @@ describe('missions', () => {
       'amr-red-mark',
       'drone-throttle',
       'sonar-stop',
+      'quiet-sensor',
     ]);
     for (const mission of MISSIONS) {
       expect(mission.title).not.toBe('');
@@ -544,9 +545,12 @@ describe('missions', () => {
     ]);
   });
 
-  it('reads the safety controller\'s threshold while the controller runs', () => {
+  it('reads the safety controller\'s threshold and sensor_timeout while the controller runs', () => {
     const graph = deviceGraph(['front'], ['main']);
-    expect(watchedParameters(graph)).toEqual([{ node: '/safety_controller', name: 'threshold' }]);
+    expect(watchedParameters(graph)).toEqual([
+      { node: '/safety_controller', name: 'threshold' },
+      { node: '/safety_controller', name: 'sensor_timeout' },
+    ]);
     expect(watchedParameters(withoutController(graph))).toEqual([]);
   });
   describe('car-early-brake', () => {
@@ -718,4 +722,62 @@ describe('missions', () => {
       expect(watchedTopics(robot())).toContainEqual({ name: '/my_sonar', type: 'sensor_msgs/msg/Range' });
     });
   });
+
+  describe('quiet-sensor', () => {
+    // No distance sensor left; the GUI sends distances to /my_distance, which the controller reads.
+    const robot = ({ controllerListens = true, sender = 'gui' as 'gui' | 'external' } = {}) => {
+      const graph = deviceGraph([], ['main']);
+      return {
+        ...graph,
+        nodes: [
+          ...graph.nodes.map((n) =>
+            n.name === '/safety_controller' && controllerListens ? { ...n, subscribing: [...n.subscribing, '/my_distance'] } : n,
+          ),
+          { name: sender === 'gui' ? '/rosbridge_websocket' : '/my_node', kind: sender, publishing: ['/my_distance'], subscribing: [] },
+        ],
+        topics: [...graph.topics, { name: '/my_distance', type: 'std_msgs/msg/Float32', publishers: 1 }],
+      };
+    };
+    const sentAgo = (ms: number, data = 80, x = 0) => ({
+      '/my_distance': { message: distance(data), receivedAt: NOW - ms },
+      '/motors/main/cmd_vel': fresh(twist(x)),
+    });
+
+    it('is complete when the distance the GUI sent went quiet and the controller stopped the motor', () => {
+      expect(complete('quiet-sensor', snapshot(robot(), sentAgo(1_500)))).toBe(true);
+    });
+
+    it('is not complete while the distance is still coming, or the motor still runs', () => {
+      expect(complete('quiet-sensor', snapshot(robot(), sentAgo(100)))).toBe(false);
+      expect(complete('quiet-sensor', snapshot(robot(), sentAgo(1_500, 80, 0.5)))).toBe(false);
+    });
+
+    it('goes by the sensor_timeout the controller has', () => {
+      const longer = { '/safety_controller:sensor_timeout': 2.5 };
+      expect(complete('quiet-sensor', snapshot(robot(), sentAgo(1_500), longer))).toBe(false);
+      expect(complete('quiet-sensor', snapshot(robot(), sentAgo(2_800), longer))).toBe(true);
+    });
+
+    it('needs the last distance to have been clear, so it is not an obstacle that stopped the motor', () => {
+      expect(complete('quiet-sensor', snapshot(robot(), sentAgo(1_500, 10)))).toBe(false);
+    });
+
+    it('needs the controller to read what the GUI sends', () => {
+      expect(complete('quiet-sensor', snapshot(robot({ controllerListens: false }), sentAgo(1_500)))).toBe(false);
+      expect(complete('quiet-sensor', snapshot(robot({ sender: 'external' }), sentAgo(1_500)))).toBe(false);
+    });
+
+    it('is not complete when a distance sensor near by is what stops the motor', () => {
+      const graph = robot();
+      const withSensor = { ...graph, nodes: [...graph.nodes, { name: '/sensors/front', kind: 'device' as const, publishing: ['/sensors/front/distance'], subscribing: [] }] };
+      expect(
+        complete('quiet-sensor', snapshot(withSensor, { ...sentAgo(1_500), '/sensors/front/distance': fresh(distance(10)) })),
+      ).toBe(false);
+    });
+
+    it('watches what the GUI sends to the controller as a Float32', () => {
+      expect(watchedTopics(robot())).toContainEqual({ name: '/my_distance', type: 'std_msgs/msg/Float32' });
+    });
+  });
 });
+

@@ -14,6 +14,8 @@ const CONTROLLER = '/safety_controller';
 const STOP_DISTANCE = 20;
 /** Sensors and the controller publish at 10 Hz, so anything older has stopped arriving. */
 const FRESH_MS = 1_000;
+/** The safety controller's default sensor_timeout (s): it does not use older readings. */
+const SENSOR_TIMEOUT = 1.0;
 
 export interface Sample {
   message: unknown;
@@ -198,6 +200,11 @@ const rangeOf = (message: unknown) => asNumber((message as { range?: unknown } |
 /** The safety controller's stop distance as last read, if it has been read. */
 function controllerThreshold(s: MissionSnapshot): number | undefined {
   return asNumber(s.parameters.get(parameterKey({ node: CONTROLLER, name: 'threshold' })));
+}
+
+/** The safety controller's sensor_timeout (s) as last read, if it has been read. */
+function controllerSensorTimeout(s: MissionSnapshot): number | undefined {
+  return asNumber(s.parameters.get(parameterKey({ node: CONTROLLER, name: 'sensor_timeout' })));
 }
 
 function emergencyStopOn(s: MissionSnapshot): boolean {
@@ -577,6 +584,34 @@ export const MISSIONS: readonly Mission[] = [
       );
     },
   },
+  {
+    id: 'quiet-sensor',
+    title: '途切れたセンサーを使わない',
+    goal: '「トピック送信」で自分のトピックに距離を送り続けて安全制御につなぎ、送るのを止める。値が途切れると、有効時間（sensor_timeout）のあとで安全制御がモーターを止めるのを確かめる。',
+    learn: '安全制御は、有効時間より古いセンサー値を使わない。送り手が黙ったとき、最後の値のまま走り続けるのではなく、道が空いているか分からないとみなして止める（フェイルセーフ）。',
+    hints: [
+      '距離センサー front を削除する。センサーが残っていると、その値で走り続ける。',
+      '「トピック送信」で、トピック名を /my_distance、型を std_msgs/msg/Float32 にし、{ "data": 80 } を「連続送信」する。',
+      '安全制御の入力の「結線変更」で /my_distance を追加する（パラメータ extra_sensor_topics）。モーターが前進する。',
+      '「停止」で連続送信を止める。安全制御カードで /my_distance が「古い（使っていない）」になり、モーターが止まる。有効時間のスライダーを 2 秒にすると、止まるまでが長くなる。',
+    ],
+    isComplete: (s) => {
+      const node = controller(s.graph);
+      if (!node) return false;
+      const threshold = controllerThreshold(s) ?? STOP_DISTANCE;
+      const timeout = controllerSensorTimeout(s) ?? SENSOR_TIMEOUT;
+      const fromGui = new Set(s.graph.nodes.filter((n) => n.kind === 'gui').flatMap((n) => n.publishing));
+      // The last distance the GUI sent was clear, and is now older than the controller uses.
+      const wentQuiet = node.subscribing.some((topic) => {
+        const sample = fromGui.has(topic) ? s.latest.get(topic) : undefined;
+        const clear = (asNumber(dataOf(sample?.message)) ?? 0) > threshold;
+        return sample !== undefined && clear && s.now - sample.receivedAt > timeout * 1000;
+      });
+      return (
+        wentQuiet && !emergencyStopOn(s) && sensorReadings(s).every((d) => d > threshold) && everyMotorStopped(s)
+      );
+    },
+  },
 ];
 
 export function missionById(id: string): Mission {
@@ -587,7 +622,12 @@ export function missionById(id: string): Mission {
 
 /** Parameters the missions look at: only those of nodes that are running. */
 export function watchedParameters(graph: RosGraph): WatchedParameter[] {
-  const watched: WatchedParameter[] = controller(graph) ? [{ node: CONTROLLER, name: 'threshold' }] : [];
+  const watched: WatchedParameter[] = controller(graph)
+    ? [
+        { node: CONTROLLER, name: 'threshold' },
+        { node: CONTROLLER, name: 'sensor_timeout' },
+      ]
+    : [];
   for (const n of devices(graph, 'converters')) watched.push({ node: n.name, name: 'mode' });
   return watched;
 }
@@ -602,6 +642,11 @@ export function watchedTopics(graph: RosGraph): { name: string; type: string }[]
   for (const n of devices(graph, 'color_sensors')) topics.set(colorNameTopic(n), MessageTypes.string);
   for (const n of devices(graph, 'bldc_motors')) topics.set(jointStatesTopic(n), MessageTypes.jointState);
   for (const n of devices(graph, 'ultrasonics')) for (const t of n.publishing) topics.set(t, MessageTypes.range);
+  // Distances someone else (the GUI, a node of one's own) sends to the controller.
+  const float32Topics = new Set(graph.topics.filter((t) => t.type === MessageTypes.float32).map((t) => t.name));
+  for (const t of controller(graph)?.subscribing ?? []) {
+    if (float32Topics.has(t) && !topics.has(t)) topics.set(t, MessageTypes.float32);
+  }
   // An LED or buzzer wired to a sensor or motor topic by mistake must not change how that topic is read.
   for (const outputs of ['leds', 'buzzers'] as const) {
     for (const n of devices(graph, outputs)) {

@@ -19,7 +19,9 @@ function setup(graph = ONE_SENSOR) {
 }
 
 const tick = () => act(() => vi.advanceTimersByTime(500));
-const missionButton = (name: RegExp) => within(screen.getByRole('list', { name: 'ミッション一覧' })).getByRole('button', { name });
+const picker = () => screen.getByRole('combobox', { name: 'ミッションを選ぶ' });
+const missionOption = (name: RegExp) => within(picker()).getByRole<HTMLOptionElement>('option', { name });
+const pick = (name: RegExp) => fireEvent.change(picker(), { target: { value: missionOption(name).value } });
 const detail = () => screen.getByRole('region', { name: '選択中のミッション' });
 
 describe('MissionPanel', () => {
@@ -31,11 +33,11 @@ describe('MissionPanel', () => {
 
   it('lists every mission with no progress, and shows the first one', () => {
     setup();
-    expect(within(screen.getByRole('list', { name: 'ミッション一覧' })).getAllByRole('button')).toHaveLength(
-      MISSIONS.length,
-    );
+    expect(within(picker()).getAllByRole('option')).toHaveLength(MISSIONS.length);
+    // One drop-down instead of a button per mission, which took several rows.
+    expect(screen.queryByRole('list', { name: 'ミッション一覧' })).not.toBeInTheDocument();
     expect(screen.getByText(`達成 0 / ${MISSIONS.length}`)).toBeInTheDocument();
-    expect(missionButton(/センサーを増やす/)).toHaveAttribute('aria-pressed', 'true');
+    expect(missionOption(/センサーを増やす/).selected).toBe(true);
     expect(within(detail()).getByText(/2 台目の距離センサーを追加/)).toBeInTheDocument();
     expect(within(detail()).getByText('挑戦中')).toBeInTheDocument();
   });
@@ -61,13 +63,13 @@ describe('MissionPanel', () => {
 
     expect(within(detail()).getByText('達成！')).toBeInTheDocument();
     expect(within(detail()).getByText(/DDS の自動発見/)).toBeInTheDocument();
-    expect(missionButton(/センサーを増やす.*達成/)).toBeInTheDocument();
+    expect(missionOption(/^1\. センサーを増やす（達成）$/)).toBeInTheDocument();
     expect(screen.getByText(`達成 1 / ${MISSIONS.length}`)).toBeInTheDocument();
   });
 
   it('completes a mission from the messages on the devices\' topics', async () => {
     const { client } = setup();
-    fireEvent.click(missionButton(/障害物の前で止める/));
+    pick(/障害物の前で止める/);
 
     act(() => {
       client.emit('/sensors/front/distance', { data: 12 });
@@ -108,12 +110,12 @@ describe('MissionPanel', () => {
 
     fireEvent.click(within(detail()).getByRole('button', { name: '次のミッションへ' }));
 
-    expect(missionButton(/障害物の前で止める/)).toHaveAttribute('aria-pressed', 'true');
+    expect(missionOption(/障害物の前で止める/).selected).toBe(true);
   });
 
   it('reads the watched parameters and completes a mission that depends on them', async () => {
     const { client } = setup();
-    fireEvent.click(missionButton(/止まる距離を変える/));
+    pick(/止まる距離を変える/);
     await act(async () => {}); // the first read, made on opening, finds the default
     client.params.set('/safety_controller:threshold', 40);
 
@@ -140,7 +142,7 @@ describe('MissionPanel', () => {
   it('does not count goals that had already ended when the panel first saw the action\'s status', async () => {
     const withServo = { ...ONE_SENSOR, nodes: [...ONE_SENSOR.nodes, { name: '/servos/arm', kind: 'device' as const, publishing: [], subscribing: ['/servos/arm/angle'] }] };
     const { client } = setup(withServo);
-    fireEvent.click(missionButton(/アクションでサーボを動かす/));
+    pick(/アクションでサーボを動かす/);
     const goal = (id: string, status: number) => ({ goal_info: { goal_id: { uuid: id } }, status });
 
     act(() => client.emit('/servos/arm/move/_action/status', { status_list: [goal('old', 4)] }));
@@ -155,7 +157,7 @@ describe('MissionPanel', () => {
   it('gathers the fixed frames of every /tf_static message: each publisher sends its own, once', async () => {
     const withServo = { ...ONE_SENSOR, nodes: [...ONE_SENSOR.nodes, { name: '/servos/arm', kind: 'device' as const, publishing: [], subscribing: ['/servos/arm/angle'] }] };
     const { client } = setup(withServo);
-    fireEvent.click(missionButton(/座標系を足す/));
+    pick(/座標系を足す/);
     const fixed = (parent: string, child: string) => ({
       transforms: [{ header: { frame_id: parent }, child_frame_id: child, transform: { translation: { x: 0.05, y: 0, z: 0 }, rotation: { x: 0, y: 0, z: 0, w: 1 } } }],
     });
@@ -193,7 +195,7 @@ describe('MissionPanel', () => {
     it('opens it once asked to, after saying the devices running are replaced', () => {
       const onOpenSample = vi.fn();
       render(<MissionPanel client={new FakeRosClient()} graph={ONE_SENSOR} onOpenSample={onOpenSample} />);
-      fireEvent.click(missionButton(/自動運転車のブレーキを早める/));
+      pick(/自動運転車のブレーキを早める/);
 
       fireEvent.click(open('サンプル「自動運転車」を開く'));
       expect(within(detail()).getByText(/いま動いているデバイスは、サンプルのデバイスと入れ替わります/)).toBeInTheDocument();
@@ -211,10 +213,10 @@ describe('MissionPanel', () => {
 
     it('forgets an unanswered question when another mission is chosen', () => {
       render(<MissionPanel client={new FakeRosClient()} graph={ONE_SENSOR} onOpenSample={vi.fn()} />);
-      fireEvent.click(missionButton(/自動運転車のブレーキを早める/));
+      pick(/自動運転車のブレーキを早める/);
       fireEvent.click(open('サンプル「自動運転車」を開く'));
 
-      fireEvent.click(missionButton(/赤い印で止まる/));
+      pick(/赤い印で止まる/);
 
       expect(within(detail()).queryByText(/入れ替わります/)).not.toBeInTheDocument();
       expect(open('サンプル「搬送ロボット」を開く')).toBeInTheDocument();
@@ -224,7 +226,7 @@ describe('MissionPanel', () => {
       const { rerender } = render(<MissionPanel client={new FakeRosClient()} graph={ONE_SENSOR} onOpenSample={vi.fn()} />);
       expect(within(detail()).queryByRole('button', { name: /サンプル/ })).not.toBeInTheDocument();
 
-      fireEvent.click(missionButton(/4 つのプロペラ/));
+      pick(/4 つのプロペラ/);
       expect(open('サンプル「ドローン」を開く')).toBeInTheDocument();
 
       rerender(<MissionPanel client={new FakeRosClient()} graph={ONE_SENSOR} />);

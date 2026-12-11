@@ -157,25 +157,16 @@ export function MissionPanel({ client, graph, onOpenSample }: MissionPanelProps)
   return (
     <section className="missions" aria-label="ミッション">
       <div className="mission-bar">
-        <ol className="mission-list" aria-label="ミッション一覧">
-          {MISSIONS.map((m, i) => {
-            const isDone = completed.has(m.id);
-            return (
-              <li key={m.id}>
-                <button
-                  type="button"
-                  className={isDone ? 'done' : undefined}
-                  aria-pressed={m.id === selectedId}
-                  aria-label={`${i + 1}. ${m.title}${isDone ? '（達成）' : ''}`}
-                  onClick={() => select(m.id)}
-                >
-                  <span className="mission-number">{isDone ? '✓' : i + 1}</span>
-                  {m.title}
-                </button>
-              </li>
-            );
-          })}
-        </ol>
+        <label className="mission-picker">
+          <span>ミッション</span>
+          <select aria-label="ミッションを選ぶ" value={selectedId} onChange={(e) => select(e.target.value)}>
+            {MISSIONS.map((m, i) => (
+              <option key={m.id} value={m.id}>
+                {`${i + 1}. ${m.title}${completed.has(m.id) ? '（達成）' : ''}`}
+              </option>
+            ))}
+          </select>
+        </label>
         <span className="mission-progress">
           達成 {completed.size} / {MISSIONS.length}
         </span>

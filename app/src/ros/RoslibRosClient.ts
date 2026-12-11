@@ -217,6 +217,7 @@ export class RoslibRosClient implements RosClient {
         this.ros.off(id, handler);
         this.ros.off('close', lost);
         this.ros.off('error', lost);
+        unwatch();
       };
       const handler = (event: unknown) => {
         const message = event as ActionMessage;
@@ -237,6 +238,14 @@ export class RoslibRosClient implements RosClient {
         end();
         reject(new ActionConnectionLostError(action));
       };
+      // The workbench gives up on the goal once the client is not connected, which a new connect
+      // can bring about with no close or error from roslib: give up here at the same moment.
+      let last = this.state;
+      const unwatch = this.onConnectionChange((state) => {
+        const was = last;
+        last = state;
+        if (was === 'connected') lost();
+      });
       this.ros.on(id, handler);
       this.ros.on('close', lost);
       this.ros.on('error', lost);

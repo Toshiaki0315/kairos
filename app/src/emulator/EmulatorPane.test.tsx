@@ -24,7 +24,7 @@ function setup(
     <EmulatorPane
       client={client}
       connectionState={client.state}
-      devices={next && { switches: [], leds: [], thermometers: [], lightSensors: [], ultrasonics: [], imus: [], lidars: [], colorSensors: [], converters: [], servos: [], buzzers: [], ...next }}
+      devices={next && { switches: [], leds: [], thermometers: [], lightSensors: [], ultrasonics: [], imus: [], lidars: [], gps: [], colorSensors: [], converters: [], servos: [], buzzers: [], ...next }}
       controllerRunning={controller}
       onDevicesChanged={onDevicesChanged}
     />
@@ -46,6 +46,7 @@ const lightSensorCard = (name: string) => screen.getByRole('region', { name: `�
 const ultrasonicCard = (name: string) => screen.getByRole('region', { name: `超音波距離センサー ${name}` });
 const imuCard = (name: string) => screen.getByRole('region', { name: `IMU ${name}` });
 const lidarCard = (name: string) => screen.getByRole('region', { name: `LiDAR ${name}` });
+const gpsCard = (name: string) => screen.getByRole('region', { name: `GPS ${name}` });
 const converterCard = (name: string) => screen.getByRole('region', { name: `変換ノード ${name}` });
 const servoCard = (name: string) => screen.getByRole('region', { name: `サーボ ${name}` });
 const buzzerCard = (name: string) => screen.getByRole('region', { name: `ブザー ${name}` });
@@ -81,6 +82,7 @@ describe('EmulatorPane', () => {
       ultrasonics: ['rear'],
       imus: ['body'],
       lidars: ['top'],
+      gps: ['roof'],
       colorSensors: ['eye'],
       converters: ['hot'],
       servos: ['arm'],
@@ -101,7 +103,7 @@ describe('EmulatorPane', () => {
         '加工する',
         '受ける側',
       ]);
-      expect(cardsIn('送る側')).toEqual(['距離センサー front', '超音波距離センサー rear', 'IMU body', 'LiDAR top', '温度センサー room', '照度センサー window', 'カラーセンサー eye', 'スイッチ door']);
+      expect(cardsIn('送る側')).toEqual(['距離センサー front', '超音波距離センサー rear', 'IMU body', 'LiDAR top', 'GPS roof', '温度センサー room', '照度センサー window', 'カラーセンサー eye', 'スイッチ door']);
       expect(cardsIn('加工する')).toEqual(['安全制御', '変換ノード hot']);
       expect(cardsIn('受ける側')).toEqual(['DC モーター main', 'サーボ arm', 'LED desk', 'ブザー bell']);
     });
@@ -109,7 +111,7 @@ describe('EmulatorPane', () => {
     it('says how many cards each group holds', () => {
       setup({ devices: { ...all, sensors: ['front', 'rear'] } });
 
-      expect(header('送る側')).toHaveTextContent('9 台');
+      expect(header('送る側')).toHaveTextContent('10 台');
       expect(header('加工する')).toHaveTextContent('2 台');
       expect(header('受ける側')).toHaveTextContent('4 台');
     });
@@ -510,6 +512,74 @@ describe('EmulatorPane', () => {
     expect(drawing.querySelectorAll('.scan-point')).toHaveLength(3);
   });
 
+  it('places a GPS, picks its kind of fix, and shows the NavSatFix it sends', async () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], gps: ['roof'] } });
+    const card = within(gpsCard('roof'));
+    expect(card.getByTestId('gps-status-roof')).toHaveTextContent('—');
+    expect(card.getByText('/gps/roof/fix')).toBeInTheDocument();
+
+    fireEvent.change(card.getByRole('combobox', { name: 'GPS roof の測位の状態' }), { target: { value: 'gbas' } });
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('/gps/roof', 'fix', 'gbas'));
+
+    fireEvent.change(card.getByRole('spinbutton', { name: 'GPS roof の緯度' }), { target: { value: '34.702485' } });
+    fireEvent.change(card.getByRole('spinbutton', { name: 'GPS roof の経度' }), { target: { value: '135.495951' } });
+    fireEvent.change(card.getByRole('spinbutton', { name: 'GPS roof の高度' }), { target: { value: '12.5' } });
+    fireEvent.click(card.getByRole('button', { name: '位置を設定' }));
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('/gps/roof', 'latitude', 34.702485));
+    expect(client.setParameter).toHaveBeenCalledWith('/gps/roof', 'longitude', 135.495951);
+    expect(client.setParameter).toHaveBeenCalledWith('/gps/roof', 'altitude', 12.5);
+
+    act(() =>
+      client.emit('/gps/roof/fix', {
+        header: { stamp: { sec: 1, nanosec: 0 }, frame_id: 'roof_gps' },
+        status: { status: 2, service: 1 },
+        latitude: 34.702485,
+        longitude: 135.495951,
+        altitude: 12.5,
+        position_covariance: [0.0004, 0, 0, 0, 0.0004, 0, 0, 0, 0.0025],
+        position_covariance_type: 2,
+      }),
+    );
+    expect(card.getByTestId('gps-status-roof')).toHaveTextContent('地上局からの補強つき（GBAS_FIX）');
+    expect(card.getByTestId('gps-position-roof')).toHaveTextContent('緯度 34.702485°・経度 135.495951°・高度 12.5 m');
+    expect(card.getByTestId('gps-certainty-roof')).toHaveTextContent('水平 ±0.02 m・垂直 ±0.05 m（DIAGONAL_KNOWN）');
+    expect(card.getByTestId('gps-certainty-roof')).toHaveTextContent('roof_gps');
+  });
+
+  it('says a GPS without a fix sent no position, which rosbridge turned from NaN into null', () => {
+    const { client } = setup({ devices: { sensors: [], motors: [], gps: ['roof'] } });
+    const card = within(gpsCard('roof'));
+
+    act(() =>
+      client.emit('/gps/roof/fix', {
+        header: { stamp: { sec: 1, nanosec: 0 }, frame_id: 'roof_gps' },
+        status: { status: -1, service: 1 },
+        latitude: null,
+        longitude: null,
+        altitude: null,
+        position_covariance: [0, 0, 0, 0, 0, 0, 0, 0, 0],
+        position_covariance_type: 0,
+      }),
+    );
+    expect(card.getByTestId('gps-status-roof')).toHaveTextContent('測位できていない（NO_FIX）');
+    expect(card.getByTestId('gps-position-roof')).toHaveTextContent('位置なし（NaN → null）');
+    expect(card.getByTestId('gps-certainty-roof')).toHaveTextContent('分からない（UNKNOWN）');
+  });
+
+  it('starts the GPS fields from what the node already has', async () => {
+    const client = new FakeRosClient();
+    client.params.set('/gps/roof:latitude', 43.068661);
+    client.params.set('/gps/roof:longitude', 141.350755);
+    client.params.set('/gps/roof:altitude', 20);
+    client.params.set('/gps/roof:fix', 'sbas');
+    setup({ client, devices: { sensors: [], motors: [], gps: ['roof'] } });
+
+    await waitFor(() => expect(screen.getByRole('spinbutton', { name: 'GPS roof の緯度' })).toHaveValue(43.068661));
+    expect(screen.getByRole('spinbutton', { name: 'GPS roof の経度' })).toHaveValue(141.350755);
+    expect(screen.getByRole('spinbutton', { name: 'GPS roof の高度' })).toHaveValue(20);
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'GPS roof の測位の状態' })).toHaveValue('sbas'));
+  });
+
   it('starts the LiDAR sliders from where the node has the obstacle', async () => {
     const client = new FakeRosClient();
     client.params.set('/lidars/top:obstacle_angle', -45);
@@ -727,13 +797,13 @@ describe('EmulatorPane', () => {
     ]);
     expect(groups).toEqual([
       ['モーター', ['DC モーター', 'サーボ']],
-      ['センサー', ['距離センサー', '超音波距離センサー', 'IMU', 'LiDAR', '温度センサー', '照度センサー', 'カラーセンサー']],
+      ['センサー', ['距離センサー', '超音波距離センサー', 'IMU', 'LiDAR', 'GPS', '温度センサー', '照度センサー', 'カラーセンサー']],
       ['その他', ['スイッチ', 'LED', 'ブザー', '変換ノード']],
     ]);
     // Every option is in a group, and the distance sensor is still the one chosen at first.
-    expect(select.querySelectorAll('option')).toHaveLength(13);
+    expect(select.querySelectorAll('option')).toHaveLength(14);
     expect(select).toHaveValue('sensor');
-    expect(screen.getByText('距離センサー・超音波距離センサー・IMU・LiDAR・温度センサー・照度センサー・カラーセンサー・スイッチ')).toBeInTheDocument();
+    expect(screen.getByText('距離センサー・超音波距離センサー・IMU・LiDAR・GPS・温度センサー・照度センサー・カラーセンサー・スイッチ')).toBeInTheDocument();
     expect(screen.getByText('DC モーター・サーボ・LED・ブザー')).toBeInTheDocument();
   });
 
@@ -745,6 +815,7 @@ describe('EmulatorPane', () => {
     ['ultrasonic', '超音波距離センサー'],
     ['imu', 'IMU'],
     ['lidar', 'LiDAR'],
+    ['gps', 'GPS'],
     ['color_sensor', 'カラーセンサー'],
     ['converter', '変換ノード'],
     ['servo', 'サーボ'],
@@ -769,6 +840,7 @@ describe('EmulatorPane', () => {
       ultrasonic: 'ultrasonics',
       imu: 'imus',
       lidar: 'lidars',
+      gps: 'gps',
       color_sensor: 'colorSensors',
       converter: 'converters',
       servo: 'servos',

@@ -14,6 +14,7 @@ export type DeviceKind =
   | 'ultrasonic'
   | 'imu'
   | 'lidar'
+  | 'gps'
   | 'color_sensor'
   | 'controller';
 export type HardwareKind = Exclude<DeviceKind, 'controller'>;
@@ -33,6 +34,7 @@ export interface DeviceNames {
   ultrasonics: string[];
   imus: string[];
   lidars: string[];
+  gps: string[];
   colorSensors: string[];
 }
 
@@ -54,6 +56,7 @@ const NAMESPACES: Record<HardwareKind, string> = {
   ultrasonic: '/ultrasonics',
   imu: '/imus',
   lidar: '/lidars',
+  gps: '/gps',
   color_sensor: '/color_sensors',
 };
 
@@ -129,6 +132,11 @@ export function lidarTopic(name: string): string {
   return `/lidars/${name}/scan`;
 }
 
+/** Where a GPS receiver publishes its position (sensor_msgs/NavSatFix). */
+export function gpsTopic(name: string): string {
+  return `/gps/${name}/fix`;
+}
+
 /** What a converter reads (std_msgs/Float32) by default. */
 export function converterInputTopic(name: string): string {
   return `/converters/${name}/input`;
@@ -174,6 +182,7 @@ export function devicesFromGraph(nodeNames: string[]): DeviceNames {
     ultrasonics: pick('/ultrasonics'),
     imus: pick('/imus'),
     lidars: pick('/lidars'),
+    gps: pick('/gps'),
     colorSensors: pick('/color_sensors'),
   };
 }

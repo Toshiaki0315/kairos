@@ -13,6 +13,7 @@ from kairos_nodes.color_sensor import ColorSensorNode
 from kairos_nodes.converter import ThresholdConverterNode
 from kairos_nodes.devices import check_add, check_remove, CONTROLLER_NAME
 from kairos_nodes.distance_sensor import DistanceSensorNode
+from kairos_nodes.gps import VirtualGpsNode
 from kairos_nodes.imu import VirtualImuNode
 from kairos_nodes.led import VirtualLedNode
 from kairos_nodes.lidar import VirtualLidarNode
@@ -38,6 +39,7 @@ DEVICE_FACTORIES = {
     'color_sensor': ColorSensorNode,
     'imu': VirtualImuNode,
     'lidar': VirtualLidarNode,
+    'gps': VirtualGpsNode,
     # The controller has a fixed name, checked by check_add.
     'controller': lambda _name, **kwargs: SafetyControllerNode(**kwargs),
 }
@@ -154,6 +156,7 @@ class DeviceManagerNode(Node):
         response.color_sensors = sorted(self._devices['color_sensor'])
         response.imus = sorted(self._devices['imu'])
         response.lidars = sorted(self._devices['lidar'])
+        response.gps = sorted(self._devices['gps'])
         response.controllers = sorted(self._devices['controller'])
         return response
 

@@ -9,6 +9,7 @@ export const MessageTypes = {
   range: 'sensor_msgs/msg/Range',
   imu: 'sensor_msgs/msg/Imu',
   laserScan: 'sensor_msgs/msg/LaserScan',
+  navSatFix: 'sensor_msgs/msg/NavSatFix',
   colorRGBA: 'std_msgs/msg/ColorRGBA',
   string: 'std_msgs/msg/String',
 } as const;
@@ -70,6 +71,23 @@ export interface LaserScanMessage {
   range_max: number;
   ranges: (number | null)[];
   intensities: number[];
+}
+
+/**
+ * sensor_msgs/NavSatFix as rosbridge sends it. Without a fix the position is NaN in ROS,
+ * which arrives as null.
+ */
+export interface NavSatFixMessage {
+  header: { stamp: { sec: number; nanosec: number }; frame_id: string };
+  /** status: -1 NO_FIX, 0 FIX, 1 SBAS_FIX, 2 GBAS_FIX. service: a bit per satellite system. */
+  status: { status: number; service: number };
+  latitude: number | null;
+  longitude: number | null;
+  altitude: number | null;
+  /** m², row major, east-north-up. */
+  position_covariance: number[];
+  /** 0 UNKNOWN, 1 APPROXIMATED, 2 DIAGONAL_KNOWN, 3 KNOWN. */
+  position_covariance_type: number;
 }
 
 /** std_msgs/ColorRGBA: each channel from 0 to 1. */

@@ -21,6 +21,7 @@ import {
   ultrasonicTopic,
   imuTopic,
   lidarTopic,
+  gpsTopic,
   ledLightTopic,
   colorSensorInputTopic,
   colorSensorOutputTopic,
@@ -50,6 +51,8 @@ describe('device names', () => {
     expect(imuTopic('body')).toBe('/imus/body/data');
     expect(deviceNode('lidar', 'top')).toBe('/lidars/top');
     expect(lidarTopic('top')).toBe('/lidars/top/scan');
+    expect(deviceNode('gps', 'roof')).toBe('/gps/roof');
+    expect(gpsTopic('roof')).toBe('/gps/roof/fix');
     expect(ledLightTopic('desk')).toBe('/leds/desk/light');
     expect(deviceNode('color_sensor', 'eye')).toBe('/color_sensors/eye');
     expect(colorSensorInputTopic('eye')).toBe('/color_sensors/eye/input');
@@ -74,6 +77,7 @@ describe('device names', () => {
       ultrasonics: [],
       imus: [],
       lidars: [],
+      gps: [],
       colorSensors: [],
       converters: [],
       servos: [],
@@ -93,6 +97,7 @@ describe('device names', () => {
       ultrasonics: [],
       imus: [],
       lidars: [],
+      gps: [],
       colorSensors: [],
       converters: [],
       servos: [],
@@ -108,6 +113,11 @@ describe('device names', () => {
   it('finds light sensors among the node names of the graph', () => {
     const nodes = ['/light_sensors/window', '/light_sensors/desk', '/sensors/front'];
     expect(devicesFromGraph(nodes)).toMatchObject({ lightSensors: ['desk', 'window'], sensors: ['front'] });
+  });
+
+  it('finds GPS receivers among the node names of the graph', () => {
+    const nodes = ['/gps/roof', '/gps/car', '/lidars/top'];
+    expect(devicesFromGraph(nodes)).toMatchObject({ gps: ['car', 'roof'], lidars: ['top'] });
   });
 
   it('finds LiDARs among the node names of the graph', () => {

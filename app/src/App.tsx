@@ -3,7 +3,7 @@ import { ContainerHeader } from './container/ContainerHeader';
 import type { AppMode } from './container/ModeSwitch';
 import { EmulatorPane } from './emulator/EmulatorPane';
 import { MissionPanel } from './missions/MissionPanel';
-import { devicesFromGraph, hasSafetyController } from './ros/devices';
+import { devicesFromGraph, hasSafetyController, safetyControllerOutputs } from './ros/devices';
 import { ROSBRIDGE_URL } from './ros/graph';
 import { RoslibRosClient } from './ros/RoslibRosClient';
 import { useRosConnection } from './ros/useRosConnection';
@@ -16,6 +16,7 @@ export function App() {
   const { graph, refresh } = useRosGraph(client, rosState);
   const nodeNames = useMemo(() => graph?.nodes.map((n) => n.name) ?? null, [graph]);
   const devices = useMemo(() => (nodeNames ? devicesFromGraph(nodeNames) : null), [nodeNames]);
+  const controllerOutputs = useMemo(() => (graph ? safetyControllerOutputs(graph.nodes) : []), [graph]);
   const [mode, setMode] = useState<AppMode>('sandbox');
 
   return (
@@ -30,6 +31,7 @@ export function App() {
             connectionState={rosState}
             devices={devices}
             controllerRunning={nodeNames ? hasSafetyController(nodeNames) : false}
+            controllerOutputs={controllerOutputs}
             onDevicesChanged={() => void refresh()}
           />
         </section>

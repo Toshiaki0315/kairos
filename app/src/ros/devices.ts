@@ -267,6 +267,11 @@ export function hasSafetyController(nodeNames: string[]): boolean {
   return nodeNames.includes(`/${SAFETY_CONTROLLER_DEVICE}`);
 }
 
+/** The topics /safety_controller publishes: every motor and diff drive it is driving. */
+export function safetyControllerOutputs(nodes: { name: string; publishing: string[] }[]): string[] {
+  return nodes.find((node) => node.name === `/${SAFETY_CONTROLLER_DEVICE}`)?.publishing ?? [];
+}
+
 /** Full name of a topic as ROS resolves it for `node`: '~' is the node, relative names its namespace. */
 export function resolveTopic(node: string, topic: string): string {
   if (topic === '~') return node;

@@ -8,6 +8,7 @@ import {
   deviceNode,
   devicesFromGraph,
   hasSafetyController,
+  safetyControllerOutputs,
   ledTopic,
   motorTopic,
   removeDevice,
@@ -227,6 +228,17 @@ describe('hasSafetyController', () => {
   it('tells whether /safety_controller is in the graph', () => {
     expect(hasSafetyController(['/sensors/front', '/safety_controller'])).toBe(true);
     expect(hasSafetyController(['/sensors/front'])).toBe(false);
+  });
+});
+
+describe('safetyControllerOutputs', () => {
+  it('lists the topics /safety_controller publishes, or none when it is not running', () => {
+    const nodes = [
+      { name: '/sensors/front', publishing: ['/sensors/front/distance'] },
+      { name: '/safety_controller', publishing: ['/motors/main/cmd_vel', '/diff_drives/base/cmd_vel'] },
+    ];
+    expect(safetyControllerOutputs(nodes)).toEqual(['/motors/main/cmd_vel', '/diff_drives/base/cmd_vel']);
+    expect(safetyControllerOutputs(nodes.slice(0, 1))).toEqual([]);
   });
 });
 

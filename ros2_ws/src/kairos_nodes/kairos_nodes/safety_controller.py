@@ -1,4 +1,4 @@
-"""/safety_controller: stops every motor when the nearest obstacle is too close."""
+"""/safety_controller: stops every motor and diff drive when the nearest obstacle is too close."""
 from geometry_msgs.msg import Twist
 from rcl_interfaces.msg import ParameterDescriptor, SetParametersResult
 import rclpy
@@ -13,7 +13,7 @@ from kairos_nodes.safety_logic import (
     DEFAULT_SENSOR_TIMEOUT,
     DEFAULT_THRESHOLD,
     fresh_readings,
-    motor_name_from_topic,
+    receiver_from_topic,
     sensor_name_from_topic,
 )
 
@@ -29,7 +29,8 @@ class SafetyControllerNode(Node):
     Sensors and motors can come and go at runtime, so the controller looks them up
     in the ROS graph every DISCOVERY_PERIOD_S: a sensor counts while
     /sensors/<name>/distance has a publisher, a motor while the node /motors/<name>
-    subscribes to /motors/<name>/cmd_vel. Topics listed in extra_sensor_topics and
+    subscribes to /motors/<name>/cmd_vel, and a diff drive base the same way under
+    /diff_drives. Topics listed in extra_sensor_topics and
     extra_motor_topics are used as well, so remapped devices can be wired back in.
 
     Parameters (changeable at runtime from the GUI):
@@ -102,8 +103,8 @@ class SafetyControllerNode(Node):
         for topic, _types in self.get_topic_names_and_types():
             if sensor_name_from_topic(topic) and self.count_publishers(topic) > 0:
                 sensor_topics.add(topic)
-            motor = motor_name_from_topic(topic)
-            if motor and self._motor_node_subscribes(motor, topic):
+            receiver = receiver_from_topic(topic)
+            if receiver and self._receiver_node_subscribes(*receiver, topic):
                 motor_topics.add(topic)
 
         for topic in sensor_topics - self._sensor_subscriptions.keys():
@@ -123,12 +124,12 @@ class SafetyControllerNode(Node):
             self.destroy_publisher(self._motor_publishers.pop(topic))
             self.get_logger().info(f'motor topic removed: {topic}')
 
-    def _motor_node_subscribes(self, name: str, topic: str) -> bool:
-        # Only the node /motors/<name> counts. Observers such as rosbridge (which
+    def _receiver_node_subscribes(self, namespace: str, name: str, topic: str) -> bool:
+        # Only the node <namespace>/<name> counts. Observers such as rosbridge (which
         # subscribes to every topic the GUI draws) or `ros2 topic echo` must not, or
         # a removed motor's topic would be kept alive by our own publisher.
         return any(
-            info.node_namespace == '/motors' and info.node_name == name
+            info.node_namespace == namespace and info.node_name == name
             for info in self.get_subscriptions_info_by_topic(topic)
         )
 

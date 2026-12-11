@@ -6,7 +6,7 @@
 | Node Name | Role | Topic | Message Type | Payload Example |
 | :--- | :--- | :--- | :--- | :--- |
 | `/sensors/<name>` | Publisher | `/sensors/<name>/distance` | `std_msgs/msg/Float32` | `{"data": 25.0}` |
-| `/safety_controller` | Sub / Pub | Sub: 全 `/sensors/*/distance`<br>Pub: 全 `/motors/*/cmd_vel` | `Float32` -> `Twist` | 最も近いセンサーの距離 <= 20.0 で `linear.x = 0.0`、それ以外は `0.5`。センサーが 0 台のとき、`/emergency_stop` が `true` のときは停止（4 章） |
+| `/safety_controller` | Sub / Pub | Sub: 全 `/sensors/*/distance`<br>Pub: 全 `/motors/*/cmd_vel`、全 `/diff_drives/*/cmd_vel` | `Float32` -> `Twist` | 最も近いセンサーの距離 <= 20.0 で `linear.x = 0.0`、それ以外は `0.5`。センサーが 0 台のとき、`/emergency_stop` が `true` のときは停止（4 章） |
 | `/motors/<name>` | Sub / Pub | Sub: `/motors/<name>/cmd_vel`<br>Pub: `/motors/<name>/speed` | `Twist` -> `Float32` | `{"linear": {"x": 0.5, "y": 0, "z": 0}}` を受け、実際の速度 `{"data": 0.5}` を 10 Hz で送る |
 | `/switches/<name>` | Publisher | `/switches/<name>/pressed` | `std_msgs/msg/Bool` | パラメータ `pressed` を 10 Hz で送る（`{"data": true}`）。GUI のボタンで押す・離す |
 | `/leds/<name>` | Subscriber | `/leds/<name>/on` | `std_msgs/msg/Bool` | `true` を受けている間だけ、パラメータ `color` の色で点灯する。点灯・消灯が変わるとログに出す |
@@ -24,13 +24,13 @@
 | `/steppers/<name>` | Sub / Pub | Sub: `/steppers/<name>/steps`<br>Pub: `/steppers/<name>/joint_states` | `std_msgs/msg/Int32`<br>`sensor_msgs/msg/JointState` | 受けたステップ数（負なら逆向き）を、まだ回していないステップに足し、パラメータ `step_rate`（ステップ/秒）で 1 ステップ 1.8°（1 回転 200 ステップ）ずつ回す。位置を測るセンサーはなく、数えた角度（rad）と速度（rad/s）を関節 `<name>_joint` の JointState として 10 Hz で送る（オープンループ）。`effort` は空。`topic` を変えても JointState のトピックは変わらない |
 | `/bldc_motors/<name>` | Sub / Pub | Sub: `/bldc_motors/<name>/command`<br>Pub: `/bldc_motors/<name>/joint_states` | `std_msgs/msg/Float64`<br>`sensor_msgs/msg/JointState` | 受けた速度の指令（rad/s。±100 に収め、NaN・inf は無視する）へ、パラメータ `max_acceleration`（rad/s²）より速くは変えずに近づく。測った速度（rad/s）と回った角度（rad）を関節 `<name>_joint` の JointState として 10 Hz で送る。`effort` は空。指令（command）と状態（state）は別のトピックで、加速のあいだは一致しない（ros2_control の考え方）。`topic` を変えても JointState のトピックは変わらない |
 | `/linear_actuators/<name>` | Sub / Pub | Sub: `/linear_actuators/<name>/command`<br>Pub: `/linear_actuators/<name>/joint_states`, `/tf` | `std_msgs/msg/Float64`<br>`sensor_msgs/msg/JointState`<br>`tf2_msgs/msg/TFMessage` | 受けた位置（縮めきったところから何 m 出すか。0〜0.1 m のストロークに収め、NaN・inf は無視する）へ、パラメータ `speed`（m/s）でロッドを動かす。直動（prismatic）の関節 `<name>_joint` の位置（m）と速度（m/s）を JointState として、`base` → `<name>_body` → `<name>_rod`（ロッドの位置だけ x 方向にずれ、回らない）の座標系を `/tf` に、どちらも 10 Hz で送る。`effort` は空。`topic` を変えても JointState のトピックは変わらない |
-| `/diff_drives/<name>` | Sub / Pub / Service | Sub: `/diff_drives/<name>/cmd_vel`<br>Pub: `/diff_drives/<name>/odom`, `/diff_drives/<name>/ground_truth`, `/diff_drives/<name>/joint_states`, `/tf`<br>Service: `/diff_drives/<name>/reset` | `geometry_msgs/msg/Twist`<br>`nav_msgs/msg/Odometry`<br>`sensor_msgs/msg/JointState`<br>`tf2_msgs/msg/TFMessage`<br>`std_srvs/srv/Trigger` | 二輪の走行ベース（車輪の間隔 0.3 m、半径 0.05 m）。`linear.x`（±0.5 m/s に収める）と `angular.z`（±2 rad/s。左が +）から左右の車輪の速さを決める。数でない値の指令は無視し、指令が 0.5 秒届かないと止まる。10 Hz で、車輪の回転から推定した位置（オドメトリ。座標系 `<name>_odom`、子 `<name>_base_link`、共分散は対角）を `odom` と `/tf` に、実際の位置を `ground_truth` に、車輪 `<name>_left_wheel_joint`・`<name>_right_wheel_joint` の角度と速さを `joint_states` に送る。パラメータ `slip` の分だけ右車輪が滑り、オドメトリは実際の位置からずれる。`reset` で原点に戻る。`topic` を変えても出力のトピックは変わらない |
+| `/diff_drives/<name>` | Sub / Pub / Service | Sub: `/diff_drives/<name>/cmd_vel`<br>Pub: `/diff_drives/<name>/odom`, `/diff_drives/<name>/ground_truth`, `/diff_drives/<name>/joint_states`, `/tf`<br>Service: `/diff_drives/<name>/reset` | `geometry_msgs/msg/Twist`<br>`nav_msgs/msg/Odometry`<br>`sensor_msgs/msg/JointState`<br>`tf2_msgs/msg/TFMessage`<br>`std_srvs/srv/Trigger` | 二輪の走行ベース（車輪の間隔 0.3 m、半径 0.05 m）。`linear.x`（±0.5 m/s に収める）と `angular.z`（±2 rad/s。左が +）から左右の車輪の速さを決める。数でない値の指令は無視し、指令が 0.5 秒届かないと止まる。10 Hz で、車輪の回転から推定した位置（オドメトリ。座標系 `<name>_odom`、子 `<name>_base_link`、共分散は対角）を `odom` と `/tf` に、実際の位置を `ground_truth` に、車輪 `<name>_left_wheel_joint`・`<name>_right_wheel_joint` の角度と速さを `joint_states` に送る。パラメータ `slip` の分だけ右車輪が滑り、オドメトリは実際の位置からずれる。`reset` で原点に戻る。`topic` を変えても出力のトピックは変わらない。安全制御はこの入力トピックを自分で見つけて指令を送る。そのあいだ、カードの「前進」「曲がる」と「停止」は使えず、「安全制御がこの入力トピックへ送っています」と表示する（2 つの送り手が同じトピックに交互に送ると、指令が入れ替わり続けるため）。安全制御を止めるか、入力トピックを付け替えると、手で動かせる |
 | `/buzzers/<name>` | Subscriber | `/buzzers/<name>/on` | `std_msgs/msg/Bool` | `true` を受けている間だけ鳴る。鳴る・止まるが変わるとログに出す。GUI ではカードの表示で示す。カードの「音を出す」（既定はオフ、保存しない）を入れると、鳴っている間だけ Web Audio で 880 Hz の音を出す |
 | `/device_manager` | Service | — | `kairos_interfaces/srv/*` | センサー・モーター・スイッチ・LED・温度センサー・照度センサー・変換ノード・サーボ・ブザー・超音波距離センサー・カラーセンサー・IMU・LiDAR・GPS・ステッピングモーター・BLDC モーター・リニアアクチュエーター・差動二輪 の起動と停止（1.2 参照） |
 | `/graph_inspector` | Service | — | `kairos_interfaces/srv/GetGraph` | GUI が描くグラフを 1 回の呼び出しで返す（1.3 参照） |
 
 - 安全制御はファンイン（複数センサー → 1 ノード）とファンアウト（1 ノード → モーターごとの別トピック）を担う。
-- 安全制御は 0.5 秒ごとに ROS グラフを調べてデバイスを見つける。センサーは `/sensors/<name>/distance` に Publisher があるあいだ、モーターはノード `/motors/<name>` が `/motors/<name>/cmd_vel` を購読しているあいだ有効とみなす（rosbridge や `ros2 topic echo` の購読はモーターとみなさない）。指令は 10 Hz で全モーターに送る。
+- 安全制御は 0.5 秒ごとに ROS グラフを調べてデバイスを見つける。センサーは `/sensors/<name>/distance` に Publisher があるあいだ、モーターはノード `/motors/<name>` が `/motors/<name>/cmd_vel` を購読しているあいだ、差動二輪はノード `/diff_drives/<name>` が `/diff_drives/<name>/cmd_vel` を購読しているあいだ有効とみなす（rosbridge や `ros2 topic echo` の購読はモーターとみなさない）。指令は 10 Hz で全モーターと全差動二輪に送る（差動二輪には `angular.z` が 0 の `Twist` なので、まっすぐ進む）。
 
 ### 1.1 Parameters (GUI からの操作手段)
 GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_interfaces/srv/SetParameters`）を呼び出してノードを操作する。
@@ -75,7 +75,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
   - 組み合わせの保存・読み込み（メニューの「ファイル」から。追加フォームの下には、最後の保存・読み込みの結果だけを表示する。ROS 2 につながる前に選ぶと、つながってから使うように表示する）
     - 保存: グラフにあるデバイス（種類と名前。安全制御も含む）ごとに `list_parameters` と `get_parameters` で全パラメータを読み、JSON（`{"format": "kairos-setup", "version": 1, "devices": [{"kind", "name", "parameters"}]}`）にして、保存ダイアログで選んだ場所に書く。最初の候補は書類フォルダの `kairos-setup.json`、次からは最後に保存・読み込みしたファイル。`use_sim_time`・`start_type_description_service`・`qos_overrides.*`、値のないパラメータ、GUI が書けない型（整数・配列のうち文字列の配列以外）は保存しない
     - 読み込み: 開くダイアログで選んだファイル（1 MB まで）を検査し（形式・版・種類・名前の規則・重複・値の型）、問題があれば何も変えずに理由を表示する。問題がなければ、いまのデバイスを全部削除し、ファイルのデバイスを順に追加して、パラメータを `set_parameters` で戻す。追加したばかりのノードがまだ答えないときは、少し待って試し直す。追加できないデバイス・設定できないパラメータがあっても残りを続け、最後にまとめて理由を表示する。終わったらカードを作り直し、戻したパラメータ（結線など）を読み直させる（グループの折りたたみも開いた状態に戻る）
-    - サンプル: アームロボット（ステッピングモーターの台座・肩と肘のサーボ・直動の手。肘は手先の距離センサーにつなぐ）、自動運転車（差動二輪を安全制御が走らせ、前の距離センサーが 20 cm 以下で止める。変換ノードでブレーキランプ。LiDAR・GPS・IMU）、二足歩行ロボット（股と膝のサーボ 4 つ・胴体の IMU・足裏のスイッチと接地の LED）、搬送ロボット（差動二輪と安全制御・荷台の直動・床の色センサー・LiDAR・`/emergency_stop` の非常停止スイッチとブザー）、ドローン（BLDC モーター 4 つ・IMU・GPS・下向きの超音波・バッテリーの温度が 45 °C 以上で警告の LED とブザー）。`src/emulator/samples.ts` に組み合わせのファイルと同じ形で持ち、読み込みと同じ手順で入れ替える。読み込んだら、そのロボットの作りと試すことを表示する
+    - サンプル: アームロボット（ステッピングモーターの台座・肩と肘のサーボ・直動の手。肘は手先の距離センサーにつなぐ）、自動運転車（差動二輪を安全制御が走らせ（安全制御が自分で見つけるので、結線は書かない）、前の距離センサーが 20 cm 以下で止める。変換ノードでブレーキランプ。LiDAR・GPS・IMU）、二足歩行ロボット（股と膝のサーボ 4 つ・胴体の IMU・足裏のスイッチと接地の LED）、搬送ロボット（差動二輪と安全制御・荷台の直動・床の色センサー・LiDAR・`/emergency_stop` の非常停止スイッチとブザー）、ドローン（BLDC モーター 4 つ・IMU・GPS・下向きの超音波・バッテリーの温度が 45 °C 以上で警告の LED とブザー）。`src/emulator/samples.ts` に組み合わせのファイルと同じ形で持ち、読み込みと同じ手順で入れ替える。読み込んだら、そのロボットの作りと試すことを表示する
     - 読み込みで削除したデバイスのカードは、グラフが追いつくまで（グラフにそのデバイスがなくなるまで）表示しない。残すと、なくなったノードのパラメータを読みに行ってエラーを表示するため
     - ファイルの場所はメインプロセスがダイアログで決め、画面側はファイルの中身だけを受け渡す（IPC `setup:save`・`setup:open`）
   - DC モーターごとの回転アニメーション（`linear.x` に比例して回転速度が変化）と削除ボタン
@@ -167,7 +167,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | `/linear_actuators/<name>` | `speed` | double | `0.02` | ロッドが動く速さ（m/s）。0.001〜0.1 の外は拒否する |
 | `/linear_actuators/<name>` | `topic` | string | `~/command` | 入力トピック（`Float64`） |
 | `/diff_drives/<name>` | `slip` | double | `0.0` | 右車輪が滑って失う割合。0〜0.3 の外は拒否する |
-| `/diff_drives/<name>` | `topic` | string | `~/cmd_vel` | 入力トピック（`Twist`）。安全制御の出力（`/motors/<name>/cmd_vel`）にもつなげる |
+| `/diff_drives/<name>` | `topic` | string | `~/cmd_vel` | 入力トピック（`Twist`）。既定のトピックのあいだは安全制御が自分で見つけて送る。DC モーターの入力（`/motors/<name>/cmd_vel`）にもつなげる |
 | `/buzzers/<name>` | `topic` | string | `~/on` | 入力トピック（`Bool`）。スイッチや変換ノードの出力にする |
 | `/leds/<name>` | `topic` | string | `~/on` | 入力トピック。スイッチの出力トピックにすると、スイッチで点灯する |
 | `/leds/<name>` | `color` | string | `red` | 点灯したときの色。red / blue / green / yellow / orange / white のほかは拒否する。カードのプルダウンで変える |
@@ -179,7 +179,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 
 - パラメータ一覧は `list_parameters` → `get_parameters` で読む。rclpy は値のない（型だけ宣言した）パラメータが 1 つでも含まれると `get_parameters` に空の結果を返すため、そのときは 1 つずつ読み直し、値のないものの型は `describe_parameters` から取る。
 - `/device_manager/add_device`・`remove_device` は `kind: controller`（名前は `safety_controller` のみ、1 台まで）も受け付ける。`list_devices` の応答に `controllers[]` を加える。
-- モーターとして自動で見つけるのは、v0.1 と同じくノード `/motors/<name>` が `/motors/<name>/cmd_vel` を購読しているときだけ。トピックを変えたモーターは `extra_motor_topics` に書くと再び繋がる。
+- モーターとして自動で見つけるのは、v0.1 と同じくノード `/motors/<name>` が `/motors/<name>/cmd_vel` を購読しているときだけ。差動二輪も同じく、ノード `/diff_drives/<name>` が `/diff_drives/<name>/cmd_vel` を購読しているときだけ（以前は `extra_motor_topics` に書いてつないでいた）。トピックを変えたモーター・差動二輪は `extra_motor_topics` に書くと再び繋がる。
 
 ### 4.3 今回は実装しないもの（次の段階）
 | 機能 | 理由 |

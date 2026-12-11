@@ -41,7 +41,7 @@ export const SAMPLES: readonly Sample[] = [
       { kind: 'gps', name: 'gnss', parameters: { fix: 'gbas' } },
       { kind: 'imu', name: 'body', parameters: {} },
       { kind: 'diff_drive', name: 'base', parameters: {} },
-      { kind: 'controller', name: 'safety_controller', parameters: { extra_motor_topics: ['/diff_drives/base/cmd_vel'] } },
+      { kind: 'controller', name: 'safety_controller', parameters: {} },
     ]),
   },
   {
@@ -74,7 +74,7 @@ export const SAMPLES: readonly Sample[] = [
       { kind: 'buzzer', name: 'alarm', parameters: { topic: '/emergency_stop' } },
       { kind: 'linear_actuator', name: 'lift', parameters: {} },
       { kind: 'diff_drive', name: 'base', parameters: {} },
-      { kind: 'controller', name: 'safety_controller', parameters: { extra_motor_topics: ['/diff_drives/base/cmd_vel'] } },
+      { kind: 'controller', name: 'safety_controller', parameters: {} },
     ]),
   },
   {

@@ -164,7 +164,7 @@ export function SafetyControllerCard({ client, connected, running, onKill, onSta
                 結線変更
               </button>
               <span className="remap-break" />
-              <span className="remap-role">出力</span> <code>/motors/*/cmd_vel</code>
+              <span className="remap-role">出力</span> <code>/motors/*/cmd_vel</code>・<code>/diff_drives/*/cmd_vel</code>
             </div>
           ) : (
             <form className="wiring" onSubmit={applyWiring}>

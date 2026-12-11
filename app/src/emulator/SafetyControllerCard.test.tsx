@@ -84,4 +84,11 @@ describe('SafetyControllerCard', () => {
     expect(screen.getByRole('textbox', { name: '追加の出力トピック' })).toHaveValue('/diff_drives/base/cmd_vel');
     expect(screen.getByRole('button', { name: '結線を適用' })).toBeEnabled();
   });
+
+  it('says it drives the DC motors and the diff drives it finds', () => {
+    renderCard(new FakeRosClient());
+
+    expect(screen.getByText('/motors/*/cmd_vel')).toBeInTheDocument();
+    expect(screen.getByText('/diff_drives/*/cmd_vel')).toBeInTheDocument();
+  });
 });

@@ -11,6 +11,8 @@ export interface DiffDriveCardProps {
   client: RosClient;
   name: string;
   connected: boolean;
+  /** The topics /safety_controller publishes. While it sends to the base's input, it drives the base. */
+  controllerOutputs: string[];
   onError: (message: string) => void;
   onRemove: () => void;
 }
@@ -52,12 +54,16 @@ const path = (trail: Pose[]) => trail.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x
  * odometry (nav_msgs/Odometry, from the wheels) says it is next to where it really is, and draws
  * both trails, which part when a wheel slips.
  */
-export function DiffDriveCard({ client, name, connected, onError, onRemove }: DiffDriveCardProps) {
+export function DiffDriveCard({ client, name, connected, controllerOutputs, onError, onRemove }: DiffDriveCardProps) {
   const node = deviceNode('diff_drive', name);
   const device = `差動二輪 ${name}`;
   const [topic, remap] = useDeviceTopic(client, node, diffDriveTopic(name, 'cmd_vel'), connected, onError);
   const [slip, setSlip] = useNumberParameter(client, node, 'slip', 0, connected, onError);
   const [command, setCommand] = useState({ linear: 0, angular: 0 });
+  // Two senders on one input would take turns; the controller's 10 Hz commands win, so the sliders give way.
+  const driven = controllerOutputs.includes(topic);
+  if (driven && (command.linear !== 0 || command.angular !== 0)) setCommand({ linear: 0, angular: 0 });
+  const canDrive = connected && !driven;
   const publisher = useRef<RosPublisher | null>(null);
   const [odometry, setOdometry] = useState<OdometryMessage | null>(null);
   const [truth, setTruth] = useState<Pose | null>(null);
@@ -79,13 +85,13 @@ export function DiffDriveCard({ client, name, connected, onError, onRemove }: Di
 
   // A held command is sent again and again; a stop is sent once.
   useEffect(() => {
-    if (!connected || (command.linear === 0 && command.angular === 0)) return;
+    if (!canDrive || (command.linear === 0 && command.angular === 0)) return;
     const timer = setInterval(
       () => publisher.current?.publish(twistOf(command.linear, command.angular)),
       RESEND_MS,
     );
     return () => clearInterval(timer);
-  }, [command, connected, topic]);
+  }, [command, canDrive, topic]);
 
   useEffect(
     () =>
@@ -164,6 +170,11 @@ export function DiffDriveCard({ client, name, connected, onError, onRemove }: Di
           <span className="diff-key diff-truth" /> 実際（ground_truth）
         </span>
       </p>
+      {driven && (
+        <p className="device-note">
+          安全制御がこの入力トピックへ送っています。手で動かすには、安全制御を止めるか、入力トピックを付け替えます。
+        </p>
+      )}
       <label className="slider-row">
         <span className="slider-label nowrap">前進（m/s）</span>
         <input
@@ -172,7 +183,7 @@ export function DiffDriveCard({ client, name, connected, onError, onRemove }: Di
           max={MAX_LINEAR}
           step={0.05}
           value={command.linear}
-          disabled={!connected}
+          disabled={!canDrive}
           aria-label={`${device} の前進の速さ`}
           onChange={(e) => drive(Number(e.target.value), command.angular)}
         />
@@ -186,14 +197,14 @@ export function DiffDriveCard({ client, name, connected, onError, onRemove }: Di
           max={MAX_ANGULAR}
           step={0.1}
           value={command.angular}
-          disabled={!connected}
+          disabled={!canDrive}
           aria-label={`${device} の曲がる速さ`}
           onChange={(e) => drive(command.linear, Number(e.target.value))}
         />
         <span className="value">{command.angular.toFixed(1)}</span>
       </label>
       <div className="actuator-buttons">
-        <button type="button" disabled={!connected} aria-label={`${device} を止める`} onClick={() => drive(0, 0)}>
+        <button type="button" disabled={!canDrive} aria-label={`${device} を止める`} onClick={() => drive(0, 0)}>
           停止
         </button>
         <button type="button" disabled={!connected} aria-label={`${device} の位置を戻す`} onClick={() => void reset()}>

@@ -34,17 +34,22 @@ export interface EmulatorPaneProps {
   devices: DeviceNames | null;
   /** Whether /safety_controller is in the ROS graph. */
   controllerRunning: boolean;
+  /** The topics /safety_controller publishes; a diff drive it sends to is not driven by hand. */
+  controllerOutputs?: string[];
   /** Called after a device was added or removed, so the graph can be re-read right away. */
   onDevicesChanged: () => void;
   /** Saves and opens setup files; defaults to the one the KaiRos app provides, and is missing outside it. */
   setupFiles?: SetupFileApi;
 }
 
+const NO_OUTPUTS: string[] = [];
+
 export function EmulatorPane({
   client,
   connectionState,
   devices,
   controllerRunning,
+  controllerOutputs = NO_OUTPUTS,
   onDevicesChanged,
   setupFiles = window.kairos?.setup,
 }: EmulatorPaneProps) {
@@ -280,6 +285,7 @@ export function EmulatorPane({
                 client={client}
                 name={name}
                 connected={connected}
+                controllerOutputs={controllerOutputs}
                 onError={onDeviceError}
                 onRemove={() => onRemove('diff_drive', name)}
               />

@@ -69,6 +69,19 @@ def range_to_cm(range_m: float) -> Optional[float]:
     return range_m * 100.0
 
 
+def sensor_type(publisher_types: Iterable[str]) -> Optional[str]:
+    """'range' or 'float32', the message a sensor topic's senders publish; None if neither.
+
+    Nothing to read when nobody sends on the topic, or when it carries something else.
+    """
+    types = set(publisher_types)
+    if 'sensor_msgs/msg/Range' in types:
+        return 'range'
+    if 'std_msgs/msg/Float32' in types:
+        return 'float32'
+    return None
+
+
 def receiver_from_topic(topic: str) -> Optional[tuple]:
     """'/motors/<name>/cmd_vel' or '/diff_drives/<name>/cmd_vel' -> (namespace, name), or None."""
     match = _RECEIVER_TOPIC.match(topic)

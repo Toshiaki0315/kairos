@@ -19,6 +19,7 @@ from kairos_nodes.imu import VirtualImuNode
 from kairos_nodes.led import VirtualLedNode
 from kairos_nodes.lidar import VirtualLidarNode
 from kairos_nodes.light_sensor import VirtualLightSensorNode
+from kairos_nodes.linear_actuator import VirtualLinearActuatorNode
 from kairos_nodes.safety_controller import SafetyControllerNode
 from kairos_nodes.servo import VirtualServoNode
 from kairos_nodes.stepper import VirtualStepperNode
@@ -44,6 +45,7 @@ DEVICE_FACTORIES = {
     'gps': VirtualGpsNode,
     'stepper': VirtualStepperNode,
     'bldc_motor': VirtualBldcMotorNode,
+    'linear_actuator': VirtualLinearActuatorNode,
     # The controller has a fixed name, checked by check_add.
     'controller': lambda _name, **kwargs: SafetyControllerNode(**kwargs),
 }
@@ -163,6 +165,7 @@ class DeviceManagerNode(Node):
         response.gps = sorted(self._devices['gps'])
         response.steppers = sorted(self._devices['stepper'])
         response.bldc_motors = sorted(self._devices['bldc_motor'])
+        response.linear_actuators = sorted(self._devices['linear_actuator'])
         response.controllers = sorted(self._devices['controller'])
         return response
 

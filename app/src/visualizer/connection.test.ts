@@ -30,6 +30,7 @@ const graph: RosGraph = {
     device('/motors/main', ['/motors/main/speed'], ['/motors/main/cmd_vel']),
     device('/steppers/table', ['/steppers/table/joint_states'], ['/steppers/table/steps']),
     device('/bldc_motors/wheel', ['/bldc_motors/wheel/joint_states'], ['/bldc_motors/wheel/command']),
+    device('/linear_actuators/lift', ['/linear_actuators/lift/joint_states'], ['/linear_actuators/lift/command']),
     device('/my_speed', ['/my_rad_per_s'], []),
     device('/my_counter', ['/my_count'], []),
     {
@@ -57,6 +58,7 @@ const graph: RosGraph = {
     { name: '/steppers/table/steps', type: INT32, publishers: 0 },
     { name: '/my_rad_per_s', type: FLOAT64, publishers: 1 },
     { name: '/bldc_motors/wheel/command', type: FLOAT64, publishers: 0 },
+    { name: '/linear_actuators/lift/command', type: FLOAT64, publishers: 0 },
   ],
   services: [],
   parameterNodes: [],
@@ -75,6 +77,16 @@ describe('planConnection', () => {
       parameter: 'topic',
       topic: '/switches/door/pressed',
     });
+  });
+
+  it('wires a linear actuator to a topic of positions (Float64), and refuses a Float32 one', () => {
+    expect(planConnection(graph, topic('/my_rad_per_s'), node('/linear_actuators/lift'))).toEqual({
+      ok: true,
+      node: '/linear_actuators/lift',
+      parameter: 'topic',
+      topic: '/my_rad_per_s',
+    });
+    expect(planConnection(graph, topic('/sensors/front/distance'), node('/linear_actuators/lift'))).toMatchObject({ ok: false });
   });
 
   it('wires a BLDC motor to a topic of velocities (Float64), and refuses a Float32 one', () => {
@@ -227,7 +239,7 @@ describe('canSend / canReceive', () => {
   });
 
   it('lets a line end on a device whose input can be rewired', () => {
-    for (const name of ['/leds/desk', '/buzzers/bell', '/servos/arm', '/motors/main', '/converters/near', '/color_sensors/eye', '/steppers/table', '/bldc_motors/wheel']) {
+    for (const name of ['/leds/desk', '/buzzers/bell', '/servos/arm', '/motors/main', '/converters/near', '/color_sensors/eye', '/steppers/table', '/bldc_motors/wheel', '/linear_actuators/lift']) {
       expect(canReceive(byName(name))).toBe(true);
     }
     for (const name of ['/sensors/front', '/switches/door', '/safety_controller', '/rosbridge_websocket']) {

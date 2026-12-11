@@ -23,8 +23,9 @@
 | `/servos/<name>` | Sub / Pub | Sub: `/servos/<name>/angle`<br>Pub: `/servos/<name>/position` | `std_msgs/msg/Float32` | 受けた角度に腕を回す。0〜180° の外は端で止め、範囲を出るたびに 1 回警告する。起動時は 90°。腕の実際の角度を `/servos/<name>/position` に 10 Hz で送る（入力を結線変更しても、このトピックは動かない） |
 | `/steppers/<name>` | Sub / Pub | Sub: `/steppers/<name>/steps`<br>Pub: `/steppers/<name>/joint_states` | `std_msgs/msg/Int32`<br>`sensor_msgs/msg/JointState` | 受けたステップ数（負なら逆向き）を、まだ回していないステップに足し、パラメータ `step_rate`（ステップ/秒）で 1 ステップ 1.8°（1 回転 200 ステップ）ずつ回す。位置を測るセンサーはなく、数えた角度（rad）と速度（rad/s）を関節 `<name>_joint` の JointState として 10 Hz で送る（オープンループ）。`effort` は空。`topic` を変えても JointState のトピックは変わらない |
 | `/bldc_motors/<name>` | Sub / Pub | Sub: `/bldc_motors/<name>/command`<br>Pub: `/bldc_motors/<name>/joint_states` | `std_msgs/msg/Float64`<br>`sensor_msgs/msg/JointState` | 受けた速度の指令（rad/s。±100 に収め、NaN・inf は無視する）へ、パラメータ `max_acceleration`（rad/s²）より速くは変えずに近づく。測った速度（rad/s）と回った角度（rad）を関節 `<name>_joint` の JointState として 10 Hz で送る。`effort` は空。指令（command）と状態（state）は別のトピックで、加速のあいだは一致しない（ros2_control の考え方）。`topic` を変えても JointState のトピックは変わらない |
+| `/linear_actuators/<name>` | Sub / Pub | Sub: `/linear_actuators/<name>/command`<br>Pub: `/linear_actuators/<name>/joint_states`, `/tf` | `std_msgs/msg/Float64`<br>`sensor_msgs/msg/JointState`<br>`tf2_msgs/msg/TFMessage` | 受けた位置（縮めきったところから何 m 出すか。0〜0.1 m のストロークに収め、NaN・inf は無視する）へ、パラメータ `speed`（m/s）でロッドを動かす。直動（prismatic）の関節 `<name>_joint` の位置（m）と速度（m/s）を JointState として、`base` → `<name>_body` → `<name>_rod`（ロッドの位置だけ x 方向にずれ、回らない）の座標系を `/tf` に、どちらも 10 Hz で送る。`effort` は空。`topic` を変えても JointState のトピックは変わらない |
 | `/buzzers/<name>` | Subscriber | `/buzzers/<name>/on` | `std_msgs/msg/Bool` | `true` を受けている間だけ鳴る。鳴る・止まるが変わるとログに出す。GUI ではカードの表示で示す。カードの「音を出す」（既定はオフ、保存しない）を入れると、鳴っている間だけ Web Audio で 880 Hz の音を出す |
-| `/device_manager` | Service | — | `kairos_interfaces/srv/*` | センサー・モーター・スイッチ・LED・温度センサー・照度センサー・変換ノード・サーボ・ブザー・超音波距離センサー・カラーセンサー・IMU・LiDAR・GPS・ステッピングモーター・BLDC モーター の起動と停止（1.2 参照） |
+| `/device_manager` | Service | — | `kairos_interfaces/srv/*` | センサー・モーター・スイッチ・LED・温度センサー・照度センサー・変換ノード・サーボ・ブザー・超音波距離センサー・カラーセンサー・IMU・LiDAR・GPS・ステッピングモーター・BLDC モーター・リニアアクチュエーター の起動と停止（1.2 参照） |
 | `/graph_inspector` | Service | — | `kairos_interfaces/srv/GetGraph` | GUI が描くグラフを 1 回の呼び出しで返す（1.3 参照） |
 
 - 安全制御はファンイン（複数センサー → 1 ノード）とファンアウト（1 ノード → モーターごとの別トピック）を担う。
@@ -49,9 +50,9 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 
 | Service | Type | Request | Response |
 | :--- | :--- | :--- | :--- |
-| `/device_manager/add_device` | `kairos_interfaces/srv/AddDevice` | `kind` (`sensor` / `motor` / `switch` / `led` / `thermometer` / `light_sensor` / `converter` / `servo` / `buzzer` / `ultrasonic` / `color_sensor` / `imu` / `lidar` / `gps` / `stepper` / `bldc_motor`), `name` | `success`, `message` |
+| `/device_manager/add_device` | `kairos_interfaces/srv/AddDevice` | `kind` (`sensor` / `motor` / `switch` / `led` / `thermometer` / `light_sensor` / `converter` / `servo` / `buzzer` / `ultrasonic` / `color_sensor` / `imu` / `lidar` / `gps` / `stepper` / `bldc_motor` / `linear_actuator`), `name` | `success`, `message` |
 | `/device_manager/remove_device` | `kairos_interfaces/srv/RemoveDevice` | `kind`, `name` | `success`, `message` |
-| `/device_manager/list_devices` | `kairos_interfaces/srv/ListDevices` | — | `sensors[]`, `motors[]`, `controllers[]`, `switches[]`, `leds[]`, `thermometers[]`, `converters[]`, `servos[]`, `buzzers[]`, `light_sensors[]`, `ultrasonics[]`, `color_sensors[]`, `imus[]`, `lidars[]`, `gps[]`, `steppers[]`, `bldc_motors[]` |
+| `/device_manager/list_devices` | `kairos_interfaces/srv/ListDevices` | — | `sensors[]`, `motors[]`, `controllers[]`, `switches[]`, `leds[]`, `thermometers[]`, `converters[]`, `servos[]`, `buzzers[]`, `light_sensors[]`, `ultrasonics[]`, `color_sensors[]`, `imus[]`, `lidars[]`, `gps[]`, `steppers[]`, `bldc_motors[]`, `linear_actuators[]` |
 
 - 名前は英小文字・数字・`_` の 1〜16 文字で、英小文字から始める。同じ種類で同じ名前は使えない。種類ごとに最大 8 台。
 - 失敗時は `success = false` と理由を `message` に返す。
@@ -66,16 +67,16 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 ## 2. GUI Layout
 - **Header**: Colima / ROS 2 の接続ステータス表示、起動・停止コントロール
 - **Left Pane (Emulator)**:
-  - デバイスの追加フォーム（種類と名前）。種類の名前は、カードの見出しと同じ具体的な名前にする。種類はグループに分けて並べる: 「モーター」（DC モーター・サーボ・ステッピングモーター・BLDC モーター）、「センサー」（距離センサー・超音波距離センサー・IMU・LiDAR・GPS・温度センサー・照度センサー・カラーセンサー）、「その他」（スイッチ・LED・ブザー・変換ノード）。最初に選ばれているのは距離センサー
+  - デバイスの追加フォーム（種類と名前）。種類の名前は、カードの見出しと同じ具体的な名前にする。種類はグループに分けて並べる: 「モーター」（DC モーター・サーボ・ステッピングモーター・BLDC モーター・リニアアクチュエーター）、「センサー」（距離センサー・超音波距離センサー・IMU・LiDAR・GPS・温度センサー・照度センサー・カラーセンサー）、「その他」（スイッチ・LED・ブザー・変換ノード）。最初に選ばれているのは距離センサー
   - 距離センサーごとのスライダー（0cm 〜 100cm）と削除ボタン
   - 安全制御ノードの有効/無効トグル
   - DC モーターごとの回転アニメーション（`linear.x` に比例して回転速度が変化）と削除ボタン
-  - カードは、データの流れの順に 3 つのグループに分けて並べる: 「送る側」（距離センサー・超音波距離センサー・IMU・LiDAR・GPS・温度センサー・照度センサー・カラーセンサー・スイッチ）→「加工する」（安全制御・変換ノード）→「受ける側」（DC モーター・サーボ・ステッピングモーター・BLDC モーター・LED・ブザー）。見出しには台数を表示し、押すとグループを折りたためる。折りたたんでもカードは動き続け、表示していた値を保つ。デバイスのないグループは表示しない。折りたたみの状態は保存しない
+  - カードは、データの流れの順に 3 つのグループに分けて並べる: 「送る側」（距離センサー・超音波距離センサー・IMU・LiDAR・GPS・温度センサー・照度センサー・カラーセンサー・スイッチ）→「加工する」（安全制御・変換ノード）→「受ける側」（DC モーター・サーボ・ステッピングモーター・BLDC モーター・リニアアクチュエーター・LED・ブザー）。見出しには台数を表示し、押すとグループを折りたためる。折りたたんでもカードは動き続け、表示していた値を保つ。デバイスのないグループは表示しない。折りたたみの状態は保存しない
 - **Right Pane (Visualizer)**:
   - React Flow によるノード・トピックグラフ（実際の ROS グラフから描画し、デバイスの増減に追従する）
   - グラフは、最初は全体が枠に収まる大きさで表示する（この自動の大きさは 1 倍まで、縮小は 0.1 倍まで）。デバイスが増えて横に広がっても、端が切れない。グラフの形が変わったとき（ノードやトピックの増減）と、枠の大きさが変わったとき（ウィンドウ・ミッションの欄）は、全体表示に戻る
   - グラフの右下に、表示を変えるボタンを置く: 拡大・縮小（1 回ごとに 1.2 倍。0.1〜2 倍）、全体表示、等倍（1 倍。ノードの文字が本来の大きさになる）と、いまの倍率（%）。ボタンは React Flow の `Controls` を使い、名前は日本語にする（`ariaLabelConfig`）。ホイールかピンチで拡大・縮小、ドラッグで移動、ダブルクリックで拡大もできる（React Flow の既定の操作）
-  - 線を引いて結線する（Create Edge）: トピック（または、トピックを 1 つだけ Publish しているノード）の右の端子から、入力を持つデバイス（モーター・LED・ブザー・サーボ・ステッピングモーター・BLDC モーター・変換ノード・カラーセンサー）の左の端子へドラッグすると、受け手の `topic` パラメータをそのトピックに変える。受け手の入力は 1 つなので、元の線は消える
+  - 線を引いて結線する（Create Edge）: トピック（または、トピックを 1 つだけ Publish しているノード）の右の端子から、入力を持つデバイス（モーター・LED・ブザー・サーボ・ステッピングモーター・BLDC モーター・リニアアクチュエーター・変換ノード・カラーセンサー）の左の端子へドラッグすると、受け手の `topic` パラメータをそのトピックに変える。受け手の入力は 1 つなので、元の線は消える
     - 型が合わない線（例: `Float32` のトピックから LED）は引かず、両方の型を示して理由を表示する。すでにある線、自分の出力を自分の入力につなぐ線も同じ
     - 安全制御は入力が複数あるため対象にしない（カードの「結線変更」で追加する）。出力トピックを変える操作も、カードの「結線変更」で行う
     - 結果（「つなぎました: … → …」または理由）はグラフの左下に表示し、グラフの余白をクリックすると消える。Emulator のカードの入力トピックの表示も追従する
@@ -155,6 +156,8 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | `/steppers/<name>` | `topic` | string | `~/steps` | 入力トピック（`Int32`） |
 | `/bldc_motors/<name>` | `max_acceleration` | double | `20.0` | 速度を変えられる速さ（rad/s²）。1〜500 の外は拒否する |
 | `/bldc_motors/<name>` | `topic` | string | `~/command` | 入力トピック（`Float64`） |
+| `/linear_actuators/<name>` | `speed` | double | `0.02` | ロッドが動く速さ（m/s）。0.001〜0.1 の外は拒否する |
+| `/linear_actuators/<name>` | `topic` | string | `~/command` | 入力トピック（`Float64`） |
 | `/buzzers/<name>` | `topic` | string | `~/on` | 入力トピック（`Bool`）。スイッチや変換ノードの出力にする |
 | `/leds/<name>` | `topic` | string | `~/on` | 入力トピック。スイッチの出力トピックにすると、スイッチで点灯する |
 | `/leds/<name>` | `color` | string | `red` | 点灯したときの色。red / blue / green / yellow / orange / white のほかは拒否する。カードのプルダウンで変える |

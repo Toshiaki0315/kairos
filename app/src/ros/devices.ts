@@ -17,6 +17,7 @@ export type DeviceKind =
   | 'gps'
   | 'stepper'
   | 'bldc_motor'
+  | 'linear_actuator'
   | 'color_sensor'
   | 'controller';
 export type HardwareKind = Exclude<DeviceKind, 'controller'>;
@@ -39,6 +40,7 @@ export interface DeviceNames {
   gps: string[];
   steppers: string[];
   bldcMotors: string[];
+  linearActuators: string[];
   colorSensors: string[];
 }
 
@@ -63,6 +65,7 @@ const NAMESPACES: Record<HardwareKind, string> = {
   gps: '/gps',
   stepper: '/steppers',
   bldc_motor: '/bldc_motors',
+  linear_actuator: '/linear_actuators',
   color_sensor: '/color_sensors',
 };
 
@@ -163,6 +166,16 @@ export function bldcMotorStateTopic(name: string): string {
   return `/bldc_motors/${name}/joint_states`;
 }
 
+/** What a linear actuator is told: where to put its rod, in metres (std_msgs/Float64). */
+export function linearActuatorTopic(name: string): string {
+  return `/linear_actuators/${name}/command`;
+}
+
+/** Where a linear actuator says where its rod is (sensor_msgs/JointState). It does not move on a remap. */
+export function linearActuatorStateTopic(name: string): string {
+  return `/linear_actuators/${name}/joint_states`;
+}
+
 /** What a converter reads (std_msgs/Float32) by default. */
 export function converterInputTopic(name: string): string {
   return `/converters/${name}/input`;
@@ -211,6 +224,7 @@ export function devicesFromGraph(nodeNames: string[]): DeviceNames {
     gps: pick('/gps'),
     steppers: pick('/steppers'),
     bldcMotors: pick('/bldc_motors'),
+    linearActuators: pick('/linear_actuators'),
     colorSensors: pick('/color_sensors'),
   };
 }

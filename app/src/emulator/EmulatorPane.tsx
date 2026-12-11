@@ -12,6 +12,7 @@ import { GpsCard } from './GpsCard';
 import { ImuCard } from './ImuCard';
 import { LidarCard } from './LidarCard';
 import { LightSensorCard } from './LightSensorCard';
+import { LinearActuatorCard } from './LinearActuatorCard';
 import { ColorSensorCard } from './ColorSensorCard';
 import { MotorCard } from './MotorCard';
 import { SafetyControllerCard } from './SafetyControllerCard';
@@ -190,7 +191,7 @@ export function EmulatorPane({
       )}
 
       {devices && (
-        <DeviceGroup title="受ける側" kinds="DC モーター・サーボ・ステッピングモーター・BLDC モーター・LED・ブザー">
+        <DeviceGroup title="受ける側" kinds="DC モーター・サーボ・ステッピングモーター・BLDC モーター・リニアアクチュエーター・LED・ブザー">
           {devices.motors.map((name) => (
             <MotorCard
               key={name}
@@ -229,6 +230,16 @@ export function EmulatorPane({
               connected={connected}
               onError={onDeviceError}
               onRemove={() => onRemove('bldc_motor', name)}
+            />
+          ))}
+          {devices.linearActuators.map((name) => (
+            <LinearActuatorCard
+              key={name}
+              client={client}
+              name={name}
+              connected={connected}
+              onError={onDeviceError}
+              onRemove={() => onRemove('linear_actuator', name)}
             />
           ))}
           {devices.leds.map((name) => (

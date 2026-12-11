@@ -1,5 +1,5 @@
 import { useEffect, useEffectEvent, useState } from 'react';
-import type { SetupFileApi, SetupMenuCommand } from '../../electron/ipc';
+import type { SetupFileApi, SetupMenuCommand, SetupOpenResult } from '../../electron/ipc';
 import type { DeviceNames } from '../ros/devices';
 import type { RosClient } from '../ros/types';
 import { errorMessage } from './errors';
@@ -69,21 +69,25 @@ export function SetupBar({ client, api, devices, controllerRunning, connected, o
       else if (!('canceled' in result)) onError(`保存できません: ${result.error}`);
     });
 
+  /** Loads a file as the main process read it, or says why it cannot. */
+  const loadOpened = async (current: DeviceNames, opened: SetupOpenResult) => {
+    if (!opened.ok) {
+      if (!('canceled' in opened)) onError(`読み込めません: ${opened.error}`);
+      return;
+    }
+    const parsed = parseSetup(opened.text);
+    if (!parsed.ok) {
+      onError(`読み込めません: ${parsed.error}`);
+      return;
+    }
+    await load(current, parsed.setup, (count) => ({ text: `読み込みました: ${fileName(opened.path)}（デバイス ${count} 台）` }));
+  };
+
   /** Opens the file the user picks, or `recentPath` from the menu's recent list. */
   const open = (recentPath?: string) =>
-    run(async (current) => {
-      const opened = recentPath === undefined ? await api.open() : await api.openRecent(recentPath);
-      if (!opened.ok) {
-        if (!('canceled' in opened)) onError(`読み込めません: ${opened.error}`);
-        return;
-      }
-      const parsed = parseSetup(opened.text);
-      if (!parsed.ok) {
-        onError(`読み込めません: ${parsed.error}`);
-        return;
-      }
-      await load(current, parsed.setup, (count) => ({ text: `読み込みました: ${fileName(opened.path)}（デバイス ${count} 台）` }));
-    });
+    run(async (current) =>
+      loadOpened(current, recentPath === undefined ? await api.open() : await api.openRecent(recentPath)),
+    );
 
   const openSample = (id: string) => {
     const sample = SAMPLES.find((s) => s.id === id);
@@ -107,6 +111,9 @@ export function SetupBar({ client, api, devices, controllerRunning, connected, o
   });
 
   useEffect(() => api.onMenu((command) => onMenu(command)), [api]);
+
+  const onDropped = useEffectEvent((opened: SetupOpenResult) => void run((current) => loadOpened(current, opened)));
+  useEffect(() => api.onDropped((opened) => onDropped(opened)), [api]);
 
   if (!busy && !status) return null;
   return (

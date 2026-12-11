@@ -194,3 +194,48 @@ test('a setup saved or opened is listed under the recent setups, opens from ther
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('a setup file dropped on the window opens like one picked from the menu, and a file the page makes does not', async ({
+  kairos,
+  electronApp,
+}) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'kairos-setup-'));
+  const file = path.join(dir, 'dropped-lab.json');
+  try {
+    await pickFile(electronApp, file);
+    await kairos.addDevice('led', 'desk');
+    await expect(kairos.graph).toContainText('/leds/desk');
+    await chooseMenuItem(electronApp, 'setup-save');
+    await expect(kairos.page.getByRole('status')).toHaveText('保存しました: dropped-lab.json（デバイス 4 台）');
+    await kairos.button('LED desk を削除').click();
+    await expect(kairos.graph).not.toContainText('/leds/desk');
+    await chooseMenuItem(electronApp, 'recent-clear');
+
+    // A file made in the page has no path: nothing is read, and the window stays where it is.
+    const url = kairos.page.url();
+    await kairos.page.evaluate(() => {
+      const data = new DataTransfer();
+      data.items.add(new File(['{}'], 'made-in-page.json', { type: 'application/json' }));
+      window.dispatchEvent(new DragEvent('drop', { dataTransfer: data, cancelable: true }));
+    });
+    await expect(kairos.page.getByRole('status')).toHaveText('保存しました: dropped-lab.json（デバイス 4 台）');
+    expect(kairos.page.url()).toBe(url);
+
+    // A real drop, as the OS gives it, with the file's path.
+    const cdp = await kairos.page.context().newCDPSession(kairos.page);
+    const data = { items: [], files: [file], dragOperationsMask: 1 };
+    for (const type of ['dragEnter', 'dragOver', 'drop'] as const) {
+      await cdp.send('Input.dispatchDragEvent', { type, x: 300, y: 300, data });
+    }
+    await expect(kairos.page.getByRole('status')).toHaveText('読み込みました: dropped-lab.json（デバイス 4 台）');
+    await expect(kairos.led('desk')).toBeVisible();
+    expect(kairos.page.url()).toBe(url);
+    const recentLabel = await electronApp.evaluate(
+      ({ Menu }) => Menu.getApplicationMenu()?.getMenuItemById('recent-0')?.label ?? null,
+    );
+    expect(recentLabel).toBe('dropped-lab.json');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+

@@ -146,6 +146,9 @@ function registerIpcHandlers(): void {
     typeof text === 'string' ? setupFiles.save(text) : { ok: false, error: 'text must be a string' },
   );
   ipcMain.handle(IpcChannels.setupOpen, () => setupFiles.open());
+  ipcMain.handle(IpcChannels.setupOpenDropped, (_event, file: unknown) =>
+    typeof file === 'string' ? setupFiles.openDropped(file) : { ok: false, error: 'path must be a string' },
+  );
   ipcMain.handle(IpcChannels.setupOpenRecent, (_event, file: unknown) =>
     typeof file === 'string' ? setupFiles.openRecent(file) : { ok: false, error: 'path must be a string' },
   );

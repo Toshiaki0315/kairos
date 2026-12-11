@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
 import type { ParameterValue } from '../ros/types';
@@ -161,5 +161,88 @@ describe('SafetyControllerCard', () => {
     renderCard(new FakeRosClient());
 
     expect(screen.getByText(/読んでいるセンサーはありません/)).toBeInTheDocument();
+  });
+
+  it('shows a reading older than the controller uses as old, and leaves it out of the nearest', async () => {
+    vi.useFakeTimers();
+    try {
+      const client = new FakeRosClient();
+      renderCard(client, [
+        { name: '/sensors/front/distance', type: FLOAT32 },
+        { name: '/my_sonar', type: RANGE },
+      ]);
+      act(() => {
+        client.emit('/sensors/front/distance', { data: 80 });
+        client.emit('/my_sonar', rangeMessage(0.15));
+      });
+      expect(row('/my_sonar')).toHaveTextContent('最も近い');
+
+      // The sonar went quiet; the distance sensor keeps sending. The controller drops a reading
+      // after sensor_timeout, 1 s by default.
+      for (let i = 0; i < 6; i++) {
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(250);
+          client.emit('/sensors/front/distance', { data: 80 });
+        });
+      }
+
+      expect(row('/my_sonar')).toHaveTextContent('0.150 m → 15.0 cm');
+      expect(row('/my_sonar')).toHaveTextContent('古い（使っていない）');
+      expect(row('/my_sonar')).not.toHaveTextContent('最も近い');
+      expect(row('/sensors/front/distance')).not.toHaveTextContent('古い');
+      expect(row('/sensors/front/distance')).toHaveTextContent('最も近い');
+
+      // A new reading makes it count again.
+      act(() => client.emit('/my_sonar', rangeMessage(0.15)));
+      expect(row('/my_sonar')).not.toHaveTextContent('古い');
+      expect(row('/my_sonar')).toHaveTextContent('最も近い');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('goes by the sensor_timeout the controller has', async () => {
+    vi.useFakeTimers();
+    try {
+      const client = new FakeRosClient();
+      client.params.set('safety_controller:sensor_timeout', 3);
+      renderCard(client, [{ name: '/my_sonar', type: RANGE }]);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+        client.emit('/my_sonar', rangeMessage(0.15));
+      });
+
+      await act(() => vi.advanceTimersByTimeAsync(2_000));
+      expect(row('/my_sonar')).not.toHaveTextContent('古い');
+      await act(() => vi.advanceTimersByTimeAsync(1_500));
+      expect(row('/my_sonar')).toHaveTextContent('古い（使っていない）');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows how long a reading counts and changes it on the controller', async () => {
+    const client = new FakeRosClient();
+    client.params.set('safety_controller:sensor_timeout', 3);
+    renderCard(client);
+    const slider = screen.getByLabelText('センサー値の有効時間');
+    await waitFor(() => expect(slider).toHaveValue('3'));
+    expect(screen.getByText('3.0 秒')).toBeInTheDocument();
+
+    fireEvent.change(slider, { target: { value: '0.5' } });
+
+    expect(screen.getByText('0.5 秒')).toBeInTheDocument();
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('safety_controller', 'sensor_timeout', 0.5));
+  });
+
+  it('keeps how long a reading counts as set while the controller was still being asked for its own', async () => {
+    const client = new FakeRosClient();
+    const reads = slowReads(client);
+    renderCard(client);
+
+    fireEvent.change(screen.getByLabelText('センサー値の有効時間'), { target: { value: '2.5' } });
+    await reads.answer('sensor_timeout', 1);
+
+    expect(screen.getByLabelText('センサー値の有効時間')).toHaveValue('2.5');
   });
 });

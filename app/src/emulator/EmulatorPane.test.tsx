@@ -5,7 +5,7 @@ import type { DeviceNames } from '../ros/devices';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
 import { setDeviceTopic } from '../ros/wiring';
 import { EmulatorPane } from './EmulatorPane';
-import type { SetupFileApi, SetupMenuCommand } from '../../electron/ipc';
+import type { SetupFileApi, SetupMenuCommand, SetupOpenResult } from '../../electron/ipc';
 
 const TWIST = (x: number) => ({ linear: { x, y: 0, z: 0 }, angular: { x: 0, y: 0, z: 0 } });
 
@@ -1368,6 +1368,9 @@ describe('EmulatorPane', () => {
 describe('saving and loading the setup', () => {
   // The file menu sends its commands here; the last listener the pane subscribed stands for it.
   let menuListener: ((command: SetupMenuCommand) => void) | null = null;
+  // A file dropped on the window comes here, already read by the main process.
+  let dropListener: ((opened: SetupOpenResult) => void) | null = null;
+  const drop = (opened: SetupOpenResult) => act(() => dropListener?.(opened));
   const unsubscribe = vi.fn();
   const menu = (command: SetupMenuCommand) => act(() => menuListener?.(command));
   const saveFromMenu = () => menu({ type: 'save' });
@@ -1378,12 +1381,17 @@ describe('saving and loading the setup', () => {
     openRecent: SetupFileApi['openRecent'] = vi.fn(async () => ({ ok: false as const, error: 'not on the list' })),
   ) {
     menuListener = null;
+    dropListener = null;
     return {
       save: vi.fn(async (_text: string) => ({ ok: true as const, path: '/docs/lab.json' })),
       open,
       openRecent,
       onMenu: vi.fn((listener: (command: SetupMenuCommand) => void) => {
         menuListener = listener;
+        return unsubscribe;
+      }),
+      onDropped: vi.fn((listener: (opened: SetupOpenResult) => void) => {
+        dropListener = listener;
         return unsubscribe;
       }),
     } satisfies SetupFileApi;
@@ -1538,6 +1546,33 @@ describe('saving and loading the setup', () => {
     await menu({ type: 'recent', path: '/docs/gone.json' });
 
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('読み込めません: ENOENT（一覧から外しました）'));
+  });
+
+  it('loads a setup file dropped on the window', async () => {
+    const text = JSON.stringify({
+      format: 'kairos-setup',
+      version: 1,
+      devices: [{ kind: 'led', name: 'desk', parameters: { color: 'green' } }],
+    });
+    const { client } = setup({ setupFiles: files() });
+
+    await drop({ ok: true, path: '/docs/dropped.json', text });
+
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('読み込みました: dropped.json（デバイス 1 台）'));
+    expect(client.params.get('/leds/desk:color')).toBe('green');
+  });
+
+  it('says why a dropped file could not be loaded', async () => {
+    const { client } = setup({ setupFiles: files() });
+
+    await drop({ ok: false, error: '大きすぎるファイルです（1 MB まで）' });
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('読み込めません: 大きすぎるファイルです（1 MB まで）'));
+
+    await drop({ ok: true, path: '/docs/notes.json', text: '{"name":"x"}' });
+    await waitFor(() =>
+      expect(screen.getByRole('alert')).toHaveTextContent('読み込めません: KaiRos の組み合わせのファイルではありません'),
+    );
+    expect(client.callService).not.toHaveBeenCalled();
   });
 
   it('has the cards read their parameters again once the setup is loaded', async () => {

@@ -8,6 +8,7 @@ function menuApi() {
     save: vi.fn(),
     open: vi.fn(),
     openRecent: vi.fn(),
+    onDropped: vi.fn(),
     onMenu: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -38,6 +39,7 @@ describe('withLocalCommands', () => {
     expect(withLocalCommands(api).api!.save).toBe(api.save);
     expect(withLocalCommands(api).api!.open).toBe(api.open);
     expect(withLocalCommands(api).api!.openRecent).toBe(api.openRecent);
+    expect(withLocalCommands(api).api!.onDropped).toBe(api.onDropped);
   });
 
   it('has nothing to hand commands to outside the KaiRos app', () => {

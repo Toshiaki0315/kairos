@@ -5,6 +5,10 @@ import { errorMessage } from './errors';
 import { LatestValueSender } from './LatestValueSender';
 
 const DEFAULT_THRESHOLD = 20;
+/** The controller's default sensor_timeout (s): readings older than this are not used. */
+const DEFAULT_SENSOR_TIMEOUT = 1.0;
+/** How often the card looks again at how old each reading is. */
+const AGE_CHECK_MS = 250;
 const NO_INPUTS: SensorInput[] = [];
 
 /** A topic the controller reads a distance from. */
@@ -14,13 +18,14 @@ export interface SensorInput {
   type: string;
 }
 
-/** The latest reading on a sensor topic: what came, and in cm (null when out of range). */
+/** The latest reading on a sensor topic: what came, in cm (null when out of range), and when. */
 interface Reading {
   shown: string;
   cm: number | null;
+  receivedAt: number;
 }
 
-function readingOf(type: string, message: unknown): Reading {
+function readingOf(type: string, message: unknown): Omit<Reading, 'receivedAt'> {
   if (type === MessageTypes.range) {
     const range = (message as RangeMessage).range;
     // rosbridge sends ±inf as null: out of range, nearer or farther cannot be told.
@@ -63,11 +68,12 @@ export function SafetyControllerCard({
 }: SafetyControllerCardProps) {
   const [enabled, setEnabled] = useState(true);
   const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
+  const [sensorTimeout, setSensorTimeout] = useState(DEFAULT_SENSOR_TIMEOUT);
   const [wiring, setWiring] = useState<{ sensors: string; motors: string; loading?: boolean } | null>(null);
   const live = connected && running;
   // What the person has set since the controller was last asked for its parameters. The answer
   // is older than that, so it must not put the control back.
-  const touched = useRef({ enabled: false, threshold: false });
+  const touched = useRef({ enabled: false, threshold: false, sensor_timeout: false });
 
   const thresholdSender = useMemo(
     () =>
@@ -78,13 +84,22 @@ export function SafetyControllerCard({
     [client, onError],
   );
 
+  const sensorTimeoutSender = useMemo(
+    () =>
+      new LatestValueSender<number>(
+        (value) => client.setParameter(SAFETY_CONTROLLER_NODE, 'sensor_timeout', value),
+        (e) => onError(e.message),
+      ),
+    [client, onError],
+  );
+
   // Reflect the controller's current parameters; a restarted controller starts from its defaults.
   useEffect(() => {
     if (!live) return;
     let cancelled = false;
-    touched.current = { enabled: false, threshold: false };
+    touched.current = { enabled: false, threshold: false, sensor_timeout: false };
     const load = async <T extends ParameterValue>(
-      name: 'enabled' | 'threshold',
+      name: 'enabled' | 'threshold' | 'sensor_timeout',
       apply: (value: T) => void,
       isType: (v: unknown) => boolean,
     ) => {
@@ -94,6 +109,7 @@ export function SafetyControllerCard({
     Promise.all([
       load<boolean>('enabled', setEnabled, (v) => typeof v === 'boolean'),
       load<number>('threshold', setThreshold, (v) => typeof v === 'number'),
+      load<number>('sensor_timeout', setSensorTimeout, (v) => typeof v === 'number'),
     ]).catch((e: unknown) => {
       if (!cancelled) onError(errorMessage(e));
     });
@@ -109,14 +125,25 @@ export function SafetyControllerCard({
     const topics = inputsKey === '' ? [] : inputsKey.split('\n').map((line) => line.split(' '));
     const unsubscribes = topics.map(([name, type]) =>
       client.subscribe<unknown>(name, type, (message) =>
-        setReadings((prev) => new Map(prev).set(name, readingOf(type, message))),
+        setReadings((prev) => new Map(prev).set(name, { ...readingOf(type, message), receivedAt: Date.now() })),
       ),
     );
     return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
   }, [client, inputsKey]);
 
+  // A sensor that went quiet keeps its last reading here, but the controller stops using it.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (inputsKey === '') return;
+    const timer = setInterval(() => setNow(Date.now()), AGE_CHECK_MS);
+    return () => clearInterval(timer);
+  }, [inputsKey]);
+  const used = (reading: Reading | undefined): reading is Reading =>
+    reading !== undefined && now - reading.receivedAt <= sensorTimeout * 1000;
+
   const nearest = inputs.reduce<string | undefined>((best, input) => {
-    const cm = readings.get(input.name)?.cm;
+    const reading = readings.get(input.name);
+    const cm = used(reading) ? reading.cm : undefined;
     if (cm === null || cm === undefined) return best;
     const bestCm = best === undefined ? undefined : readings.get(best)?.cm;
     return bestCm === null || bestCm === undefined || cm < bestCm ? input.name : best;
@@ -201,6 +228,26 @@ export function SafetyControllerCard({
             />
             <span className="value">{threshold.toFixed(0)} cm</span>
           </label>
+          <label className="slider-row">
+            <span className="slider-label">有効時間</span>
+            <input
+              type="range"
+              min={0.1}
+              max={5}
+              step={0.1}
+              value={sensorTimeout}
+              disabled={!live}
+              aria-label="センサー値の有効時間"
+              title="この秒数より古いセンサー値は使わない（sensor_timeout）"
+              onChange={(e) => {
+                const value = Number(e.target.value);
+                touched.current.sensor_timeout = true;
+                setSensorTimeout(value);
+                sensorTimeoutSender.push(value);
+              }}
+            />
+            <span className="value">{sensorTimeout.toFixed(1)} 秒</span>
+          </label>
           <label className="toggle-row">
             <input
               type="checkbox"
@@ -224,6 +271,9 @@ export function SafetyControllerCard({
                     <code>{input.name}</code>{' '}
                     <span className="input-type">{input.type === MessageTypes.range ? 'Range' : 'Float32'}</span>{' '}
                     <span className="input-value">{readings.get(input.name)?.shown ?? '—'}</span>
+                    {readings.has(input.name) && !used(readings.get(input.name)) && (
+                      <span className="input-old">古い（使っていない）</span>
+                    )}
                     {input.name === nearest && <span className="input-nearest">最も近い</span>}
                   </li>
                 ))}

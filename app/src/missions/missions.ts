@@ -16,6 +16,8 @@ const STOP_DISTANCE = 20;
 const FRESH_MS = 1_000;
 /** The safety controller's default sensor_timeout (s): it does not use older readings. */
 const SENSOR_TIMEOUT = 1.0;
+/** A motor's default cmd_timeout (s): it stops by itself after this long without a command. */
+const CMD_TIMEOUT = 0.5;
 
 export interface Sample {
   message: unknown;
@@ -137,6 +139,8 @@ function everyDiffDriveStopped(s: MissionSnapshot): boolean {
 
 /** Where a color sensor sends the name of the nearest color (std_msgs/String); remapping does not move it. */
 const colorNameTopic = (sensor: RosGraphNode) => `${sensor.name}/name`;
+/** What a DC motor says it really turns at, after its own watchdog. */
+const motorSpeedTopic = (motor: RosGraphNode) => `${motor.name}/speed`;
 /** Where a BLDC motor sends what it measures (sensor_msgs/JointState). */
 const jointStatesTopic = (motor: RosGraphNode) => `${motor.name}/joint_states`;
 /** sensor_msgs/msg/JointState: the first joint's velocity. */
@@ -612,6 +616,31 @@ export const MISSIONS: readonly Mission[] = [
       );
     },
   },
+  {
+    id: 'motor-timeout',
+    title: 'モーターが自分で止まる',
+    goal: 'モーターの「止まるまで」（cmd_timeout）を 0.5 秒より長くしてから、指令の送り手をなくす。送り手がいなくなっても、モーターはその時間だけ最後の指令で回り、そのあと自分で止まるのを確かめる。',
+    learn: 'モーターのノードも、指令が cmd_timeout のあいだ届かなければ自分で止まる（ウォッチドッグ）。送り手が落ちても走り続けないように、受け手の側でも安全側に倒す。',
+    hints: [
+      'モーターカードの「止まるまで」のスライダーを 2 秒にする（パラメータ cmd_timeout）。',
+      '安全制御カードの「停止（Kill）」を押す。指令の送り手がいなくなる。',
+      'モーターの「実際の速度」は 0.50 のまま 2 秒続き、そのあと 0.00 になる。',
+      '「トピック送信」で /motors/main/cmd_vel に連続送信してから「停止」しても、同じように止まる。',
+    ],
+    isComplete: (s) =>
+      devices(s.graph, 'motors').some((motor) => {
+        const timeout = asNumber(s.parameters.get(parameterKey({ node: motor.name, name: 'cmd_timeout' })));
+        // Only a time the learner set: with the default, stopping the controller (mission 4) would do.
+        if (timeout === undefined || timeout <= CMD_TIMEOUT) return false;
+        const turning = asNumber(dataOf(freshMessage(s, motorSpeedTopic(motor))));
+        const wentQuiet = motor.subscribing.some((topic) => {
+          const last = s.latest.get(topic);
+          const go = asNumber(linearXOf(last?.message)) ?? 0;
+          return last !== undefined && go !== 0 && s.now - last.receivedAt > timeout * 1000;
+        });
+        return wentQuiet && turning === 0;
+      }),
+  },
 ];
 
 export function missionById(id: string): Mission {
@@ -628,6 +657,7 @@ export function watchedParameters(graph: RosGraph): WatchedParameter[] {
         { node: CONTROLLER, name: 'sensor_timeout' },
       ]
     : [];
+  for (const n of devices(graph, 'motors')) watched.push({ node: n.name, name: 'cmd_timeout' });
   for (const n of devices(graph, 'converters')) watched.push({ node: n.name, name: 'mode' });
   return watched;
 }
@@ -636,7 +666,10 @@ export function watchedParameters(graph: RosGraph): WatchedParameter[] {
 export function watchedTopics(graph: RosGraph): { name: string; type: string }[] {
   const topics = new Map<string, string>([[EMERGENCY_STOP_TOPIC, MessageTypes.bool]]);
   for (const n of devices(graph, 'sensors')) for (const t of n.publishing) topics.set(t, MessageTypes.float32);
-  for (const n of devices(graph, 'motors')) for (const t of n.subscribing) topics.set(t, MessageTypes.twist);
+  for (const n of devices(graph, 'motors')) {
+    for (const t of n.subscribing) topics.set(t, MessageTypes.twist);
+    topics.set(motorSpeedTopic(n), MessageTypes.float32);
+  }
   for (const n of devices(graph, 'servos')) topics.set(actionStatusTopic(n), MessageTypes.goalStatusArray);
   for (const n of devices(graph, 'diff_drives')) for (const t of n.subscribing) topics.set(t, MessageTypes.twist);
   for (const n of devices(graph, 'color_sensors')) topics.set(colorNameTopic(n), MessageTypes.string);

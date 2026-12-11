@@ -132,7 +132,9 @@ describe('MissionPanel', () => {
   it('reads no parameters of a node that is not running', async () => {
     const { client } = setup({ ...ONE_SENSOR, nodes: ONE_SENSOR.nodes.filter((n) => n.name !== '/safety_controller') });
     await act(async () => vi.advanceTimersByTime(3_000));
-    expect(client.getParameter).not.toHaveBeenCalled();
+    expect(client.getParameter).not.toHaveBeenCalledWith('/safety_controller', expect.anything());
+    // The motor runs, so its own parameter is read.
+    expect(client.getParameter).toHaveBeenCalledWith('/motors/main', 'cmd_timeout');
   });
 
   it('does not count goals that had already ended when the panel first saw the action\'s status', async () => {

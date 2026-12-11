@@ -9,6 +9,13 @@ const DEFAULT_THRESHOLD = 20;
 const DEFAULT_SENSOR_TIMEOUT = 1.0;
 /** How often the card looks again at how old each reading is. */
 const AGE_CHECK_MS = 250;
+/** A reading younger than this is shown as just arrived, so a sensor sending at 10 Hz does not flicker. */
+const JUST_ARRIVED_MS = 500;
+
+/** How long ago a reading arrived, as the card shows it. */
+function ageText(ageMs: number): string {
+  return ageMs < JUST_ARRIVED_MS ? 'いま' : `${(ageMs / 1000).toFixed(1)} 秒前`;
+}
 const NO_INPUTS: SensorInput[] = [];
 
 /** A topic the controller reads a distance from. */
@@ -271,6 +278,11 @@ export function SafetyControllerCard({
                     <code>{input.name}</code>{' '}
                     <span className="input-type">{input.type === MessageTypes.range ? 'Range' : 'Float32'}</span>{' '}
                     <span className="input-value">{readings.get(input.name)?.shown ?? '—'}</span>
+                    {readings.has(input.name) && (
+                      <span className="input-age" title={`有効時間 ${sensorTimeout.toFixed(1)} 秒を越えると使われない`}>
+                        {ageText(now - readings.get(input.name)!.receivedAt)}
+                      </span>
+                    )}
                     {readings.has(input.name) && !used(readings.get(input.name)) && (
                       <span className="input-old">古い（使っていない）</span>
                     )}

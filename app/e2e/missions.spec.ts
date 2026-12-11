@@ -502,6 +502,23 @@ test('a distance sent from the topic injector that goes quiet has the controller
   // The sender goes quiet: after sensor_timeout (1 s) the controller no longer uses the reading.
   await kairos.button('停止').click();
   await expect(controller.getByRole('listitem', { name: '/my_distance' })).toContainText('古い（使っていない）');
+  await expect(controller.getByRole('listitem', { name: '/my_distance' })).toContainText('秒前');
   await expect(kairos.motorMotion('main')).toHaveText('停止');
+  await expect(kairos.mission).toContainText('達成！');
+});
+
+test('a motor given 2 s goes on after the controller stops, then stops by itself, completing that mission', async ({
+  kairos,
+}) => {
+  await kairos.openMissions();
+  await kairos.selectMission('モーターが自分で止まる');
+  await kairos.setRange('DC モーター main の指令が途切れて止まるまでの時間', 2);
+  await expect(kairos.page.getByRole('region', { name: 'DC モーター main' })).toContainText('2.0 秒');
+  await expect(kairos.mission).toContainText('挑戦中');
+
+  await kairos.button('安全制御を停止').click();
+  const actual = kairos.page.getByRole('region', { name: 'DC モーター main' }).getByTestId('motor-actual-speed');
+  await expect(actual).toHaveText('実際の速度: 0.00', { timeout: 5_000 });
+  await expect(kairos.motorMotion('main')).toHaveText('信号なし');
   await expect(kairos.mission).toContainText('達成！');
 });

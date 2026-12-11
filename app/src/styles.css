@@ -151,6 +151,7 @@ path.diff-truth { fill: none; stroke: var(--muted); stroke-dasharray: 2 1.5; vec
 .controller-inputs .input-type { color: var(--muted); }
 .controller-inputs .input-value { font-variant-numeric: tabular-nums; }
 .controller-inputs .input-nearest { color: var(--orange); font-weight: 600; }
+.controller-inputs .input-age { color: var(--muted); font-size: 0.85em; margin-left: 6px; }
 .controller-inputs .input-old { color: var(--muted); font-style: italic; }
 .controller-inputs-empty { margin: 8px 0 0; font-size: 12px; color: var(--muted); }
 .remap { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 8px; font-size: 12px; }
@@ -164,6 +165,8 @@ path.diff-truth { fill: none; stroke: var(--muted); stroke-dasharray: 2 1.5; vec
 .wiring input { font-family: var(--mono); }
 .wiring-actions { display: flex; gap: 6px; }
 .motor { display: flex; align-items: center; gap: 16px; }
+.motor-timeout { margin-top: 8px; }
+.motor-timeout .slider-label, .motor-timeout .value { white-space: nowrap; }
 .motion { font-size: 18px; font-weight: bold; margin: 0; }
 .motion-前進 { color: var(--green); }
 .motion-後退 { color: var(--orange); }

@@ -77,7 +77,7 @@ function withDevices(graph: RosGraph, ...wiring: Wiring[]): RosGraph {
 const on = (data: boolean) => ({ data });
 
 describe('missions', () => {
-  it('are twenty, each with a goal, what it teaches and at least one hint', () => {
+  it('are twenty-one, each with a goal, what it teaches and at least one hint', () => {
     expect(MISSIONS.map((m) => m.id)).toEqual([
       'add-sensor',
       'obstacle-stop',
@@ -99,6 +99,7 @@ describe('missions', () => {
       'drone-throttle',
       'sonar-stop',
       'quiet-sensor',
+      'motor-timeout',
     ]);
     for (const mission of MISSIONS) {
       expect(mission.title).not.toBe('');
@@ -540,18 +541,20 @@ describe('missions', () => {
     expect(watchedTopics(graph)).toEqual([
       { name: EMERGENCY_STOP_TOPIC, type: 'std_msgs/msg/Bool' },
       { name: '/motors/main/cmd_vel', type: 'geometry_msgs/msg/Twist' },
+      { name: '/motors/main/speed', type: 'std_msgs/msg/Float32' },
       { name: '/my_distance', type: 'std_msgs/msg/Float32' },
       { name: '/sensors/front/distance', type: 'std_msgs/msg/Float32' },
     ]);
   });
 
-  it('reads the safety controller\'s threshold and sensor_timeout while the controller runs', () => {
+  it('reads the safety controller\'s threshold and sensor_timeout while the controller runs, and each motor\'s cmd_timeout', () => {
     const graph = deviceGraph(['front'], ['main']);
     expect(watchedParameters(graph)).toEqual([
       { node: '/safety_controller', name: 'threshold' },
       { node: '/safety_controller', name: 'sensor_timeout' },
+      { node: '/motors/main', name: 'cmd_timeout' },
     ]);
-    expect(watchedParameters(withoutController(graph))).toEqual([]);
+    expect(watchedParameters(withoutController(graph))).toEqual([{ node: '/motors/main', name: 'cmd_timeout' }]);
   });
   describe('car-early-brake', () => {
     // The self-driving car sample: the controller drives the diff drive, a converter lights the brake lamp.
@@ -777,6 +780,39 @@ describe('missions', () => {
 
     it('watches what the GUI sends to the controller as a Float32', () => {
       expect(watchedTopics(robot())).toContainEqual({ name: '/my_distance', type: 'std_msgs/msg/Float32' });
+    });
+  });
+
+  describe('motor-timeout', () => {
+    // The controller is stopped, or someone sent the motor 0.3 and then stopped sending.
+    const graph = withoutController(deviceGraph([], ['main']));
+    const quietFor = (ms: number, { commanded = 0.3, turning = 0 } = {}) => ({
+      '/motors/main/cmd_vel': { message: twist(commanded), receivedAt: NOW - ms },
+      '/motors/main/speed': fresh(distance(turning)),
+    });
+    const timeout = (seconds: number) => ({ '/motors/main:cmd_timeout': seconds });
+
+    it('is complete when the motor, given longer than 0.5 s, stopped by itself after its last command', () => {
+      expect(complete('motor-timeout', snapshot(graph, quietFor(2_500), timeout(2)))).toBe(true);
+    });
+
+    it('is not complete before the motor\'s time is up, or while it still turns', () => {
+      expect(complete('motor-timeout', snapshot(graph, quietFor(1_500), timeout(2)))).toBe(false);
+      expect(complete('motor-timeout', snapshot(graph, quietFor(2_500, { turning: 0.3 }), timeout(2)))).toBe(false);
+    });
+
+    it('needs the motor\'s time changed from 0.5 s, or stopping the controller in mission 4 would already count', () => {
+      expect(complete('motor-timeout', snapshot(graph, quietFor(2_500)))).toBe(false);
+      expect(complete('motor-timeout', snapshot(graph, quietFor(2_500), timeout(0.5)))).toBe(false);
+      expect(complete('motor-timeout', snapshot(graph, quietFor(2_500), timeout(0)))).toBe(false);
+    });
+
+    it('needs the last command to have said go, so it was not told to stop', () => {
+      expect(complete('motor-timeout', snapshot(graph, quietFor(2_500, { commanded: 0 }), timeout(2)))).toBe(false);
+    });
+
+    it('watches what each motor says it really turns at', () => {
+      expect(watchedTopics(graph)).toContainEqual({ name: '/motors/main/speed', type: 'std_msgs/msg/Float32' });
     });
   });
 });

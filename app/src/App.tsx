@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ContainerHeader } from './container/ContainerHeader';
 import type { AppMode } from './container/ModeSwitch';
+import { DropHint } from './emulator/DropHint';
 import { EmulatorPane } from './emulator/EmulatorPane';
 import { withLocalCommands } from './emulator/setupCommands';
 import { MissionPanel } from './missions/MissionPanel';
@@ -52,6 +53,7 @@ export function App() {
           />
         </section>
       </main>
+      {setupCommands.api && <DropHint />}
     </div>
   );
 }

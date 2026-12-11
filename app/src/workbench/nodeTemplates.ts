@@ -110,6 +110,47 @@ def main():
 main()
 `;
 
+const SONAR = `import math
+
+import rclpy
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from sensor_msgs.msg import Range
+from std_msgs.msg import Float32
+
+
+class MySonar(Node):
+    """超音波距離センサー rear の距離（m）を cm に直して /my_sonar/distance に送るノード。"""
+
+    def __init__(self):
+        super().__init__('my_sonar')
+        self.publisher = self.create_publisher(Float32, '/my_sonar/distance', 10)
+        self.create_subscription(Range, '/ultrasonics/rear/range', self.on_range, 10)
+
+    def on_range(self, message):
+        if math.isinf(message.range):
+            # 測れる範囲の外: +inf は反射が返ってこない（遠い）、-inf は近すぎる。
+            far = message.range > 0
+            cm = message.max_range * 100.0 if far else message.min_range * 100.0
+            print(f'範囲外（{"遠すぎる" if far else "近すぎる"}）→ {cm:.0f} cm として送る')
+        else:
+            cm = message.range * 100.0
+            print(f'距離: {message.range:.3f} m → {cm:.1f} cm')
+        self.publisher.publish(Float32(data=cm))
+
+
+def main():
+    rclpy.init()
+    node = MySonar()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass  # 「停止」が押された
+
+
+main()
+`;
+
 /** Starting points for a node of one's own, from the simplest up. */
 export const NODE_TEMPLATES: readonly NodeTemplate[] = [
   {
@@ -133,6 +174,14 @@ export const NODE_TEMPLATES: readonly NodeTemplate[] = [
       '距離が 30 cm 以下なら true を /my_converter/near に送ります。グラフでこのトピックから LED やブザーへ線を引くと、近づいたときに点きます。',
     name: 'my_converter',
     code: CONVERTER,
+  },
+  {
+    id: 'sonar',
+    label: '超音波の距離を cm に直す',
+    description:
+      '超音波距離センサー rear の sensor_msgs/Range（m）を受け、cm に直して /my_sonar/distance に Float32 で送ります。測れる範囲の外（±inf）は、測れる範囲の端の値にします。安全制御の extra_sensor_topics にこのトピックを足すと、距離センサーと同じに読まれます。',
+    name: 'my_sonar',
+    code: SONAR,
   },
 ];
 

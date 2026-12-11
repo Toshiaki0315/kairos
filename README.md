@@ -416,4 +416,6 @@ kairos/
 
 - [docs/SPEC.md](docs/SPEC.md): ROS 2 のノード・トピック・パラメータと GUI の仕様
 - [docs/CONTAINER_MANAGER_SPEC.md](docs/CONTAINER_MANAGER_SPEC.md): Colima と ROS 2 コンテナを管理する ContainerManager の仕様
+- [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md): 開発の手順と注意（デバイスの種類やミッションを足すとき、rosbridge の注意、E2E で気になる現象を見かけたとき）
+- [TASKS.md](TASKS.md): 残っている作業
 - [CLAUDE.md](CLAUDE.md): 開発ルール（TDD、セキュリティ、コマンド一覧）

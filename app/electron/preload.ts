@@ -1,7 +1,26 @@
-import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
+import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'electron';
 import { IpcChannels, type KairosApi } from './ipc';
 import type { ContainerState } from './container/types';
-import type { SetupMenuCommand } from './ipc';
+import type { SetupMenuCommand, SetupOpenResult } from './ipc';
+import { droppedFilePath } from './setup/drop';
+
+// A setup file dropped on the window opens like one picked from the menu. The path comes from
+// the drop here, in the preload's own world: the page gets what was read, and cannot name a file.
+const dropListeners = new Set<(opened: SetupOpenResult) => void>();
+const carriesFiles = (event: DragEvent) => event.dataTransfer?.types.includes('Files') ?? false;
+window.addEventListener('dragover', (event) => {
+  if (carriesFiles(event)) event.preventDefault();
+});
+window.addEventListener('drop', (event) => {
+  if (!carriesFiles(event)) return;
+  // Left alone, the window would navigate to the file.
+  event.preventDefault();
+  const path = droppedFilePath(event.dataTransfer?.files, (file) => webUtils.getPathForFile(file));
+  if (path === null) return;
+  void ipcRenderer
+    .invoke(IpcChannels.setupOpenDropped, path)
+    .then((opened: SetupOpenResult) => dropListeners.forEach((listener) => listener(opened)));
+});
 
 const api: KairosApi = {
   container: {
@@ -60,6 +79,12 @@ const api: KairosApi = {
       ipcRenderer.on(IpcChannels.setupMenu, handler);
       return () => {
         ipcRenderer.removeListener(IpcChannels.setupMenu, handler);
+      };
+    },
+    onDropped: (listener) => {
+      dropListeners.add(listener);
+      return () => {
+        dropListeners.delete(listener);
       };
     },
   },

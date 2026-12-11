@@ -87,6 +87,11 @@ export class SetupFiles {
     return result;
   }
 
+  /** Opens a file dropped on the window; the preload script takes its path from the drop itself. */
+  openDropped(path: string): Promise<SetupOpenResult> {
+    return this.read(path);
+  }
+
   private async read(path: string): Promise<SetupOpenResult> {
     try {
       if ((await this.fs.size(path)) > MAX_SETUP_BYTES) return { ok: false, error: '大きすぎるファイルです（1 MB まで）' };

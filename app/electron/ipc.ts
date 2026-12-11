@@ -19,6 +19,7 @@ export const IpcChannels = {
   setupSave: 'setup:save',
   setupOpen: 'setup:open',
   setupOpenRecent: 'setup:open-recent',
+  setupOpenDropped: 'setup:open-dropped',
   setupMenu: 'setup:menu',
 } as const;
 
@@ -93,6 +94,8 @@ export interface SetupFileApi {
   openRecent(path: string): Promise<SetupOpenResult>;
   /** Calls `listener` with each command the file menu gives; returns how to stop. */
   onMenu(listener: (command: SetupMenuCommand) => void): () => void;
+  /** Calls `listener` with each file dropped on the window, as read; returns how to stop. */
+  onDropped(listener: (opened: SetupOpenResult) => void): () => void;
 }
 
 /** API exposed to the renderer as window.kairos via contextBridge. */

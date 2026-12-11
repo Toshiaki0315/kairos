@@ -142,3 +142,25 @@ describe('the setups used recently', () => {
     expect(recent.list()).toEqual([]);
   });
 });
+
+describe('SetupFiles.openDropped', () => {
+  it('reads a file dropped on the window without asking, and lists it as used recently', async () => {
+    const { files, dialogs, recent } = make();
+
+    await expect(files.openDropped('/docs/dropped.json')).resolves.toEqual({
+      ok: true,
+      path: '/docs/dropped.json',
+      text: '{"format":"kairos-setup"}',
+    });
+    expect(dialogs.showOpenDialog).not.toHaveBeenCalled();
+    expect(recent.list()).toEqual(['/docs/dropped.json']);
+  });
+
+  it('refuses a dropped file too big to be a setup, without reading or listing it', async () => {
+    const { files, fs, recent } = make({}, { size: vi.fn(async () => MAX_SETUP_BYTES + 1) });
+
+    await expect(files.openDropped('/docs/movie.json')).resolves.toEqual({ ok: false, error: '大きすぎるファイルです（1 MB まで）' });
+    expect(fs.readFile).not.toHaveBeenCalled();
+    expect(recent.list()).toEqual([]);
+  });
+});

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { FakeRosClient } from './testing/FakeRosClient';
-import { fetchRosGraph, hasCompetingPublishers } from './rosGraph';
+import { fetchRosGraph, hasCompetingPublishers, nodeKind } from './rosGraph';
 
 type Details = Record<string, { publishing: string[]; subscribing: string[] }>;
 
@@ -239,5 +239,12 @@ describe('hasCompetingPublishers', () => {
   it('is false for /tf, which every node with a coordinate frame publishes on', () => {
     expect(hasCompetingPublishers({ name: '/tf', publishers: 3 })).toBe(false);
     expect(hasCompetingPublishers({ name: '/tf_static', publishers: 2 })).toBe(false);
+  });
+});
+
+describe('nodeKind', () => {
+  it('counts the world the diff drives run in among the devices', () => {
+    expect(nodeKind('/world')).toBe('device');
+    expect(nodeKind('/worlds/other')).toBe('external');
   });
 });

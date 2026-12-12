@@ -1,7 +1,7 @@
 import type { RosClient } from './types';
 
 /**
- * device: a virtual sensor or motor. controller: /safety_controller.
+ * device: a virtual sensor or motor, or the world the diff drives run in. controller: /safety_controller.
  * gui: rosbridge publishing what the user sends from the topic injector.
  * external: anything else, e.g. a node started with `ros2 run` or a microcontroller.
  */
@@ -68,6 +68,8 @@ const HIDDEN_TOPICS = new Set(['/rosout', '/parameter_events', '/client_count', 
 export function nodeKind(name: string): NodeKind {
   if (name === GUI_NODE) return 'gui';
   if (name === '/safety_controller') return 'controller';
+  // The room the diff drives run in comes and goes with the device manager, like a device.
+  if (name === '/world') return 'device';
   if (/^\/(sensors|motors|switches|leds|thermometers|light_sensors|converters|servos|buzzers|ultrasonics|imus|lidars|gps|steppers|bldc_motors|linear_actuators|diff_drives|color_sensors)\/[^/]+$/.test(name)) return 'device';
   return 'external';
 }

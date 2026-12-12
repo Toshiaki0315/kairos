@@ -5,7 +5,7 @@ import { DropHint } from './emulator/DropHint';
 import { EmulatorPane } from './emulator/EmulatorPane';
 import { withLocalCommands } from './emulator/setupCommands';
 import { MissionPanel } from './missions/MissionPanel';
-import { devicesFromGraph, hasSafetyController, safetyControllerInputs, safetyControllerOutputs } from './ros/devices';
+import { devicesFromGraph, hasSafetyController, hasWorld, safetyControllerInputs, safetyControllerOutputs } from './ros/devices';
 import { ROSBRIDGE_URL } from './ros/graph';
 import { RoslibRosClient } from './ros/RoslibRosClient';
 import type { ServiceCall } from './ros/types';
@@ -46,6 +46,7 @@ export function App() {
             connectionState={rosState}
             devices={devices}
             controllerRunning={nodeNames ? hasSafetyController(nodeNames) : false}
+            worldRunning={nodeNames ? hasWorld(nodeNames) : false}
             controllerOutputs={controllerOutputs}
             controllerInputs={controllerInputs}
             setupFiles={setupCommands.api}

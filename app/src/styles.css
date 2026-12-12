@@ -90,6 +90,10 @@ button.mode-mission { color: var(--orange); background: var(--orange-soft); bord
 /* The IMU's roll, pitch and yaw sliders start at the same place. */
 .angle-label { width: 3.5em; }
 .obstacle-label { width: 8em; }
+/* Which base a sensor is on and which way it looks: both controls start at the same place. */
+.mount-row { margin: 4px 0; }
+.mount-row .slider-label { width: 8em; white-space: nowrap; }
+.mount-row select { flex: 1; min-width: 0; }
 /* A GPS card's position: three number fields and the button that sets them. */
 .gps-position { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; margin-top: 6px; }
 .gps-field { display: flex; align-items: center; gap: 4px; }
@@ -250,6 +254,44 @@ path.diff-truth { fill: none; stroke: var(--muted); stroke-dasharray: 2 1.5; vec
 .tabs [role='tab'][aria-selected='true'] { color: var(--text); border-bottom-color: var(--accent); }
 .workbench [role='tabpanel'] { flex: 1; min-height: 0; overflow: auto; padding: 12px; }
 .workbench [role='tabpanel'][hidden] { display: none; }
+/* The driving world: the room from above, beside what the bases did in it and its pillars. */
+.world { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; font-size: 13px; }
+.world-view { flex: 3 1 260px; min-width: 0; max-width: 640px; }
+.world-side { flex: 2 1 250px; min-width: 0; }
+.world-intro { font-size: 13px; max-width: 640px; }
+.world-intro button { margin-top: 8px; }
+.world-map { display: block; width: 100%; aspect-ratio: 6.2 / 4.2; touch-action: none; }
+.world-map * { vector-effect: non-scaling-stroke; }
+.world-room { fill: var(--surface-2); stroke: var(--muted); stroke-width: 2; }
+.world-start { stroke: var(--muted); stroke-width: 1; }
+.world-pillar { fill: var(--orange-soft); stroke: var(--orange); stroke-width: 1.5; cursor: grab; }
+.world-pillar:focus-visible { outline: none; stroke: var(--text); stroke-width: 3; }
+.world-trail { fill: none; stroke: var(--muted); stroke-width: 1.5; }
+.world-base { fill: var(--accent); }
+.world-base.touching { fill: var(--red); }
+.world-heading { stroke: var(--text); stroke-width: 2; }
+.world-odom { fill: none; stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 3 3; }
+.world-scan { fill: none; stroke: var(--green); stroke-width: 3; stroke-linecap: round; }
+.world-cone { fill: var(--purple-soft); stroke: var(--purple); stroke-width: 1; }
+.world-base, .world-heading, .world-odom, .world-scan, .world-cone, .world-trail { pointer-events: none; }
+.world-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; font-size: 12px; color: var(--muted); margin: 6px 0 0; }
+.world-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+.world-key { display: inline-block; width: 11px; height: 11px; border-radius: 50%; }
+.world-key.truth { background: var(--accent); }
+.world-key.odom { border: 1.5px dashed var(--text); }
+.world-key.beams { background: var(--green); width: 6px; height: 6px; }
+.world-key.cone { background: var(--purple-soft); border: 1px solid var(--purple); border-radius: 2px; }
+.world-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.world-results { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.world-results th, .world-results td { text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.world-results th:first-child { text-align: left; white-space: normal; overflow-wrap: anywhere; }
+.world-results thead th { font-size: 12px; font-weight: normal; color: var(--muted); }
+.world-results .hit td:last-child { color: var(--red); font-weight: bold; }
+.world-pillars { margin: 10px 0 0; padding: 0; border: none; min-width: 0; }
+.world-pillars legend { padding: 0 0 4px; font-size: 12px; color: var(--muted); }
+.world-pillar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-bottom: 6px; }
+.world-pillar-row label { display: flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.world-pillar-row input { width: 58px; padding-left: 6px; padding-right: 2px; }
 .inspector-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .inspector-header > div { min-width: 0; overflow-wrap: anywhere; }
 .inspector-header button { flex-shrink: 0; white-space: nowrap; }

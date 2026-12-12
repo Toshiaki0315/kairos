@@ -11,6 +11,7 @@ export interface SetupBarProps {
   api: SetupFileApi;
   devices: DeviceNames | null;
   controllerRunning: boolean;
+  worldRunning: boolean;
   connected: boolean;
   /** Says what went wrong, or clears it with null. */
   onError: (message: string | null) => void;
@@ -31,7 +32,7 @@ const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
  * (which include their wiring) to a file, and loads such a file, or a sample, in their place.
  * Shows only how the last of these went.
  */
-export function SetupBar({ client, api, devices, controllerRunning, connected, onError, onLoaded }: SetupBarProps) {
+export function SetupBar({ client, api, devices, controllerRunning, worldRunning, connected, onError, onLoaded }: SetupBarProps) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState<Status | null>(null);
 
@@ -54,7 +55,7 @@ export function SetupBar({ client, api, devices, controllerRunning, connected, o
 
   /** Puts `setup` in place of the devices running, then says how many devices it brought. */
   const load = async (current: DeviceNames, setup: Setup, done: (count: number) => Status) => {
-    const problems = await applySetup(client, devicesInSetup(current, controllerRunning), setup);
+    const problems = await applySetup(client, devicesInSetup(current, controllerRunning, worldRunning), setup);
     onLoaded(setup);
     const failed = new Set(problems.filter((p) => p.includes('を追加できません')).map((p) => p.split(' を')[0]));
     setStatus(done(setup.devices.filter((d) => !failed.has(`${d.kind} ${d.name}`)).length));
@@ -63,7 +64,7 @@ export function SetupBar({ client, api, devices, controllerRunning, connected, o
 
   const save = () =>
     run(async (current) => {
-      const setup = await captureSetup(client, devicesInSetup(current, controllerRunning));
+      const setup = await captureSetup(client, devicesInSetup(current, controllerRunning, worldRunning));
       const result = await api.save(serializeSetup(setup));
       if (result.ok) setStatus({ text: `保存しました: ${fileName(result.path)}（デバイス ${setup.devices.length} 台）` });
       else if (!('canceled' in result)) onError(`保存できません: ${result.error}`);

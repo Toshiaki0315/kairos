@@ -92,6 +92,7 @@ test('every sample opens from the file menu without a problem', async ({ kairos,
     ['biped', '二足歩行ロボット', 9, '/servos/knee_r'],
     ['amr', '搬送ロボット', 8, '/linear_actuators/lift'],
     ['drone', 'ドローン', 11, '/bldc_motors/rear_r'],
+    ['drive', '走行テスト', 5, '/diff_drives/rover'],
   ] as const;
   await kairos.waitUntilReady();
   for (const [id, title, count, node] of samples) {

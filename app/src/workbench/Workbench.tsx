@@ -12,9 +12,11 @@ import { ServiceCaller } from './ServiceCaller';
 import { TfPanel } from './TfPanel';
 import { TimelinePanel } from './TimelinePanel';
 import { TopicInjector, type InjectorPreset } from './TopicInjector';
+import { WorldPanel } from './WorldPanel';
 
 type Tab =
   | 'inspector'
+  | 'world'
   | 'injector'
   | 'service'
   | 'action'
@@ -26,6 +28,7 @@ type Tab =
   | 'nodes';
 const TABS: { id: Tab; label: string }[] = [
   { id: 'inspector', label: 'インスペクタ' },
+  { id: 'world', label: '走行環境' },
   { id: 'injector', label: 'トピック送信' },
   { id: 'service', label: 'サービス呼び出し' },
   { id: 'action', label: 'アクション' },
@@ -36,6 +39,8 @@ const TABS: { id: Tab; label: string }[] = [
   { id: 'console', label: 'コンソール' },
   { id: 'nodes', label: 'ノード作成' },
 ];
+/** The tabs that need more room than the others: code, the launch file and its log, and the map. */
+const TALL: readonly Tab[] = ['nodes', 'launch', 'world'];
 
 export interface WorkbenchProps {
   client: RosClient;
@@ -54,6 +59,8 @@ export interface WorkbenchProps {
   historyOf?: (topic: string) => HistorySample[];
   /** Told of each service call that was answered in the service tab. */
   onServiceCalled?: (call: ServiceCall) => void;
+  /** Called after the driving world was started or ended, so the graph can be re-read right away. */
+  onDevicesChanged?: () => void;
   /** Runs commands in the ROS 2 container; defaults to the one the KaiRos app provides. */
   consoleApi?: ConsoleApi;
   /** Runs a Python node written in the app; defaults to the one the KaiRos app provides. */
@@ -62,7 +69,7 @@ export interface WorkbenchProps {
   launchApi?: LaunchApi;
 }
 
-/** Tabs under the graph: the inspector, the topic injector, service calls, actions, coordinate frames, a node timeline, what ros2 launch runs, parameters, a console and a node editor. */
+/** Tabs under the graph: the inspector, the driving world, the topic injector, service calls, actions, coordinate frames, a node timeline, what ros2 launch runs, parameters, a console and a node editor. */
 export function Workbench({
   client,
   connected,
@@ -76,6 +83,7 @@ export function Workbench({
   now,
   historyOf,
   onServiceCalled,
+  onDevicesChanged,
   consoleApi = window.kairos?.console,
   nodeRunnerApi = window.kairos?.nodes,
   launchApi = window.kairos?.launch,
@@ -88,10 +96,9 @@ export function Workbench({
     setTab('injector');
   };
 
-  // Writing code and reading the launch file and its log need more room than the other tabs:
-  // the graph above gives some of its own.
+  // The graph above gives some of its room to the tall tabs.
   return (
-    <section className={`workbench${tab === 'nodes' || tab === 'launch' ? ' tall' : ''}`} aria-label="ワークベンチ">
+    <section className={`workbench${TALL.includes(tab) ? ' tall' : ''}`} aria-label="ワークベンチ">
       <div className="tabs" role="tablist">
         {TABS.map(({ id, label }) => (
           <button
@@ -110,6 +117,9 @@ export function Workbench({
       {/* Every panel stays mounted so a running stream or a typed request survives switching tabs. */}
       <div role="tabpanel" id="workbench-panel-inspector" aria-labelledby="workbench-tab-inspector" hidden={tab !== 'inspector'}>
         <Inspector topic={selectedTopic} stats={stats} now={now} historyOf={historyOf} onSendTo={sendTo} />
+      </div>
+      <div role="tabpanel" id="workbench-panel-world" aria-labelledby="workbench-tab-world" hidden={tab !== 'world'}>
+        <WorldPanel client={client} connected={connected} active={tab === 'world'} nodes={nodeNames} onDevicesChanged={onDevicesChanged} />
       </div>
       <div role="tabpanel" id="workbench-panel-injector" aria-labelledby="workbench-tab-injector" hidden={tab !== 'injector'}>
         <TopicInjector client={client} connected={connected} topics={topics} preset={preset} />

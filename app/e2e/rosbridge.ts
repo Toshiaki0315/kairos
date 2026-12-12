@@ -31,6 +31,7 @@ interface DeviceList {
   bldc_motors: string[];
   linear_actuators: string[];
   diff_drives: string[];
+  worlds: string[];
 }
 
 interface DeviceResponse {
@@ -138,6 +139,7 @@ export class Rosbridge {
       ['linear_actuator', current.linear_actuators],
       ['diff_drive', current.diff_drives],
       ['controller', current.controllers],
+      ['world', current.worlds],
     ] as const;
     for (const [kind, names] of groups) {
       for (const name of names) await this.device('remove_device', kind, name);

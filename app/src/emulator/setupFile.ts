@@ -1,9 +1,10 @@
 import {
   addDevice,
   DEVICE_NAME_KEYS,
-  deviceNode,
+  nodeOfDevice,
   removeDevice,
   SAFETY_CONTROLLER_DEVICE,
+  WORLD_DEVICE,
   type DeviceKind,
   type DeviceNames,
   type HardwareKind,
@@ -42,7 +43,9 @@ export interface ApplyOptions {
   wait?: (ms: number) => Promise<void>;
 }
 
-const KINDS = new Set<string>([...Object.keys(DEVICE_NAME_KEYS), 'controller']);
+const KINDS = new Set<string>([...Object.keys(DEVICE_NAME_KEYS), 'controller', 'world']);
+/** The kinds there is one of at most, and the only name it can have. */
+const ONLY_NAMES: Partial<Record<string, string>> = { controller: SAFETY_CONTROLLER_DEVICE, world: WORLD_DEVICE };
 // The same rule as kairos_nodes/devices.py.
 const NAME = /^[a-z][a-z0-9_]{0,15}$/;
 /** Parameters every ROS node has, which say nothing about the device. */
@@ -52,20 +55,19 @@ const RETRY_MS = 300;
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
-function nodeOf({ kind, name }: DeviceRef): string {
-  return kind === 'controller' ? `/${SAFETY_CONTROLLER_DEVICE}` : deviceNode(kind, name);
-}
+const nodeOf = ({ kind, name }: DeviceRef) => nodeOfDevice(kind, name);
 
 function label({ kind, name }: DeviceRef): string {
   return `${kind} ${name}`;
 }
 
-/** The devices in the graph, kind by kind, with the safety controller last when it runs. */
-export function devicesInSetup(devices: DeviceNames, controllerRunning: boolean): DeviceRef[] {
+/** The devices in the graph, kind by kind, then the driving world and the safety controller if they run. */
+export function devicesInSetup(devices: DeviceNames, controllerRunning: boolean, worldRunning = false): DeviceRef[] {
   const found: DeviceRef[] = [];
   for (const [kind, key] of Object.entries(DEVICE_NAME_KEYS) as [HardwareKind, keyof DeviceNames][]) {
     for (const name of devices[key]) found.push({ kind, name });
   }
+  if (worldRunning) found.push({ kind: 'world', name: WORLD_DEVICE });
   if (controllerRunning) found.push({ kind: 'controller', name: SAFETY_CONTROLLER_DEVICE });
   return found;
 }
@@ -81,7 +83,7 @@ export function devicesRemovedBy(before: DeviceRef[], setup: Setup): DeviceRef[]
 export function withoutDevices(devices: DeviceNames, gone: DeviceRef[]): DeviceNames {
   const kept = { ...devices };
   for (const { kind, name } of gone) {
-    if (kind === 'controller') continue;
+    if (kind === 'controller' || kind === 'world') continue;
     const key = DEVICE_NAME_KEYS[kind];
     kept[key] = kept[key].filter((n) => n !== name);
   }
@@ -143,9 +145,8 @@ export function parseSetup(text: string): ParsedSetup {
     if (!isRecord(entry)) return { ok: false, error: `${where}: 形が違います` };
     const { kind, name, parameters = {} } = entry;
     if (typeof kind !== 'string' || !KINDS.has(kind)) return { ok: false, error: `${where}: 種類 ${String(kind)} は使えません` };
-    const nameOk =
-      typeof name === 'string' && (kind === 'controller' ? name === SAFETY_CONTROLLER_DEVICE : NAME.test(name));
-    if (!nameOk) return { ok: false, error: `${where}: 名前 ${String(name)} は使えません` };
+    const onlyName = ONLY_NAMES[kind];
+    if (typeof name !== 'string' || (onlyName === undefined ? !NAME.test(name) : name !== onlyName)) return { ok: false, error: `${where}: 名前 ${String(name)} は使えません` };
     const key = `${kind}/${name}`;
     if (seen.has(key)) return { ok: false, error: `${where}: ${kind} ${name} が 2 回あります` };
     seen.add(key);
@@ -179,7 +180,8 @@ async function setWithRetries(
 
 /**
  * Removes the devices running now, adds those of the setup and sets their parameters. Returns what
- * could not be done; the rest goes ahead.
+ * could not be done; the rest goes ahead. The safety controller drives whatever it finds, so it
+ * comes last, when the others are as the setup says.
  */
 export async function applySetup(
   client: RosClient,
@@ -195,23 +197,27 @@ export async function applySetup(
       problems.push(`${label(device)} を削除できません: ${errorMessage(e)}`);
     }
   }
-  const added: SetupDevice[] = [];
-  for (const device of setup.devices) {
-    try {
-      await addDevice(client, device.kind, device.name);
-      added.push(device);
-    } catch (e) {
-      problems.push(`${label(device)} を追加できません: ${errorMessage(e)}`);
-    }
-  }
-  for (const device of added) {
-    for (const [name, value] of Object.entries(device.parameters)) {
+  const start = async (devices: SetupDevice[]) => {
+    const added: SetupDevice[] = [];
+    for (const device of devices) {
       try {
-        await setWithRetries(client, nodeOf(device), name, value, retries, wait);
+        await addDevice(client, device.kind, device.name);
+        added.push(device);
       } catch (e) {
-        problems.push(`${label(device)} のパラメータ ${name}: ${errorMessage(e)}`);
+        problems.push(`${label(device)} を追加できません: ${errorMessage(e)}`);
       }
     }
-  }
+    for (const device of added) {
+      for (const [name, value] of Object.entries(device.parameters)) {
+        try {
+          await setWithRetries(client, nodeOf(device), name, value, retries, wait);
+        } catch (e) {
+          problems.push(`${label(device)} のパラメータ ${name}: ${errorMessage(e)}`);
+        }
+      }
+    }
+  };
+  await start(setup.devices.filter(({ kind }) => kind !== 'controller'));
+  await start(setup.devices.filter(({ kind }) => kind === 'controller'));
   return problems;
 }

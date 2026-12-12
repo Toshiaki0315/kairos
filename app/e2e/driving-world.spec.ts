@@ -1,0 +1,119 @@
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { chooseMenuItem, expect, test } from './fixtures';
+
+// The driving world: diff drives run in a room with pillars, and the sensors on them measure it.
+
+test('the driving test hits the pillar with a stop distance of 20 cm, and stops short of it with 60 cm', async ({ kairos, electronApp }) => {
+  await chooseMenuItem(electronApp, 'sample-drive');
+  await expect(kairos.page.getByRole('status')).toHaveText('サンプル「走行テスト」を読み込みました（デバイス 5 台）', { timeout: 30_000 });
+  expect(await kairos.page.getByRole('alert').allTextContents()).toEqual([]);
+  const panel = await kairos.openTab('走行環境');
+  const [gap, lowest, hits] = [0, 1, 2].map((i) => panel.getByRole('row', { name: /^rover/ }).getByRole('cell').nth(i));
+
+  // 0.2 s of delay, and 0.5 m/s² to brake with from 0.5 m/s: it needs about 45 cm.
+  await expect(gap).toHaveText('接触');
+  await expect(lowest).toHaveText('0.0 cm');
+  await expect(hits).toHaveText('1 回');
+
+  await kairos.setRange('しきい値', 60);
+  await kairos.button('最初の位置に戻す').click();
+  await expect(hits).toHaveText('0 回');
+  // What the sensors on it see is drawn with it.
+  await expect(panel.getByTestId('world-scan-top')).toBeAttached();
+  await expect(panel.getByTestId('world-cone-front')).toBeAttached();
+
+  // It stops once its sensor is within 60 cm, and rolls on for up to 45 cm.
+  const base = kairos.diffDrive('rover').getByTestId('diff-twist-rover');
+  await expect.poll(async () => parseFloat((await lowest.textContent()) ?? '')).toBeLessThan(60);
+  await expect(base).toHaveText(/前進 0\.00 m\/s/);
+  await expect(lowest).toHaveText(/^(1[2-9]|2\d)\.\d cm$/);
+  await expect(hits).toHaveText('0 回');
+});
+
+test('the room is started and ended in its tab, and moving a pillar changes what a sensor on a base sees', async ({ kairos }) => {
+  await kairos.button('安全制御を停止').click();
+  await kairos.addDevice('diff_drive', 'rover');
+  await kairos.addDevice('ultrasonic', 'front');
+  const card = kairos.ultrasonic('front');
+  const range = card.getByTestId('ultrasonic-range-front');
+  await expect(range).toHaveText('1.000 m');
+  await kairos.label('超音波距離センサー front を載せる先').selectOption('rover');
+  await expect(card).toContainText('走行環境がないので、何も映らない');
+  await expect(range).toHaveText('範囲外');
+  await expect(kairos.label('超音波距離センサー front の距離')).toBeDisabled();
+
+  const panel = await kairos.openTab('走行環境');
+  await kairos.button('走行環境を始める').click();
+  // From the edge of the base (0.18 m) to the near side of the pillar (1.5 - 0.25 m).
+  await expect(range).toHaveText('1.070 m');
+  await expect(kairos.graph).toContainText('/world/rover/clearance');
+  await expect(panel.getByRole('row', { name: /^rover/ }).getByRole('cell').first()).toHaveText('107.0 cm');
+
+  // Dragged 0.5 m nearer.
+  const pillar = panel.getByRole('button', { name: /^柱 1（/ });
+  await pillar.scrollIntoViewIfNeeded();
+  const box = (await pillar.boundingBox())!;
+  const metre = box.width / 0.5;
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
+  await kairos.page.mouse.move(x, y);
+  await kairos.page.mouse.down();
+  await kairos.page.mouse.move(x - 0.2 * metre, y);
+  await kairos.page.mouse.move(x - 0.5 * metre, y);
+  await kairos.page.mouse.up();
+  await expect(pillar).toHaveAccessibleName('柱 1（x 1.00 m・y 0.00 m・半径 0.25 m）');
+  await expect(range).toHaveText('0.570 m');
+
+  // Looking to the left: the wall is 2 m from the middle.
+  await kairos.setRange('超音波距離センサー front の取り付ける向き', 90);
+  await expect(range).toHaveText('1.820 m');
+
+  // Without any pillar, straight ahead is the wall at 3 m.
+  await kairos.button('柱 1 を削除').click();
+  await kairos.setRange('超音波距離センサー front の取り付ける向き', 0);
+  await expect(range).toHaveText('2.820 m');
+
+  await kairos.button('走行環境を終える').click();
+  await expect(kairos.button('走行環境を始める')).toBeVisible();
+  await expect(range).toHaveText('範囲外');
+});
+
+test('a setup with the room comes back with its pillars and the sensors on their base', async ({ kairos, electronApp }) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'kairos-setup-'));
+  const file = path.join(dir, 'room.json');
+  try {
+    await electronApp.evaluate(({ dialog }, picked) => {
+      dialog.showSaveDialog = (async () => ({ canceled: false, filePath: picked })) as typeof dialog.showSaveDialog;
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [picked] })) as typeof dialog.showOpenDialog;
+    }, file);
+    await kairos.button('安全制御を停止').click();
+    await kairos.addDevice('diff_drive', 'rover');
+    await kairos.addDevice('lidar', 'top');
+    await kairos.label('LiDAR top を載せる先').selectOption('rover');
+    const panel = await kairos.openTab('走行環境');
+    await kairos.button('走行環境を始める').click();
+    await kairos.button('柱を追加').click();
+    await kairos.label('柱 1 の x').fill('0.9');
+    await expect(kairos.lidar('top').getByTestId('lidar-front-top')).toHaveText('0.650 m');
+
+    await chooseMenuItem(electronApp, 'setup-save');
+    await expect(kairos.page.getByRole('status')).toHaveText('保存しました: room.json（デバイス 5 台）');
+    const saved = JSON.parse(await readFile(file, 'utf8')) as { devices: { kind: string; parameters: { pillars?: string[] } }[] };
+    const world = saved.devices.find(({ kind }) => kind === 'world');
+    expect(world?.parameters.pillars).toHaveLength(2);
+
+    await kairos.button('走行環境を終える').click();
+    await expect(kairos.button('走行環境を始める')).toBeVisible();
+    await kairos.label('LiDAR top を載せる先').selectOption('');
+
+    await chooseMenuItem(electronApp, 'setup-open');
+    await expect(kairos.page.getByRole('status')).toHaveText('読み込みました: room.json（デバイス 5 台）', { timeout: 30_000 });
+    await expect(kairos.page.getByRole('alert')).toHaveCount(0);
+    await expect(panel.getByRole('button', { name: /^柱 \d（/ })).toHaveCount(2);
+    await expect(kairos.label('LiDAR top を載せる先')).toHaveValue('rover');
+    await expect(kairos.lidar('top').getByTestId('lidar-front-top')).toHaveText('0.650 m');
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

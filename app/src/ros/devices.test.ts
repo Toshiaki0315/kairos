@@ -3,11 +3,14 @@ import { FakeRosClient } from './testing/FakeRosClient';
 import {
   addDevice,
   buzzerTopic,
+  clearanceTopic,
   converterInputTopic,
   converterOutputTopic,
   deviceNode,
   devicesFromGraph,
   hasSafetyController,
+  hasWorld,
+  nodeOfDevice,
   safetyControllerInputs,
   safetyControllerOutputs,
   ledTopic,
@@ -274,5 +277,19 @@ describe('resolveTopic', () => {
     expect(resolveTopic('/sensors/front', '~')).toBe('/sensors/front');
     expect(resolveTopic('/sensors/front', 'raw')).toBe('/sensors/raw');
     expect(resolveTopic('/motors/main', '/custom/cmd')).toBe('/custom/cmd');
+  });
+});
+
+describe('the driving world', () => {
+  it('is the node /world', () => {
+    expect(hasWorld(['/diff_drives/rover', '/world'])).toBe(true);
+    expect(hasWorld(['/diff_drives/rover', '/worlds/a'])).toBe(false);
+    expect(nodeOfDevice('world', 'world')).toBe('/world');
+    expect(nodeOfDevice('controller', 'safety_controller')).toBe('/safety_controller');
+    expect(nodeOfDevice('led', 'desk')).toBe('/leds/desk');
+  });
+
+  it('tells how near a base came on a topic of its own', () => {
+    expect(clearanceTopic('rover')).toBe('/world/rover/clearance');
   });
 });

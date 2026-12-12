@@ -3,6 +3,7 @@ import { deviceNode, lidarTopic } from '../ros/devices';
 import { MessageTypes, type LaserScanMessage } from '../ros/graph';
 import type { RosClient } from '../ros/types';
 import { SensorImperfections } from './ImperfectionSliders';
+import { MountEditor, useMount } from './MountEditor';
 import { RemapEditor } from './RemapEditor';
 import { useDeviceTopic } from './useDeviceTopic';
 import { useNumberParameter } from './useNumberParameter';
@@ -11,9 +12,15 @@ export interface LidarCardProps {
   client: RosClient;
   name: string;
   connected: boolean;
+  /** The diff drives it can be put on. */
+  bases?: readonly string[];
+  /** Whether the room they run in is there. */
+  worldRunning?: boolean;
   onError: (message: string) => void;
   onRemove: () => void;
 }
+
+const NO_BASES: readonly string[] = [];
 
 /** Half the drawing's width, in its own units; range_max reaches the edge. */
 const RADIUS = 100;
@@ -39,10 +46,11 @@ function frontRange(scan: LaserScanMessage): number | null | undefined {
  * sees; the card draws the sensor_msgs/LaserScan it sends, one point per beam, and says how the
  * scan was taken.
  */
-export function LidarCard({ client, name, connected, onError, onRemove }: LidarCardProps) {
+export function LidarCard({ client, name, connected, bases = NO_BASES, worldRunning = false, onError, onRemove }: LidarCardProps) {
   const node = deviceNode('lidar', name);
   const device = `LiDAR ${name}`;
   const [topic, remap] = useDeviceTopic(client, node, lidarTopic(name), connected, onError);
+  const [mount, setMount] = useMount(client, node, connected, onError);
   const [angle, setAngle] = useNumberParameter(client, node, 'obstacle_angle', 0, connected, onError);
   const [distance, setDistance] = useNumberParameter(client, node, 'obstacle_distance', 1, connected, onError);
   // A scan belongs to the topic it came from, so remapping shows "—" until the new topic speaks.
@@ -79,7 +87,7 @@ export function LidarCard({ client, name, connected, onError, onRemove }: LidarC
           max={180}
           step={1}
           value={angle}
-          disabled={!connected}
+          disabled={!connected || mount !== ''}
           aria-label={`${device} の障害物の向き`}
           onChange={(e) => setAngle(Number(e.target.value))}
         />
@@ -93,12 +101,13 @@ export function LidarCard({ client, name, connected, onError, onRemove }: LidarC
           max={1.5}
           step={0.05}
           value={distance}
-          disabled={!connected}
+          disabled={!connected || mount !== ''}
           aria-label={`${device} の障害物までの距離`}
           onChange={(e) => setDistance(Number(e.target.value))}
         />
         <span className="value">{distance.toFixed(2)} m</span>
       </label>
+      <MountEditor device={device} mount={mount} onMount={setMount} bases={bases} worldRunning={worldRunning} connected={connected} />
       <SensorImperfections client={client} node={node} device={device} connected={connected} onError={onError} />
       <svg
         className="scan"
@@ -125,7 +134,10 @@ export function LidarCard({ client, name, connected, onError, onRemove }: LidarC
           : `${scan.ranges.length} 本・角度の刻み ${((scan.angle_increment * 180) / Math.PI).toFixed(2)}°（${scan.angle_increment.toFixed(4)} rad）・測れる距離 ${scan.range_min.toFixed(2)}〜${scan.range_max.toFixed(2)} m・範囲外 ${outOfRange} 本（null）・座標系 ${scan.header.frame_id}`}
       </p>
       <p className="device-note">
-        LiDAR は 6 m × 4 m の部屋の真ん中で、上（+x）を向いている。1 通の ranges に、angle_min から angle_increment
+        {mount === ''
+          ? 'LiDAR は 6 m × 4 m の部屋の真ん中で、上（+x）を向いている。'
+          : '図の上は、車体の正面の向き。'}
+        1 通の ranges に、angle_min から angle_increment
         ずつ回した向きの距離が並ぶ。図は、その向きと距離から点を打ったもの。外の円は range_max。部屋の四隅は range_max
         より遠いので inf になり、rosbridge では null で届く。
       </p>

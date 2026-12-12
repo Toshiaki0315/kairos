@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { RosGraph } from '../ros/rosGraph';
 import { SAMPLES } from '../emulator/samples';
 import { deviceGraph } from '../test/rosGraphFixtures';
-import type { ParameterValue } from '../ros/types';
+import type { ParameterValue, ServiceCall } from '../ros/types';
 import {
   EMERGENCY_STOP_TOPIC,
   MISSION_GROUPS,
@@ -25,6 +25,7 @@ function snapshot(
   latest: Record<string, Sample> = {},
   parameters: Record<string, ParameterValue> = {},
   first: Record<string, Sample> = {},
+  serviceCalls: ServiceCall[] = [],
 ): MissionSnapshot {
   return {
     graph,
@@ -32,6 +33,7 @@ function snapshot(
     first: new Map(Object.entries(first)),
     staticFrames: new Map(),
     parameters: new Map(Object.entries(parameters)),
+    serviceCalls,
     now: NOW,
   };
 }
@@ -78,7 +80,7 @@ function withDevices(graph: RosGraph, ...wiring: Wiring[]): RosGraph {
 const on = (data: boolean) => ({ data });
 
 describe('missions', () => {
-  it('are twenty-one, each with a goal, what it teaches and at least one hint', () => {
+  it('are twenty-three, each with a goal, what it teaches and at least one hint', () => {
     expect(MISSIONS.map((m) => m.id)).toEqual([
       'add-sensor',
       'obstacle-stop',
@@ -92,6 +94,8 @@ describe('missions', () => {
       'parking-alarm',
       'own-driver',
       'farther-stop',
+      'service-add',
+      'service-refused',
       'action-goal',
       'action-cancel',
       'static-frame',
@@ -818,6 +822,48 @@ describe('missions', () => {
   });
 });
 
+describe('service missions', () => {
+  const ADD = '/device_manager/add_device';
+  const call = (request: Record<string, unknown>, response: unknown, service = ADD): ServiceCall => ({ service, request, response });
+  const added = call({ kind: 'sensor', name: 'rear' }, { success: true, message: 'added sensor rear' });
+  const refused = call({ kind: 'sensor', name: 'front' }, { success: false, message: 'sensor "front" already exists' });
+  const after = (sensors: string[], ...calls: ServiceCall[]) => snapshot(deviceGraph(sensors, ['main']), {}, {}, {}, calls);
+
+  describe('service-add', () => {
+    it('is complete once a sensor that a service call added is in the graph', () => {
+      expect(complete('service-add', after(['front', 'rear'], added))).toBe(true);
+    });
+
+    it('is not complete before the sensor shows up, or when it was added with the button', () => {
+      expect(complete('service-add', after(['front'], added))).toBe(false);
+      expect(complete('service-add', after(['front', 'rear']))).toBe(false);
+    });
+
+    it('is not complete when the call was refused, though a sensor of that name is there', () => {
+      expect(complete('service-add', after(['front'], refused))).toBe(false);
+    });
+
+    it('needs a distance sensor, added by add_device', () => {
+      const motor = call({ kind: 'motor', name: 'main' }, { success: true, message: '' });
+      const removed = call({ kind: 'sensor', name: 'front' }, { success: true, message: '' }, '/device_manager/remove_device');
+      expect(complete('service-add', after(['front'], motor, removed))).toBe(false);
+    });
+  });
+
+  describe('service-refused', () => {
+    it('is complete once add_device answered that it did not add the device', () => {
+      expect(complete('service-refused', after(['front'], refused))).toBe(true);
+      expect(complete('service-refused', after(['front'], refused, added))).toBe(true);
+    });
+
+    it('is not complete while every call was granted, or another service refused', () => {
+      const other = call({}, { success: false, message: 'no' }, '/my_node/reset');
+      expect(complete('service-refused', after(['front']))).toBe(false);
+      expect(complete('service-refused', after(['front', 'rear'], added, other))).toBe(false);
+    });
+  });
+});
+
 describe('MISSION_GROUPS', () => {
   it('puts every mission in one group, in the order of MISSIONS', () => {
     expect(MISSION_GROUPS.flatMap((g) => g.missions)).toEqual(MISSIONS.map((m) => m.id));
@@ -827,7 +873,7 @@ describe('MISSION_GROUPS', () => {
     expect(MISSION_GROUPS.map((g) => [g.title, g.missions.length])).toEqual([
       ['トピックの基本', 5],
       ['デバイスを組み合わせる', 5],
-      ['ワークベンチを使う', 5],
+      ['ワークベンチを使う', 7],
       ['サンプルと応用', 6],
     ]);
   });

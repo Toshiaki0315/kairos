@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
 import { ServiceCaller } from './ServiceCaller';
 
@@ -81,5 +81,26 @@ describe('ServiceCaller', () => {
     setup({ connected: false });
     pick('/device_manager/list_devices');
     expect(callButton()).toBeDisabled();
+  });
+
+  it('reports each call that was answered, refused or not, but none that failed', async () => {
+    const client = new FakeRosClient();
+    const onCalled = vi.fn();
+    render(<ServiceCaller client={client} connected services={SERVICES} onCalled={onCalled} />);
+    client.services.set('/device_manager/add_device', () => ({ success: false, message: 'already exists' }));
+
+    pick('/device_manager/add_device');
+    fireEvent.click(callButton());
+    await waitFor(() => expect(onCalled).toHaveBeenCalledTimes(1));
+    expect(onCalled).toHaveBeenCalledWith({
+      service: '/device_manager/add_device',
+      request: { kind: 'sensor', name: 'rear' },
+      response: { success: false, message: 'already exists' },
+    });
+
+    pick('/device_manager/list_devices');
+    fireEvent.click(callButton());
+    await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument());
+    expect(onCalled).toHaveBeenCalledTimes(1);
   });
 });

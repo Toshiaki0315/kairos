@@ -59,7 +59,7 @@ describe('MissionPanel', () => {
       '4. 制御ノードなしで動かす',
       '5. つなぎ変える',
     ]);
-    expect(within(groups[3]).getByRole('option', { name: '21. モーターが自分で止まる' })).toBeInTheDocument();
+    expect(within(groups[3]).getByRole('option', { name: '23. モーターが自分で止まる' })).toBeInTheDocument();
   });
 
   it('steps to the previous and the next mission, done or not, and stops at either end', () => {
@@ -78,7 +78,7 @@ describe('MissionPanel', () => {
     fireEvent.click(previous);
     expect(missionOption(/^1\. センサーを増やす/).selected).toBe(true);
 
-    pick(/^21\. /);
+    pick(/^23\. /);
     expect(next).toBeDisabled();
     expect(previous).toBeEnabled();
   });
@@ -211,6 +211,22 @@ describe('MissionPanel', () => {
     await tick();
 
     expect(within(detail()).getByText('達成！')).toBeInTheDocument();
+  });
+
+  it('completes a mission from a service call made in the workbench', async () => {
+    const client = new FakeRosClient();
+    const refused = {
+      service: '/device_manager/add_device',
+      request: { kind: 'sensor', name: 'front' },
+      response: { success: false, message: 'already exists' },
+    };
+    const { rerender } = render(<MissionPanel client={client} graph={ONE_SENSOR} serviceCalls={[]} />);
+    await tick();
+    expect(missionOption(/断られた返事を読む$/)).toBeInTheDocument();
+
+    rerender(<MissionPanel client={client} graph={ONE_SENSOR} serviceCalls={[refused]} />);
+    await tick();
+    expect(missionOption(/断られた返事を読む（達成）$/)).toBeInTheDocument();
   });
 
   it('clears the record', async () => {

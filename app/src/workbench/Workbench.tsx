@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ConsoleApi, LaunchApi, NodeRunnerApi } from '../../electron/ipc';
-import type { RosClient } from '../ros/types';
+import type { RosClient, ServiceCall } from '../ros/types';
 import { Inspector } from '../visualizer/Inspector';
 import type { HistorySample, TopicStats } from '../visualizer/TopicMonitor';
 import { ActionPanel } from './ActionPanel';
@@ -52,6 +52,8 @@ export interface WorkbenchProps {
   now?: number;
   /** The recent messages of a topic, for the inspector's value chart. */
   historyOf?: (topic: string) => HistorySample[];
+  /** Told of each service call that was answered in the service tab. */
+  onServiceCalled?: (call: ServiceCall) => void;
   /** Runs commands in the ROS 2 container; defaults to the one the KaiRos app provides. */
   consoleApi?: ConsoleApi;
   /** Runs a Python node written in the app; defaults to the one the KaiRos app provides. */
@@ -73,6 +75,7 @@ export function Workbench({
   stats,
   now,
   historyOf,
+  onServiceCalled,
   consoleApi = window.kairos?.console,
   nodeRunnerApi = window.kairos?.nodes,
   launchApi = window.kairos?.launch,
@@ -112,7 +115,7 @@ export function Workbench({
         <TopicInjector client={client} connected={connected} topics={topics} preset={preset} />
       </div>
       <div role="tabpanel" id="workbench-panel-service" aria-labelledby="workbench-tab-service" hidden={tab !== 'service'}>
-        <ServiceCaller client={client} connected={connected} services={services} />
+        <ServiceCaller client={client} connected={connected} services={services} onCalled={onServiceCalled} />
       </div>
       <div role="tabpanel" id="workbench-panel-action" aria-labelledby="workbench-tab-action" hidden={tab !== 'action'}>
         <ActionPanel client={client} connected={connected} actions={actions} />

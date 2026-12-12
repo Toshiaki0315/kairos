@@ -1,7 +1,7 @@
 import { MessageTypes } from '../ros/graph';
 import type { RosGraph, RosGraphNode } from '../ros/rosGraph';
 import type { TfTree } from '../ros/tf';
-import type { ParameterValue } from '../ros/types';
+import type { ParameterValue, ServiceCall } from '../ros/types';
 
 /**
  * Learning missions: small goals checked against what is really happening in ROS,
@@ -9,6 +9,7 @@ import type { ParameterValue } from '../ros/types';
  */
 
 export const EMERGENCY_STOP_TOPIC = '/emergency_stop';
+const ADD_DEVICE = '/device_manager/add_device';
 const CONTROLLER = '/safety_controller';
 /** The safety controller's default threshold (cm). */
 const STOP_DISTANCE = 20;
@@ -34,6 +35,8 @@ export interface MissionSnapshot {
   staticFrames: TfTree;
   /** The last value read of each watched parameter, by `<node>:<name>`. */
   parameters: ReadonlyMap<string, ParameterValue>;
+  /** Calls answered in the service tab since the missions started looking, oldest first. */
+  serviceCalls: readonly ServiceCall[];
   now: number;
 }
 
@@ -210,6 +213,12 @@ function controllerThreshold(s: MissionSnapshot): number | undefined {
 function controllerSensorTimeout(s: MissionSnapshot): number | undefined {
   return asNumber(s.parameters.get(parameterKey({ node: CONTROLLER, name: 'sensor_timeout' })));
 }
+
+/** kairos_interfaces/srv/AddDevice calls whose answer says the device was added, or that it was not. */
+const addDeviceCalls = (s: MissionSnapshot, success: boolean) =>
+  s.serviceCalls.filter(
+    (call) => call.service === ADD_DEVICE && (call.response as { success?: unknown } | null)?.success === success,
+  );
 
 function emergencyStopOn(s: MissionSnapshot): boolean {
   // The controller keeps the last value it got, so an old `true` still holds the brake.
@@ -434,6 +443,35 @@ export const MISSIONS: readonly Mission[] = [
     },
   },
   {
+    id: 'service-add',
+    title: 'サービスでセンサーを足す',
+    goal: '「サービス呼び出し」タブで /device_manager/add_device を呼び出して、距離センサーを 1 台足す。',
+    learn: 'サービスは、相手を決めて頼み（リクエスト）、返事（レスポンス）を 1 つ受け取る仕組み。トピックは送りっぱなしで、届いたかどうかも分からない。Emulator の「追加」ボタンも、中で同じサービスを呼んでいる。',
+    hints: [
+      'ワークベンチの「サービス呼び出し」タブで /device_manager/add_device を選ぶ。リクエストの例 { "kind": "sensor", "name": "rear" } が入る。',
+      'rear という距離センサーがもういるときは、name を left など別の名前に変える。',
+      '「呼び出す」を押す。レスポンスに "success": true が返り、Emulator とグラフに新しいセンサーが現れる。',
+    ],
+    isComplete: (s) => {
+      const sensors = new Set(devices(s.graph, 'sensors').map((n) => n.name));
+      return addDeviceCalls(s, true).some(
+        ({ request }) => request.kind === 'sensor' && sensors.has(`/sensors/${String(request.name)}`),
+      );
+    },
+  },
+  {
+    id: 'service-refused',
+    title: '断られた返事を読む',
+    goal: '「サービス呼び出し」タブで、もう使っている名前のデバイスを足そうとして、断られた理由をレスポンスから読む。',
+    learn: '呼び出しが届いて返事が来たことと、頼みが通ったことは別。返事の中身（success と message）を見て、はじめて結果が分かる。頼む側のプログラムは、断られたときの動きも決めておく。',
+    hints: [
+      '/device_manager/add_device のリクエストの name を、いま動いているデバイスの名前にする（例: { "kind": "sensor", "name": "front" }）。',
+      '「呼び出す」を押すと、レスポンスに "success": false と、断られた理由（message）が入る。',
+      '呼び出しログには「成功」と出る。返事が届いたという意味で、頼みが通ったという意味ではない。',
+    ],
+    isComplete: (s) => addDeviceCalls(s, false).length > 0,
+  },
+  {
     id: 'action-goal',
     title: 'アクションでサーボを動かす',
     goal: '「アクション」タブで、サーボにゴール（目標の角度）を送り、腕がそこへ着くまで見届ける。',
@@ -647,7 +685,18 @@ export const MISSIONS: readonly Mission[] = [
 export const MISSION_GROUPS: readonly { title: string; missions: readonly string[] }[] = [
   { title: 'トピックの基本', missions: ['add-sensor', 'obstacle-stop', 'emergency-stop', 'drive-without-controller', 'rewire'] },
   { title: 'デバイスを組み合わせる', missions: ['switch-led', 'heat-lamp', 'servo-follow', 'doorbell', 'parking-alarm'] },
-  { title: 'ワークベンチを使う', missions: ['own-driver', 'farther-stop', 'action-goal', 'action-cancel', 'static-frame'] },
+  {
+    title: 'ワークベンチを使う',
+    missions: [
+      'own-driver',
+      'farther-stop',
+      'service-add',
+      'service-refused',
+      'action-goal',
+      'action-cancel',
+      'static-frame',
+    ],
+  },
   {
     title: 'サンプルと応用',
     missions: ['car-early-brake', 'amr-red-mark', 'drone-throttle', 'sonar-stop', 'quiet-sensor', 'motor-timeout'],

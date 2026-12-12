@@ -3,7 +3,7 @@ import { SAMPLES } from '../emulator/samples';
 import type { RosGraph } from '../ros/rosGraph';
 import type { RosClient } from '../ros/types';
 import { TF_MESSAGE_TYPE, TF_STATIC_TOPIC, applyTfMessage, type TfMessage, type TfTree } from '../ros/tf';
-import type { ParameterValue } from '../ros/types';
+import type { ParameterValue, ServiceCall } from '../ros/types';
 import { MISSION_GROUPS, MISSIONS, parameterKey, watchedParameters, watchedTopics, type Sample } from './missions';
 
 export const MISSION_STORAGE_KEY = 'kairos.missions.completed';
@@ -30,15 +30,19 @@ export interface MissionPanelProps {
   client: RosClient;
   /** null while disconnected: nothing is checked then. */
   graph: RosGraph | null;
+  /** Calls answered in the service tab while this panel is shown. */
+  serviceCalls?: readonly ServiceCall[];
   /** Opens a sample in place of the devices running; missing where samples cannot be opened. */
   onOpenSample?: (id: string) => void;
 }
+
+const NO_CALLS: readonly ServiceCall[] = [];
 
 /**
  * Shows the learning missions and checks them against the live graph and the messages on the
  * devices' topics. A mission stays completed once its goal was met, also across restarts.
  */
-export function MissionPanel({ client, graph, onOpenSample }: MissionPanelProps) {
+export function MissionPanel({ client, graph, serviceCalls = NO_CALLS, onOpenSample }: MissionPanelProps) {
   const [completed, setCompleted] = useState<ReadonlySet<string>>(loadCompleted);
   const [selectedId, setSelectedId] = useState(MISSIONS[0].id);
   const [hintsShown, setHintsShown] = useState(0);
@@ -123,6 +127,7 @@ export function MissionPanel({ client, graph, onOpenSample }: MissionPanelProps)
       first: first.current,
       staticFrames: staticFrames.current,
       parameters: parameters.current,
+      serviceCalls,
       now: Date.now(),
     };
     const newlyDone = MISSIONS.filter((m) => !completed.has(m.id) && m.isComplete(snapshot));

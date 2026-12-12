@@ -154,6 +154,8 @@ npm install
 make dev
 ```
 
+`app/electron/` のファイルを変更すると Electron が再起動しますが、ROS 2 コンテナは動いたままです（コンソールやノード作成で実行中のコマンドは止まります）。アプリを終了すると（Cmd+Q）、いつもどおり ROS 2 コンテナも止まります。KaiRos が起動した Colima は、Electron が再起動したあとは「自分で起動した」ことを覚えていないので、終了時の確認は出ず、動いたままになります。
+
 依存パッケージが入っていないとき（`package-lock.json` が変わったときも）は、先に `npm ci` を自動で実行します。
 
 macOS のメニューバーに「Electron」ではなく「KaiRos」と出るように、開発モードは起動の前に `app/node_modules/electron` の `Electron.app` の名前（`Info.plist`）を KaiRos に書き換え、アドホック署名をし直します（`app/scripts/dev-app-name.mjs`。名前がすでに KaiRos なら何もしません）。`npm ci` で元に戻っても、次の `make dev` でまた書き換えます。

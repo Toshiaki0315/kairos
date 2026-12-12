@@ -53,12 +53,13 @@ export interface CommandRunner {
   - アプリ起動時に呼び、CLI や前回のセッションで起動済みのスタックを検出する。
 
 ## 6. アプリ終了時の処理（`electron/quitFlow.ts`）
-Cmd+Q などでアプリを終了するとき、`before-quit` で終了を保留して `shutdownBackend()` を実行し、完了後に終了する。
+Cmd+Q などでアプリを終了するとき、`before-quit` で終了を保留して `shutdownBackend()` を実行し、完了後に終了する（`createQuitHandler()`。2 回目の `app.quit()` は `setImmediate` で次のターンに回す。`before-quit` の発火中に呼ぶと、ウインドウだけが閉じてアプリが残るため）。
 1. `didStartColima()` が `true` の場合だけ、確認ダイアログ「Colima も終了しますか？」を出す。`otherRunningContainers()` が空でなければ、一緒に停止するコンテナ名をダイアログに表示する。
 2. `stop()` で ROS 2 スタックを停止する（ダイアログの回答にかかわらず常に実行）。
 3. ダイアログで「Colima も終了する」を選んだ場合だけ `stopColima()` を実行する。「Colima は終了しない」を選んだ場合、Colima は動かしたままにする。
 - `stop()` や `stopColima()` が失敗しても、アプリの終了は続行する。
 - 環境変数 `KAIROS_KEEP_BACKEND_ON_QUIT=1` を指定すると、何も停止せずに終了する（ROS 2 スタックを共有する E2E テスト用）。
+- `make dev` で開発サーバーが Electron を再起動するときも、何も停止しない（`electron/devRestart.ts`）。vite-plugin-electron は SIGTERM で再起動し、アプリからは普通の終了と見分けがつかない。そこで `vite.config.ts` の `onstart` が、先に IPC で `kairos:dev-restart` を送る。アプリはコンテナの中で実行中のコマンドを止めてから `kairos:dev-restart-ready` を返し、開発サーバーはそれを待って（最長 5 秒）再起動する。パッケージ版では、この合図を受け付けない。
 
 ## 7. TDD テストケース（Vitest で最初に Red を作る項目）
 1. **環境変数付与の検証**: コマンド実行時、`env.PATH` に `/opt/homebrew/bin` が含まれ、`env.DOCKER_HOST` が Colima のソケットパスになっていること。

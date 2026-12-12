@@ -1,6 +1,6 @@
 {
   "name": "kairos",
-  "version": "0.12.0",
+  "version": "0.13.0",
   "description": "KaiRos - ROS 2 Pub/Sub Learning Visualizer & Virtual Hardware Emulator",
   "repository": {
     "type": "git",

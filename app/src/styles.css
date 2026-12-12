@@ -306,6 +306,17 @@ path.diff-truth { fill: none; stroke: var(--muted); stroke-dasharray: 2 1.5; vec
 .trial-runs { max-height: 220px; max-width: 480px; overflow-y: auto; margin: 8px 0; }
 .trial .failed td:nth-child(2) { color: var(--red); font-weight: bold; }
 .trial-before { margin-top: 12px; }
+.sweep-chart { max-width: 640px; margin: 10px 0; }
+.sweep-chart .chart-plot { height: 140px; cursor: default; }
+/* Above the drawing, where it hides no neighbour. */
+.sweep-chart .chart-tooltip { top: auto; bottom: 100%; margin-bottom: 8px; }
+.sweep-range { stroke: var(--accent); stroke-width: 2; opacity: 0.55; }
+.sweep-column { position: absolute; top: 0; bottom: 0; }
+.sweep-column:hover { background: var(--accent-soft); }
+.sweep-values { grid-column: 2; position: relative; height: 14px; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; }
+.sweep-values span { position: absolute; transform: translateX(-50%); }
+.sweep-axis { grid-column: 2; text-align: center; font-size: 11px; color: var(--muted); }
+.sweep-table { max-width: 640px; }
 .trial-conditions { display: block; font-size: 12px; font-weight: normal; color: var(--muted); }
 .inspector-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .inspector-header > div { min-width: 0; overflow-wrap: anywhere; }

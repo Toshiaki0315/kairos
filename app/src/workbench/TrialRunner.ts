@@ -3,12 +3,12 @@ import { clearanceTopic, diffDriveTopic, WORLD_NODE } from '../ros/devices';
 import { MessageTypes, type Float32Message, type OdometryMessage } from '../ros/graph';
 import type { RosClient } from '../ros/types';
 import { poseOf } from './drivingWorld';
-import { RunJudge, type RunEnd, type Trial, type TrialSettings } from './trial';
+import { changedConditions, RunJudge, type RunEnd, type Trial, type TrialSettings } from './trial';
 import type { TrialConditions } from './trialConditions';
 
 const TICK_MS = 100;
 /** A slider moved just before the trial began has reached its node by then. */
-const SLIDERS_MS = 300;
+export const SLIDERS_MS = 300;
 
 export interface TrialPlan {
   id: number;
@@ -152,8 +152,7 @@ export class TrialRunner {
   private async changedConditions(): Promise<string[] | null> {
     const now = await this.readConditions();
     if (now === null) return null;
-    const [then, current] = [new Map(this.trial.conditions), new Map(now.conditions)];
-    return [...new Set([...then.keys(), ...current.keys()])].filter((name) => then.get(name) !== current.get(name));
+    return changedConditions(this.trial.conditions, now.conditions);
   }
 
   private async startRun(): Promise<void> {

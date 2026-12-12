@@ -1,6 +1,7 @@
 import time
 
 from geometry_msgs.msg import Twist
+import pytest
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from ros_helpers import spin_until
@@ -489,6 +490,34 @@ def test_motor_reports_its_actual_speed_also_after_the_watchdog_stops_it(ros):
     assert spin_until(nodes, lambda: drive(probe, 0.5) or reporting(0.5))
     stopped = spin_until(nodes, lambda: reporting(0.0), timeout=2.0)
     assert stopped, 'without commands the reported speed must drop to 0'
+
+
+def test_motor_reports_a_speed_that_follows_the_command_no_faster_than_its_limit(ros):
+    motor = ros.add(VirtualMotorNode('main'))
+    assert motor.get_parameter('max_acceleration').value == 0.0
+    assert motor.set_parameters([Parameter('max_acceleration', value=1.0)])[0].successful
+    probe = ros.add(Probe())
+    speed = ros.add(SpeedProbe())
+    nodes = [motor, probe, speed]
+
+    def reporting(value):
+        return bool(speed.speeds) and speed.speeds[-1] == value
+
+    assert spin_until(nodes, lambda: drive(probe, 0.5) or reporting(0.5))
+    between = [s for s in speed.speeds if 0.0 < s < 0.5]
+    assert len(between) >= 3 and between == sorted(between), speed.speeds
+
+    # Its watchdog stops it as gently.
+    speed.speeds.clear()
+    assert spin_until(nodes, lambda: reporting(0.0), timeout=3.0)
+    assert len([s for s in speed.speeds if 0.0 < s < 0.5]) >= 3, speed.speeds
+
+
+@pytest.mark.parametrize('value', [-0.1, 5.1])
+def test_motor_rejects_an_acceleration_limit_out_of_range(ros, value):
+    motor = ros.add(VirtualMotorNode('main'))
+
+    assert not motor.set_parameters([Parameter('max_acceleration', value=value)])[0].successful
 
 
 def test_motor_reports_its_speed_on_its_own_topic_after_a_remap(ros):

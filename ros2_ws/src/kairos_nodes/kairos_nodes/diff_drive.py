@@ -11,6 +11,7 @@ from sensor_msgs.msg import JointState
 from std_srvs.srv import Trigger
 from tf2_ros import TransformBroadcaster
 
+from kairos_nodes.imperfections import change_speed, MAX_ACCELERATION_LIMIT
 from kairos_nodes.topics import (
     full_topic_name,
     on_topic_changed,
@@ -82,7 +83,9 @@ class VirtualDiffDriveNode(Node):
 
     The command (geometry_msgs/Twist: linear.x in m/s, angular.z in rad/s, held to ±0.5 and ±2;
     one with a value that is not a number is ignored) sets the speeds of the wheels, 0.3 m
-    apart and 0.05 m in radius. With no command for 0.5 s it stops. At 10 Hz it sends:
+    apart and 0.05 m in radius. With no command for 0.5 s it stops. Where a wheel meets the floor
+    its speed changes by no more than `max_acceleration` m/s², speeding up or slowing down; 0, the
+    default, is no limit. At 10 Hz it sends:
 
     - ~/odom (nav_msgs/Odometry): where it thinks it is, from how far the wheels turned, in the
       frame <name>_odom, for <name>_base_link; and the same as a frame on /tf.
@@ -93,8 +96,8 @@ class VirtualDiffDriveNode(Node):
     While there is a room (see world_node.py), its walls and pillars hold the base where it
     touches them. Its wheels go on turning, so the odometry goes on too.
 
-    The service ~/reset (std_srvs/Trigger) puts it back at the origin. Setting `topic` moves the
-    input.
+    The service ~/reset (std_srvs/Trigger) puts it back at the origin, at rest.
+    Setting `topic` moves the input.
     """
 
     def __init__(self, name: str = DEFAULT_DIFF_DRIVE_NAME, world: World = None, **kwargs):
@@ -110,6 +113,16 @@ class VirtualDiffDriveNode(Node):
                 description='How much of its turning the right wheel loses to slipping (0 to 0.3)',
                 floating_point_range=[
                     FloatingPointRange(from_value=0.0, to_value=MAX_SLIP, step=0.0)
+                ],
+            ),
+        )
+        self.declare_parameter(
+            'max_acceleration',
+            0.0,
+            ParameterDescriptor(
+                description='How fast a wheel may change its speed, in m/s² (0 = no limit)',
+                floating_point_range=[
+                    FloatingPointRange(from_value=0.0, to_value=MAX_ACCELERATION_LIMIT, step=0.0)
                 ],
             ),
         )
@@ -139,6 +152,7 @@ class VirtualDiffDriveNode(Node):
         self._real = Pose()
         self._world.add_body(self.get_name(), self._real)
         self._wheel_angles = [0.0, 0.0]
+        self._wheel_speeds = [0.0, 0.0]  # left and right, over the floor, in m/s
 
     def _rewire(self, topic: str):
         if self._subscription is not None:
@@ -174,13 +188,14 @@ class VirtualDiffDriveNode(Node):
             self._angular = 0.0
 
         half_track = self._angular * WHEEL_SEPARATION_M / 2.0
-        wheel_speeds = [
-            (self._linear - half_track) / WHEEL_RADIUS_M,
-            (self._linear + half_track) / WHEEL_RADIUS_M,
-        ]
-        left, right = (speed * WHEEL_RADIUS_M * dt for speed in wheel_speeds)
-        for i, speed in enumerate(wheel_speeds):
-            self._wheel_angles[i] += speed * dt
+        limit = float(self.get_parameter('max_acceleration').value)
+        rolled = [0.0, 0.0]
+        for i, wanted in enumerate((self._linear - half_track, self._linear + half_track)):
+            self._wheel_speeds[i], rolled[i] = change_speed(
+                self._wheel_speeds[i], wanted, limit, dt
+            )
+            self._wheel_angles[i] += rolled[i] / WHEEL_RADIUS_M
+        left, right = rolled
         # The wheels count every turn; on the floor the right one loses some to slipping.
         self._estimate.advance(left, right)
         slip = float(self.get_parameter('slip').value)
@@ -189,14 +204,20 @@ class VirtualDiffDriveNode(Node):
         distance, turn = travelled(before, self._real)
 
         stamp = now.to_msg()
-        odom = self._odometry(self._estimate, self._linear, self._angular, stamp)
+        left_speed, right_speed = self._wheel_speeds
+        odom = self._odometry(
+            self._estimate,
+            (left_speed + right_speed) / 2.0,
+            (right_speed - left_speed) / WHEEL_SEPARATION_M,
+            stamp,
+        )
         self._odom.publish(odom)
         self._truth.publish(self._odometry(self._real, distance / dt, turn / dt, stamp))
         joints = JointState()
         joints.header.stamp = stamp
         joints.name = list(self._joints)
         joints.position = list(self._wheel_angles)
-        joints.velocity = wheel_speeds
+        joints.velocity = [speed / WHEEL_RADIUS_M for speed in self._wheel_speeds]
         self._joint_states.publish(joints)
         frame = TransformStamped()
         frame.header = odom.header

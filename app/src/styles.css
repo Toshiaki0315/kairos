@@ -166,7 +166,10 @@ path.diff-truth { fill: none; stroke: var(--muted); stroke-dasharray: 2 1.5; vec
 .wiring-actions { display: flex; gap: 6px; }
 .motor { display: flex; align-items: center; gap: 16px; }
 .motor-timeout { margin-top: 8px; }
-.motor-timeout .slider-label, .motor-timeout .value { white-space: nowrap; }
+/* The sliders for what sets a real device apart: their labels take one line and start together. */
+.imperfection .slider-label { width: 5em; white-space: nowrap; }
+.imperfection .value, .motor-timeout .value { width: 72px; white-space: nowrap; }
+.motor-timeout .slider-label { white-space: nowrap; }
 .motion { font-size: 18px; font-weight: bold; margin: 0; }
 .motion-前進 { color: var(--green); }
 .motion-後退 { color: var(--orange); }

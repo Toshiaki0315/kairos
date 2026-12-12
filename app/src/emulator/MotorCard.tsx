@@ -5,10 +5,13 @@ import type { RosClient } from '../ros/types';
 import { MotorWheel } from './MotorWheel';
 import { LatestValueSender } from './LatestValueSender';
 import { describeMotion, isSignalLost } from './motor';
+import { AccelerationLimit } from './ImperfectionSliders';
 import { RemapEditor } from './RemapEditor';
 import { useDeviceTopic } from './useDeviceTopic';
 
 const SIGNAL_CHECK_MS = 100;
+/** The motor says its speed every 0.1 s; after this long without one, it is not known any more. */
+const SPEED_FRESH_MS = 1000;
 /** The motor node's default cmd_timeout (s): it stops by itself after this long without a command. */
 const DEFAULT_CMD_TIMEOUT = 0.5;
 
@@ -28,7 +31,7 @@ export function MotorCard({ client, name, connected, onError, onRemove }: MotorC
   const [command, setCommand] = useState<{ topic: string; linearX: number; at: number } | null>(null);
   const [now, setNow] = useState(() => Date.now());
   // What the motor node itself says it does, e.g. 0 after its watchdog stopped it.
-  const [actualSpeed, setActualSpeed] = useState<number | null>(null);
+  const [actual, setActual] = useState<{ speed: number; at: number } | null>(null);
   // How long the motor goes on without a command before it stops by itself (0 = never).
   const [cmdTimeout, setCmdTimeout] = useState(DEFAULT_CMD_TIMEOUT);
   // Set by the person since the motor was last asked: its older answer must not put the slider back.
@@ -71,7 +74,7 @@ export function MotorCard({ client, name, connected, onError, onRemove }: MotorC
   useEffect(
     () =>
       client.subscribe<Float32Message>(motorSpeedTopic(name), MessageTypes.float32, (message) =>
-        setActualSpeed(message.data),
+        setActual({ speed: message.data, at: Date.now() }),
       ),
     [client, name],
   );
@@ -86,6 +89,7 @@ export function MotorCard({ client, name, connected, onError, onRemove }: MotorC
   // The GUI gives up on the motor when the motor itself does.
   const signalLost = isSignalLost(current?.at ?? null, now, cmdTimeout > 0 ? cmdTimeout * 1000 : Infinity);
   const linearX = signalLost || !current ? 0 : current.linearX;
+  const turning = actual && now - actual.at < SPEED_FRESH_MS ? actual.speed : linearX;
   const motion = signalLost ? '信号なし' : describeMotion(linearX);
 
   return (
@@ -99,7 +103,7 @@ export function MotorCard({ client, name, connected, onError, onRemove }: MotorC
         </button>
       </div>
       <div className="motor">
-        <MotorWheel linearX={linearX} />
+        <MotorWheel linearX={turning} />
         <div>
           <p data-testid="motor-motion" className={`motion motion-${motion}`}>
             {motion}
@@ -108,7 +112,7 @@ export function MotorCard({ client, name, connected, onError, onRemove }: MotorC
             linear.x = {linearX.toFixed(2)}
           </p>
           <p data-testid="motor-actual-speed" className="reading">
-            実際の速度: {actualSpeed === null ? '—' : actualSpeed.toFixed(2)}
+            実際の速度: {actual === null ? '—' : actual.speed.toFixed(2)}
           </p>
           <RemapEditor device={`DC モーター ${name}`} role="入力トピック" topic={topic} connected={connected} onApply={remap} />
         </div>
@@ -133,6 +137,7 @@ export function MotorCard({ client, name, connected, onError, onRemove }: MotorC
         />
         <span className="value">{cmdTimeout === 0 ? '止まらない' : `${cmdTimeout.toFixed(1)} 秒`}</span>
       </label>
+      <AccelerationLimit client={client} node={node} device={`DC モーター ${name}`} connected={connected} onError={onError} />
     </section>
   );
 }

@@ -383,6 +383,35 @@ def test_safety_controller_can_be_killed_and_restarted(with_controller):
     assert not with_controller.add_device('controller', 'safety_controller').success
 
 
+@pytest.mark.parametrize('threshold, touches', [(20.0, True), (60.0, False)])
+def test_a_late_sensor_and_soft_brakes_need_a_longer_stop_distance(ros, threshold, touches):
+    h = Harness(ros, sensors=('other',), motors=('main',), controller=True)
+    gaps = []
+    h.client.create_subscription(
+        Float32, '/world/rover/clearance', lambda m: gaps.append(m.data), 10
+    )
+    try:
+        assert h.remove_device('sensor', 'other').success
+        controller = h.hosted('/safety_controller')
+        assert controller.set_parameters([Parameter('threshold', value=threshold)])[0].successful
+        assert h.add_device('world', 'world').success
+        assert h.add_device('diff_drive', 'rover').success
+        base = h.hosted('/diff_drives/rover')
+        assert base.set_parameters([Parameter('max_acceleration', value=0.5)])[0].successful
+        assert h.add_device('ultrasonic', 'front').success
+        assert all(result.successful for result in h.hosted('/ultrasonics/front').set_parameters([
+            Parameter('mount', value='rover'), Parameter('delay', value=0.2),
+        ]))
+
+        # 0.5 m/s: up to 0.4 s late (0.2 s of delay and two 10 Hz steps) is 0.20 m, and braking
+        # at 0.5 m/s² takes 0.25 m more. So 20 cm is too short, and 60 cm is enough.
+        h.spin_until(lambda: gaps and gaps[-1] == 0.0, timeout=6.0)
+        assert (min(gaps) == 0.0) == touches, min(gaps)
+        assert min(gaps) < 0.6, 'it never came near the pillar'
+    finally:
+        h.shutdown()
+
+
 def test_the_safety_controller_stops_a_base_by_what_the_sensor_on_it_sees(ros):
     h = Harness(ros, sensors=('other',), motors=('main',), controller=True)
     gaps = []

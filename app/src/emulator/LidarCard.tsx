@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { deviceNode, lidarTopic } from '../ros/devices';
 import { MessageTypes, type LaserScanMessage } from '../ros/graph';
 import type { RosClient } from '../ros/types';
+import { SensorImperfections } from './ImperfectionSliders';
 import { RemapEditor } from './RemapEditor';
 import { useDeviceTopic } from './useDeviceTopic';
 import { useNumberParameter } from './useNumberParameter';
@@ -98,6 +99,7 @@ export function LidarCard({ client, name, connected, onError, onRemove }: LidarC
         />
         <span className="value">{distance.toFixed(2)} m</span>
       </label>
+      <SensorImperfections client={client} node={node} device={device} connected={connected} onError={onError} />
       <svg
         className="scan"
         viewBox={`${-RADIUS - 6} ${-RADIUS - 6} ${2 * RADIUS + 12} ${2 * RADIUS + 12}`}

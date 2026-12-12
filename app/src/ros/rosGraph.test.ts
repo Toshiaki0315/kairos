@@ -53,6 +53,7 @@ describe('fetchRosGraph', () => {
       parameterNodes: [],
       actions: [],
       allNodes: ['/motors/main', '/safety_controller', '/sensors/front'],
+      senders: { '/motors/main/cmd_vel': ['/safety_controller'], '/sensors/front/distance': ['/sensors/front'] },
     });
   });
 
@@ -72,6 +73,18 @@ describe('fetchRosGraph', () => {
     expect(graph.topics.map((t) => t.name)).toEqual(['/sensors/front/distance']);
     // The timeline shows the infrastructure too, but not what ROS itself hides.
     expect(graph.allNodes).toEqual(['/device_manager', '/graph_inspector', '/rosapi', '/rosbridge_websocket', '/sensors/front']);
+  });
+
+  it('tells who sends on a topic also when that is a command line tool, which ROS hides', async () => {
+    const client = clientWithGraph({
+      '/_ros2cli_4711': { publishing: ['/diff_drives/rover/cmd_vel'], subscribing: [] },
+      '/safety_controller': { publishing: ['/diff_drives/rover/cmd_vel', '/rosout'], subscribing: [] },
+    });
+
+    const graph = await fetchRosGraph(client);
+
+    expect(graph.senders).toEqual({ '/diff_drives/rover/cmd_vel': ['/_ros2cli_4711', '/safety_controller'] });
+    expect(graph.nodes.map((n) => n.name)).toEqual(['/safety_controller']);
   });
 
   it('hides the topics an action server uses behind the scenes', async () => {

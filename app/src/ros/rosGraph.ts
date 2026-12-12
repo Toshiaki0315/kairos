@@ -38,7 +38,11 @@ export interface RosGraph {
   actions: RosGraphAction[];
   /** The name of every node, the infrastructure included; only what ROS itself hides is left out. */
   allNodes: string[];
+  /** The nodes that send on each topic, those ROS itself hides included, as `ros2 topic pub` is one. */
+  senders: Senders;
 }
+
+export type Senders = Readonly<Record<string, readonly string[]>>;
 
 export interface RosGraphAction {
   name: string;
@@ -177,6 +181,11 @@ export async function fetchRosGraph(client: RosClient): Promise<RosGraph> {
 
   const typeOf = new Map(response.topics.map((t) => [t.name, t.type]));
   const topicNames = new Set(nodes.flatMap((n) => [...n.publishing, ...n.subscribing]));
+  const senders: Record<string, string[]> = {};
+  for (const { name, publishing } of response.nodes) {
+    for (const topic of visibleTopics(publishing)) (senders[topic] ??= []).push(name);
+  }
+  for (const names of Object.values(senders)) names.sort();
   const publishers = (topic: string) => nodes.filter((n) => n.publishing.includes(topic)).length;
   return {
     nodes,
@@ -185,5 +194,6 @@ export async function fetchRosGraph(client: RosClient): Promise<RosGraph> {
     parameterNodes: parameterNodes(response.services ?? []),
     actions: actions(response.services ?? []),
     allNodes: [...new Set(response.nodes.map((n) => n.name))].filter((name) => !isHiddenByRos(name)).sort(),
+    senders,
   };
 }

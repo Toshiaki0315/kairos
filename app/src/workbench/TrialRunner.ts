@@ -1,6 +1,6 @@
 import { errorMessage } from '../emulator/errors';
 import { clearanceTopic, diffDriveTopic, WORLD_NODE } from '../ros/devices';
-import { MessageTypes, type Float32Message, type OdometryMessage } from '../ros/graph';
+import { MessageTypes, type Float32Message, type OdometryMessage, type TwistMessage } from '../ros/graph';
 import type { RosClient } from '../ros/types';
 import { poseOf } from './drivingWorld';
 import { changedConditions, RunJudge, type RunEnd, type Trial, type TrialSettings } from './trial';
@@ -54,6 +54,10 @@ export class TrialRunner {
     await this.pause(SLIDERS_MS);
     const read = await this.readConditions();
     if (read === null) return;
+    if (read.problem !== null) {
+      this.stop(read.problem);
+      return;
+    }
     this.silence = read.silence;
     this.change({ conditions: read.conditions, facts: read.facts });
     const hear = (end: (judge: RunJudge) => RunEnd | null) => this.hear(end);
@@ -64,6 +68,7 @@ export class TrialRunner {
       this.client.subscribe<Float32Message>(clearanceTopic(base), MessageTypes.float32, (message) =>
         hear((judge) => judge.gap(message.data, Date.now())),
       ),
+      this.client.subscribe<TwistMessage>(read.input, MessageTypes.twist, () => this.judge?.command(Date.now())),
     ];
     const timer = setInterval(() => hear((judge) => judge.tick(Date.now())), TICK_MS);
     try {
@@ -106,8 +111,16 @@ export class TrialRunner {
       this.stop(ended.problem);
       return;
     }
-    const changed = await this.changedConditions();
-    if (changed === null) return;
+    const now = await this.readConditions();
+    if (now === null) return;
+    if (now.problem !== null) {
+      // With its commands cut off it failed, and what drove it may be gone for that reason.
+      const isCut = ended.run.verdict === 'cut';
+      if (isCut) this.change({ runs: [...this.trial.runs, ended.run] });
+      this.stop(isCut ? now.problem : `${now.problem}。このときの回は数えていません`);
+      return;
+    }
+    const changed = changedConditions(this.trial.conditions, now.conditions);
     // Runs under two settings say nothing about either.
     if (changed.length > 0) this.stop(`試験の途中で設定が変わりました（${changed.join('・')}）。変わったときの回は数えていません`);
     else this.change({ runs: [...this.trial.runs, ended.run] });
@@ -147,13 +160,6 @@ export class TrialRunner {
     };
     await this.unlessStopped(reading());
     return this.isRunning ? read : null;
-  }
-
-  /** The names of what is set differently than when the trial began, or null when it was stopped. */
-  private async changedConditions(): Promise<string[] | null> {
-    const now = await this.readConditions();
-    if (now === null) return null;
-    return changedConditions(this.trial.conditions, now.conditions);
   }
 
   private async startRun(): Promise<void> {

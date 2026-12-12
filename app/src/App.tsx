@@ -5,7 +5,7 @@ import { DropHint } from './emulator/DropHint';
 import { EmulatorPane } from './emulator/EmulatorPane';
 import { withLocalCommands } from './emulator/setupCommands';
 import { MissionPanel } from './missions/MissionPanel';
-import { devicesFromGraph, hasSafetyController, hasWorld, safetyControllerInputs, safetyControllerOutputs } from './ros/devices';
+import { devicesFromGraph, hasSafetyController, hasWorld, safetyControllerInputs } from './ros/devices';
 import { ROSBRIDGE_URL } from './ros/graph';
 import { RoslibRosClient } from './ros/RoslibRosClient';
 import type { ServiceCall } from './ros/types';
@@ -20,7 +20,6 @@ export function App() {
   const { graph, refresh } = useRosGraph(client, rosState);
   const nodeNames = useMemo(() => graph?.nodes.map((n) => n.name) ?? null, [graph]);
   const devices = useMemo(() => (nodeNames ? devicesFromGraph(nodeNames) : null), [nodeNames]);
-  const controllerOutputs = useMemo(() => (graph ? safetyControllerOutputs(graph.nodes) : []), [graph]);
   const controllerInputs = useMemo(() => (graph ? safetyControllerInputs(graph) : []), [graph]);
   const [mode, setMode] = useState<AppMode>('sandbox');
   // Only the calls made, and the trials that ended, while the missions are shown count for them.
@@ -50,7 +49,7 @@ export function App() {
             devices={devices}
             controllerRunning={nodeNames ? hasSafetyController(nodeNames) : false}
             worldRunning={nodeNames ? hasWorld(nodeNames) : false}
-            controllerOutputs={controllerOutputs}
+            senders={graph?.senders}
             controllerInputs={controllerInputs}
             setupFiles={setupCommands.api}
             onDevicesChanged={() => void refresh()}

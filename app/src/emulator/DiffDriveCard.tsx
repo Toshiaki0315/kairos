@@ -1,7 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { deviceNode, diffDriveTopic } from '../ros/devices';
+import { driverName, otherSenders } from '../ros/drivers';
 import { MessageTypes, type JointStateMessage, type OdometryMessage, type TwistMessage } from '../ros/graph';
-import type { RosClient, RosPublisher } from '../ros/types';
+import type { Senders } from '../ros/rosGraph';
+import type { RosClient } from '../ros/types';
+import { TopicStreamer } from '../workbench/TopicStreamer';
 import { errorMessage } from './errors';
 import { AccelerationLimit } from './ImperfectionSliders';
 import { RemapEditor } from './RemapEditor';
@@ -12,8 +15,8 @@ export interface DiffDriveCardProps {
   client: RosClient;
   name: string;
   connected: boolean;
-  /** The topics /safety_controller publishes. While it sends to the base's input, it drives the base. */
-  controllerOutputs: string[];
+  /** The nodes that send on each topic. One besides this window that sends to the base's input drives the base. */
+  senders: Senders;
   onError: (message: string) => void;
   onRemove: () => void;
 }
@@ -55,17 +58,18 @@ const path = (trail: Pose[]) => trail.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x
  * odometry (nav_msgs/Odometry, from the wheels) says it is next to where it really is, and draws
  * both trails, which part when a wheel slips.
  */
-export function DiffDriveCard({ client, name, connected, controllerOutputs, onError, onRemove }: DiffDriveCardProps) {
+export function DiffDriveCard({ client, name, connected, senders, onError, onRemove }: DiffDriveCardProps) {
   const node = deviceNode('diff_drive', name);
   const device = `差動二輪 ${name}`;
   const [topic, remap] = useDeviceTopic(client, node, diffDriveTopic(name, 'cmd_vel'), connected, onError);
   const [slip, setSlip] = useNumberParameter(client, node, 'slip', 0, connected, onError);
   const [command, setCommand] = useState({ linear: 0, angular: 0 });
-  // Two senders on one input would take turns; the controller's 10 Hz commands win, so the sliders give way.
-  const driven = controllerOutputs.includes(topic);
+  // Two senders on one input would take turns, so the sliders give way to a node.
+  const drivers = otherSenders(senders, topic);
+  const driven = drivers.length > 0;
   if (driven && (command.linear !== 0 || command.angular !== 0)) setCommand({ linear: 0, angular: 0 });
   const canDrive = connected && !driven;
-  const publisher = useRef<RosPublisher | null>(null);
+  const streamer = useRef<TopicStreamer | null>(null);
   const [odometry, setOdometry] = useState<OdometryMessage | null>(null);
   const [truth, setTruth] = useState<Pose | null>(null);
   const [wheels, setWheels] = useState<JointStateMessage | null>(null);
@@ -74,21 +78,19 @@ export function DiffDriveCard({ client, name, connected, controllerOutputs, onEr
   const truthTopic = diffDriveTopic(name, 'ground_truth');
   const wheelTopic = diffDriveTopic(name, 'joint_states');
 
-  // Send on whatever topic the base listens to now.
+  // Send on whatever topic the base listens to now. The graph shows this window as a sender only
+  // while it drives the base, or a trial would take it for a second one.
   useEffect(() => {
-    const opened = client.createPublisher(topic, MessageTypes.twist);
-    publisher.current = opened;
-    return () => {
-      opened.close();
-      if (publisher.current === opened) publisher.current = null;
-    };
+    const opened = new TopicStreamer(client);
+    streamer.current = opened;
+    return () => opened.dispose();
   }, [client, topic]);
 
   // A held command is sent again and again; a stop is sent once.
   useEffect(() => {
     if (!canDrive || (command.linear === 0 && command.angular === 0)) return;
     const timer = setInterval(
-      () => publisher.current?.publish(twistOf(command.linear, command.angular)),
+      () => streamer.current?.sendOnce(topic, MessageTypes.twist, twistOf(command.linear, command.angular)),
       RESEND_MS,
     );
     return () => clearInterval(timer);
@@ -118,7 +120,7 @@ export function DiffDriveCard({ client, name, connected, controllerOutputs, onEr
 
   const drive = (linear: number, angular: number) => {
     setCommand({ linear, angular });
-    publisher.current?.publish(twistOf(linear, angular));
+    streamer.current?.sendOnce(topic, MessageTypes.twist, twistOf(linear, angular));
   };
 
   const reset = async () => {
@@ -173,7 +175,7 @@ export function DiffDriveCard({ client, name, connected, controllerOutputs, onEr
       </p>
       {driven && (
         <p className="device-note">
-          安全制御がこの入力トピックへ送っています。手で動かすには、安全制御を止めるか、入力トピックを付け替えます。
+          {drivers.map(driverName).join('・')}がこの入力トピックへ送っています。手で動かすには、送っているノードを止めるか、入力トピックを付け替えます。
         </p>
       )}
       <label className="slider-row">

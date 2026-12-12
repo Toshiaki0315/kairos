@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { describe, expect, it, vi } from 'vitest';
 import type { BagApi, IpcResult, Recording } from '../../electron/ipc';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
+import { serveGraph } from '../ros/testing/serveGraph';
 import { noteText, parseNote } from './recording';
 import { WorldPanel } from './WorldPanel';
 
@@ -36,6 +37,7 @@ function setup(initial: Recording[] = [RECORDING]) {
   } satisfies BagApi;
   const client = new FakeRosClient();
   client.state = 'connected';
+  serveGraph(client, { '/diff_drives/rover': [], '/safety_controller': ['/diff_drives/rover/cmd_vel'], '/world': [] });
   client.params.set('/world:pillars', ['1.5, 0.0, 0.25']);
   client.params.set('/safety_controller:threshold', 60);
   client.params.set('/safety_controller:sensor_timeout', 1);
@@ -71,6 +73,7 @@ describe('RecordingSection', () => {
     await waitFor(() => expect(bags.record).toHaveBeenCalled());
 
     const note = parseNote(bags.record.mock.calls[0][0]);
+    expect(note.conditions).toContainEqual(['制御', '安全制御']);
     expect(note.conditions).toContainEqual(['停止距離', '60 cm']);
     expect(note.pillars).toEqual([{ x: 1.5, y: 0, radius: 0.25 }]);
     expect(within(section()).getByRole('status')).toHaveTextContent('準備をしています');

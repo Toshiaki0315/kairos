@@ -66,6 +66,7 @@ const graph: RosGraph = {
   parameterNodes: [],
   actions: [],
   allNodes: [],
+  senders: {},
 };
 
 const topic = (name: string) => `topic:${name}`;

@@ -56,7 +56,7 @@ describe('sweepCsv', () => {
       parameter: 'threshold',
       values: [20, 60, 80],
       steps: [
-        { value: 20, trial: trial(['hit', 'hit', 'endless']) },
+        { value: 20, trial: trial(['hit', 'cut', 'endless']) },
         { value: 60, trial: trial(['pass', 'pass', 'near'], 0.07) },
       ],
       state: 'stopped',
@@ -73,9 +73,9 @@ describe('sweepCsv', () => {
     expect(lines).toContain('中止の理由,中止しました');
     // The swept value is in the lines below, not among what stayed the same.
     expect(lines).not.toContain('停止距離,20 cm');
-    expect(lines).toContain('停止距離 (cm),回数,合格,衝突,すき間不足,止まらない,最小のすき間 (cm)');
-    expect(lines).toContain('20,3,0,2,0,1,0.0');
-    expect(lines).toContain('60,3,2,0,1,0,7.0');
+    expect(lines).toContain('停止距離 (cm),回数,合格,衝突,すき間不足,止まらない,指令が途切れた,最小のすき間 (cm)');
+    expect(lines).toContain('20,3,0,1,0,1,1,0.0');
+    expect(lines).toContain('60,3,2,0,1,0,0,7.0');
     expect(lines).toContain('停止距離 (cm),回,結果,最小のすき間 (cm),止まるまで (秒)');
     expect(lines).toContain('20,3,止まらない,5.0,');
     expect(lines).toContain('60,1,合格,7.0,3.3');

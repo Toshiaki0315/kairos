@@ -1,4 +1,6 @@
-import { deviceNode, devicesFromGraph, hasSafetyController, SAFETY_CONTROLLER_DEVICE, WORLD_NODE } from '../ros/devices';
+import { deviceNode, devicesFromGraph, diffDriveTopic, resolveTopic, SAFETY_CONTROLLER_DEVICE, WORLD_NODE } from '../ros/devices';
+import { driverName, driversProblem } from '../ros/drivers';
+import { fetchRosGraph } from '../ros/rosGraph';
 import type { RosClient } from '../ros/types';
 import type { Condition, SensorFacts, TrialFacts } from './trial';
 
@@ -8,6 +10,10 @@ export interface TrialConditions {
   facts: TrialFacts;
   /** How long (s) the sensors on the base can be silent at a time; a base that waits has not stopped. */
   silence: number;
+  /** The topic the base takes its commands from. */
+  input: string;
+  /** Why runs now would say nothing about what drives the base, or null when they do. */
+  problem: string | null;
 }
 
 /**
@@ -15,8 +21,12 @@ export interface TrialConditions {
  * The graph has a controller or sensor that was just stopped for a moment more; one that does
  * not answer is taken for gone.
  */
-export async function readConditions(client: RosClient, nodes: readonly string[], base: string): Promise<TrialConditions> {
-  const { ultrasonics, lidars } = devicesFromGraph(nodes);
+export async function readConditions(client: RosClient, base: string): Promise<TrialConditions> {
+  const baseNode = deviceNode('diff_drive', base);
+  const [graph, topic] = await Promise.all([fetchRosGraph(client), client.getParameter(baseNode, 'topic')]);
+  const input = typeof topic === 'string' && topic !== '' ? resolveTopic(baseNode, topic) : diffDriveTopic(base, 'cmd_vel');
+  const drivers = graph.senders[input] ?? [];
+  const { ultrasonics, lidars } = devicesFromGraph(graph.allNodes);
   const number = async (node: string, name: string) => {
     const value = await client.getParameter(node, name);
     return typeof value === 'number' ? value : 0;
@@ -24,8 +34,9 @@ export async function readConditions(client: RosClient, nodes: readonly string[]
 
   const controller = async (): Promise<{ conditions: Condition[]; threshold: number | null }> => {
     const node = `/${SAFETY_CONTROLLER_DEVICE}`;
-    const none = { conditions: [['安全制御', 'なし']] satisfies Condition[], threshold: null };
-    if (!hasSafetyController([...nodes])) return none;
+    const driver = drivers.length === 0 ? 'なし' : drivers.map(driverName).join('・');
+    const other = { conditions: [['制御', driver]] satisfies Condition[], threshold: null };
+    if (!drivers.includes(node)) return other;
     try {
       const [enabled, threshold, timeout, stopsOnSilence] = await Promise.all([
         client.getParameter(node, 'enabled'),
@@ -33,11 +44,12 @@ export async function readConditions(client: RosClient, nodes: readonly string[]
         number(node, 'sensor_timeout'),
         client.getParameter(node, 'stop_on_silence'),
       ]);
-      if (enabled === false) return none;
+      // Switched off, it goes on sending its speed, whatever the sensors say.
+      if (enabled === false) return { conditions: [['制御', `${driver}（無効）`]], threshold: null };
       const silence: Condition[] = stopsOnSilence === true ? [['1 つでも途切れたら', '止める']] : [];
-      return { conditions: [['停止距離', `${threshold} cm`], ['有効時間', `${timeout} 秒`], ...silence], threshold };
+      return { conditions: [['制御', driver], ['停止距離', `${threshold} cm`], ['有効時間', `${timeout} 秒`], ...silence], threshold };
     } catch {
-      return none;
+      return other;
     }
   };
   const sensor = async (kind: 'ultrasonic' | 'lidar', name: string): Promise<{ condition: Condition; facts: SensorFacts } | null> => {
@@ -66,7 +78,7 @@ export async function readConditions(client: RosClient, nodes: readonly string[]
 
   const [control, maxAcceleration, posts, ...found] = await Promise.all([
     controller(),
-    number(deviceNode('diff_drive', base), 'max_acceleration'),
+    number(baseNode, 'max_acceleration'),
     pillars(),
     ...ultrasonics.map((name) => sensor('ultrasonic', name).catch(() => null)),
     ...lidars.map((name) => sensor('lidar', name).catch(() => null)),
@@ -77,5 +89,7 @@ export async function readConditions(client: RosClient, nodes: readonly string[]
     conditions: [...control.conditions, limit, ...sensors.map(({ condition }) => condition), posts],
     facts: { threshold: control.threshold, maxAcceleration, sensors: sensors.map(({ facts }) => facts) },
     silence: Math.max(0, ...sensors.map(({ facts }) => (facts.dropout > 0 && facts.isSilent ? facts.dropoutDuration : 0))),
+    input,
+    problem: driversProblem(base, drivers),
   };
 }

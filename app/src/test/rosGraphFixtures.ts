@@ -31,5 +31,6 @@ export function deviceGraph(sensors: string[], motors: string[]): RosGraph {
     parameterNodes: [],
     actions: [],
     allNodes: [],
+    senders: {},
   };
 }

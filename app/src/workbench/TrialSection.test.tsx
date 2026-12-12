@@ -2,14 +2,17 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
+import { serveGraph } from '../ros/testing/serveGraph';
 import { WorldPanel } from './WorldPanel';
 
 const NODES = ['/device_manager', '/diff_drives/rover', '/safety_controller', '/world'];
+const INPUT = '/diff_drives/rover/cmd_vel';
 const pose = (x: number) => ({ pose: { pose: { position: { x, y: 0, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 1 } } } });
 
 function setup(nodes = NODES) {
   const client = new FakeRosClient();
   client.state = 'connected';
+  serveGraph(client, { '/diff_drives/rover': [], '/safety_controller': [INPUT], '/world': [] });
   client.params.set('/world:pillars', ['1.5, 0.0, 0.25']);
   client.params.set('/safety_controller:threshold', 42);
   client.params.set('/safety_controller:sensor_timeout', 1);
@@ -28,6 +31,7 @@ function setup(nodes = NODES) {
     const started = starts.mock.calls.length;
     for (let x = 0, t = 0; t < 50 && starts.mock.calls.length === started; t++, x = Math.min(stop, x + 0.05)) {
       await act(async () => {
+        client.emit(INPUT, {});
         client.emit('/world/rover/clearance', { data: Math.max(0, 1.07 - x) });
         client.emit('/diff_drives/rover/ground_truth', pose(x));
         await vi.advanceTimersByTimeAsync(100);
@@ -150,15 +154,18 @@ describe('the trial section of WorldPanel', () => {
     expect(section().getByRole('status')).toHaveTextContent('rover がなくなりました');
   });
 
-  it('stops when a controller is started on the way', async () => {
-    const { drive, update } = setup(NODES.filter((node) => node !== '/safety_controller'));
+  it('stops when the safety controller is started on the way, as its commands get mixed with those of another node', async () => {
+    const { client, drive } = setup();
+    const others = { '/diff_drives/rover': [], '/world': [], '/my_stopper': [INPUT] };
+    serveGraph(client, others);
     await begin();
     await drive(0.9);
-    update(NODES);
+    serveGraph(client, { ...others, '/safety_controller': [INPUT] });
     await drive(0.9);
 
-    expect(section().getByRole('status')).toHaveTextContent('設定が変わりました（安全制御・停止距離・有効時間）');
+    expect(section().getByRole('status')).toHaveTextContent('rover への指令が混ざります（/my_stopper・安全制御）');
     expect(section().getByRole('status')).toHaveTextContent('1 回中 1 回合格');
+    expect(section().getByText(/制御 \/my_stopper・加速の限界/)).toBeInTheDocument();
   });
 
   it('keeps the last five trials to compare, also when the room was ended in between', async () => {

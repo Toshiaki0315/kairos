@@ -166,6 +166,7 @@ describe('VisualizerPane', () => {
       parameterNodes: ['/sensors/front'],
       actions: [],
       allNodes: [],
+      senders: {},
     });
 
     fireEvent.click(screen.getByRole('tab', { name: 'サービス呼び出し' }));

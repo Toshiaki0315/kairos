@@ -128,7 +128,7 @@ export function WorldPanel({ client, connected, active, nodes, onDevicesChanged,
   const record = () =>
     recordings.record(async () => {
       // All bases go by the same controller; the limit of the acceleration is that of the first.
-      const { conditions } = await readConditions(client, nodes ?? [], bases[0]);
+      const { conditions } = await readConditions(client, bases[0]);
       return noteText({ conditions, pillars });
     });
   const changePillar = (index: number, pillar: Pillar) => {

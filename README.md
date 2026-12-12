@@ -105,7 +105,7 @@ flowchart TB
 | `/bldc_motors/<name>` | Sub / Pub | `/bldc_motors/<name>/command`（`std_msgs/Float64`、rad/s）の指令へ、パラメータ `max_acceleration` より速くは変えずに速さを近づけ、測った速度と角度を `/bldc_motors/<name>/joint_states`（`sensor_msgs/JointState`）に 10 Hz で送る |
 | `/linear_actuators/<name>` | Sub / Pub | `/linear_actuators/<name>/command`（`std_msgs/Float64`、m）の位置へ、パラメータ `speed` の速さでロッドを動かし、ロッドの位置を `/linear_actuators/<name>/joint_states`（`sensor_msgs/JointState`）に、`<name>_body`・`<name>_rod` の座標系を `/tf` に、10 Hz で送る |
 | `/diff_drives/<name>` | Sub / Pub / Service | `/diff_drives/<name>/cmd_vel`（`geometry_msgs/Twist`）で左右の車輪を回して進み、オドメトリを `odom`（`nav_msgs/Odometry`）と `/tf` に、実際の位置を `ground_truth` に、車輪を `joint_states` に 10 Hz で送る。パラメータ `slip` で右車輪が滑る。サービス `reset` で原点に戻る |
-| `/world` | Publisher | 走行環境。柱のある部屋で、車体の縁から壁か柱までの本当のすき間（m）を `/world/<差動二輪の名前>/clearance`（`std_msgs/Float32`）に 10 Hz で送る。柱はパラメータ `pillars`。はじめはなく、「走行環境」タブかサンプルで足す |
+| `/world` | Publisher / Service | 走行環境。柱のある部屋で、車体の縁から壁か柱までの本当のすき間（m）を `/world/<差動二輪の名前>/clearance`（`std_msgs/Float32`）に 10 Hz で送る。柱はパラメータ `pillars`。サービス `start_run` は、出発点とタイマーを少しずつずらして走行を始める（同じ条件を何度も試すため）。はじめはなく、「走行環境」タブかサンプルで足す |
 | `/buzzers/<name>` | Subscriber | `/buzzers/<name>/on` に `true` が来ている間だけ鳴る |
 | `/device_manager` | Service | センサー・モーター・スイッチ・LED・温度センサー・照度センサー・変換ノード・サーボ・ブザー・超音波距離センサー・カラーセンサー・IMU・LiDAR・GPS・ステッピングモーター・BLDC モーター・リニアアクチュエーター・差動二輪・安全制御・走行環境のノードを自分のプロセス内で起動・停止する |
 | `/graph_inspector` | Service | GUI が描く ROS グラフを1回の呼び出しで返す |

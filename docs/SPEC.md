@@ -26,7 +26,7 @@
 | `/linear_actuators/<name>` | Sub / Pub | Sub: `/linear_actuators/<name>/command`<br>Pub: `/linear_actuators/<name>/joint_states`, `/tf` | `std_msgs/msg/Float64`<br>`sensor_msgs/msg/JointState`<br>`tf2_msgs/msg/TFMessage` | 受けた位置（縮めきったところから何 m 出すか。0〜0.1 m のストロークに収め、NaN・inf は無視する）へ、パラメータ `speed`（m/s）でロッドを動かす。直動（prismatic）の関節 `<name>_joint` の位置（m）と速度（m/s）を JointState として、`base` → `<name>_body` → `<name>_rod`（ロッドの位置だけ x 方向にずれ、回らない）の座標系を `/tf` に、どちらも 10 Hz で送る。`effort` は空。`topic` を変えても JointState のトピックは変わらない |
 | `/diff_drives/<name>` | Sub / Pub / Service | Sub: `/diff_drives/<name>/cmd_vel`<br>Pub: `/diff_drives/<name>/odom`, `/diff_drives/<name>/ground_truth`, `/diff_drives/<name>/joint_states`, `/tf`<br>Service: `/diff_drives/<name>/reset` | `geometry_msgs/msg/Twist`<br>`nav_msgs/msg/Odometry`<br>`sensor_msgs/msg/JointState`<br>`tf2_msgs/msg/TFMessage`<br>`std_srvs/srv/Trigger` | 二輪の走行ベース（車輪の間隔 0.3 m、半径 0.05 m）。`linear.x`（±0.5 m/s に収める）と `angular.z`（±2 rad/s。左が +）から左右の車輪の速さを決める。数でない値の指令は無視し、指令が 0.5 秒届かないと止まる。10 Hz で、車輪の回転から推定した位置（オドメトリ。座標系 `<name>_odom`、子 `<name>_base_link`、共分散は対角）を `odom` と `/tf` に、実際の位置と実際に動いた速さを `ground_truth` に、車輪 `<name>_left_wheel_joint`・`<name>_right_wheel_joint` の角度と速さを `joint_states` に送る。パラメータ `slip` の分だけ右車輪が滑り、オドメトリは実際の位置からずれる。`reset` で原点に戻る。走行環境（`/world`）があるあいだは、壁や柱に当たると止まる（1.4 参照）。`topic` を変えても出力のトピックは変わらない。安全制御はこの入力トピックを自分で見つけて指令を送る。そのあいだ、カードの「前進」「曲がる」と「停止」は使えず、「安全制御がこの入力トピックへ送っています」と表示する（2 つの送り手が同じトピックに交互に送ると、指令が入れ替わり続けるため）。安全制御を止めるか、入力トピックを付け替えると、手で動かせる |
 | `/buzzers/<name>` | Subscriber | `/buzzers/<name>/on` | `std_msgs/msg/Bool` | `true` を受けている間だけ鳴る。鳴る・止まるが変わるとログに出す。GUI ではカードの表示で示す。カードの「音を出す」（既定はオフ、保存しない）を入れると、鳴っている間だけ Web Audio で 880 Hz の音を出す |
-| `/world` | Publisher | `/world/<差動二輪の名前>/clearance` | `std_msgs/msg/Float32` | 走行環境（1.4 参照）。車体の縁から最も近い壁か柱までの本当のすき間（m）を 10 Hz で送る。前回送ってからの最小値で、触れたら 0 |
+| `/world` | Publisher / Service | Pub: `/world/<差動二輪の名前>/clearance`<br>Service: `/world/start_run` | `std_msgs/msg/Float32`<br>`std_srvs/srv/Trigger` | 走行環境（1.4 参照）。車体の縁から最も近い壁か柱までの本当のすき間（m）を 10 Hz で送る。前回送ってからの最小値で、触れたら 0。`start_run` は、繰り返し試すための走行を 1 回始める |
 | `/device_manager` | Service | — | `kairos_interfaces/srv/*` | センサー・モーター・スイッチ・LED・温度センサー・照度センサー・変換ノード・サーボ・ブザー・超音波距離センサー・カラーセンサー・IMU・LiDAR・GPS・ステッピングモーター・BLDC モーター・リニアアクチュエーター・差動二輪・走行環境 の起動と停止（1.2 参照） |
 | `/graph_inspector` | Service | — | `kairos_interfaces/srv/GetGraph` | GUI が描くグラフを 1 回の呼び出しで返す（1.3 参照） |
 
@@ -76,10 +76,12 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 - 載せる先の車体がないあいだは何も送らない（安全制御は値が途切れたとみなして止まる）。`/world` がなければ何も映らず、`+inf` を送る。
 - 走行環境に入るのは `/device_manager` が動かすデバイスだけで、`ros2 run` で別に起動したものは入らない。
 - `clearance` は審判用の値で、実機では得られない。
+- `/world/start_run` は、すべての差動二輪を出発点の近くに戻し、電源を入れ直したときのように始める: 止まっていて、指令はまだ届いておらず、オドメトリは 0。位置は x と y のそれぞれで ±`start_spread` の範囲でずらし、差動二輪と載せたセンサーのタイマーも 0〜0.1 秒ずつずらす。センサーが送るのを待っていた遅れた値は捨てる。差動二輪がなければ失敗を返す。ずらす理由は [TRIAL_SPEC.md](TRIAL_SPEC.md) の 2 章（ずらさないと、何度走らせてもほぼ同じ場所で止まり、ぎりぎりの失敗が見つからない）。`/diff_drives/<name>/reset` は、ちょうど原点へ戻すだけで、タイマーには触れない
 
 | Node | Parameter | Type | Default | 説明 |
 | :--- | :--- | :--- | :--- | :--- |
 | `/world` | `pillars` | string[] | `["1.5, 0.0, 0.25"]` | 柱。1 本を `"x, y, 半径"`（m）と書く。8 本まで、半径 0.05〜0.5、中心が部屋の外にあるものは拒否する |
+| `/world` | `start_spread` | double | `0.03` | `start_run` が出発点をずらす範囲（m、x と y のそれぞれで ±）。0〜0.1 の外は拒否する |
 | `/ultrasonics/<name>`、`/lidars/<name>` | `mount` | string | `""` | 載せる差動二輪の名前。空なら載せない |
 | `/ultrasonics/<name>` | `mount_angle` | double | `0.0` | 載せたときに見る向き（車体の正面から、度、左が +）。-180〜180 の外は拒否する |
 

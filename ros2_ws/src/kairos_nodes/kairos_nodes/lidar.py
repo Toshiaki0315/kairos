@@ -6,6 +6,7 @@ import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import LaserScan
 
+from kairos_nodes.beat import Beat
 from kairos_nodes.mount import Mount
 from kairos_nodes.sensor_output import SensorOutput
 from kairos_nodes.topics import (
@@ -13,7 +14,7 @@ from kairos_nodes.topics import (
     reject_invalid_topic,
     TOPIC_PARAMETER,
 )
-from kairos_nodes.world import cast_ray, Pillar, World
+from kairos_nodes.world import cast_ray, Pillar, RunStart, World
 
 LIDAR_NAMESPACE = '/lidars'
 DEFAULT_LIDAR_NAME = 'top'
@@ -100,7 +101,13 @@ class VirtualLidarNode(Node):
             lambda params: on_topic_changed(params, self._output.rewire)
         )
         self._output.rewire(self.get_parameter(TOPIC_PARAMETER).value)
-        self.create_timer(1.0 / PUBLISH_RATE_HZ, self._publish)
+        self._beat = Beat(self, 1.0 / PUBLISH_RATE_HZ, self._publish)
+        self._mount.world.join_runs(self.get_fully_qualified_name(), self._begin_run)
+
+    def _begin_run(self, start: RunStart):
+        if self._mount.base:
+            self._output.drop_waiting()
+            self._beat.shift(start.beat / PUBLISH_RATE_HZ)
 
     def _publish(self):
         stamp = self.get_clock().now().to_msg()
@@ -131,6 +138,10 @@ class VirtualLidarNode(Node):
             for distance in self._output.with_noise(distances)
         ]
         self._output.send(scan)
+
+    def destroy_node(self):
+        self._mount.world.leave_runs(self.get_fully_qualified_name())
+        return super().destroy_node()
 
 
 def main(args=None):

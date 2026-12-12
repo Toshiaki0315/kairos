@@ -11,6 +11,7 @@ from sensor_msgs.msg import JointState
 from std_srvs.srv import Trigger
 from tf2_ros import TransformBroadcaster
 
+from kairos_nodes.beat import Beat
 from kairos_nodes.imperfections import change_speed, MAX_ACCELERATION_LIMIT
 from kairos_nodes.topics import (
     full_topic_name,
@@ -18,7 +19,7 @@ from kairos_nodes.topics import (
     reject_invalid_topic,
     TOPIC_PARAMETER,
 )
-from kairos_nodes.world import World
+from kairos_nodes.world import RunStart, World
 
 DIFF_DRIVE_NAMESPACE = '/diff_drives'
 DEFAULT_DIFF_DRIVE_NAME = 'rover'
@@ -96,7 +97,8 @@ class VirtualDiffDriveNode(Node):
     While there is a room (see world_node.py), its walls and pillars hold the base where it
     touches them. Its wheels go on turning, so the odometry goes on too.
 
-    The service ~/reset (std_srvs/Trigger) puts it back at the origin, at rest.
+    The service ~/reset (std_srvs/Trigger) puts it back at the origin, at rest. A run that /world
+    starts does so too, but a little off the origin and with its timer moved.
     Setting `topic` moves the input.
     """
 
@@ -145,7 +147,16 @@ class VirtualDiffDriveNode(Node):
         self._joint_states = self.create_publisher(JointState, JOINT_STATES_TOPIC, 10)
         self._tf_broadcaster = TransformBroadcaster(self)
         self.create_service(Trigger, '~/reset', self._on_reset)
-        self.create_timer(1.0 / PUBLISH_RATE_HZ, self._step)
+        self._beat = Beat(self, 1.0 / PUBLISH_RATE_HZ, self._step)
+        self._world.join_runs(self.get_fully_qualified_name(), self._begin_run)
+
+    def _begin_run(self, start: RunStart):
+        """Stand near the origin as if just switched on: no command yet, and the odometry at 0."""
+        self._reset()
+        self._real.x, self._real.y = start.x, start.y
+        self._last_command = None
+        self._last_tick = None
+        self._beat.shift(start.beat / PUBLISH_RATE_HZ)
 
     def _reset(self):
         self._estimate = Pose()
@@ -243,6 +254,7 @@ class VirtualDiffDriveNode(Node):
         return msg
 
     def destroy_node(self):
+        self._world.leave_runs(self.get_fully_qualified_name())
         self._world.remove_body(self.get_name())
         return super().destroy_node()
 

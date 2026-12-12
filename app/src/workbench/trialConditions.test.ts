@@ -89,6 +89,28 @@ describe('readConditions', () => {
     expect(await silence(dropout('/ultrasonics/front', 0.1, 2, 'none', ''))).toBe(0);
   });
 
+  it('tells the same as numbers, for the missions', async () => {
+    const fake = client({
+      '/safety_controller:threshold': 42,
+      '/diff_drives/rover:max_acceleration': 0.5,
+      '/ultrasonics/front:delay': 0.2,
+      ...dropout('/ultrasonics/front', 0.3, 1, 'none'),
+      ...dropout('/lidars/top', 0, 0, 'clear'),
+      '/world:pillars': [],
+    });
+
+    expect((await readConditions(fake, NODES, 'rover')).facts).toEqual({
+      threshold: 42,
+      maxAcceleration: 0.5,
+      sensors: [
+        { kind: 'ultrasonic', name: 'front', delay: 0.2, dropout: 0.3, dropoutDuration: 1, isSilent: true },
+        { kind: 'lidar', name: 'top', delay: 0, dropout: 0, dropoutDuration: 0, isSilent: false },
+      ],
+    });
+    fake.params.set('/safety_controller:enabled', false);
+    expect((await readConditions(fake, NODES, 'rover')).facts.threshold).toBeNull();
+  });
+
   it('takes a controller or sensor that does not answer for gone, as the graph still has it for a moment', async () => {
     const fake = client({ '/diff_drives/rover:max_acceleration': 0, '/world:pillars': [] });
     const read = fake.getParameter.getMockImplementation()!;

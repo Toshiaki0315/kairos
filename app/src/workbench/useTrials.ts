@@ -9,6 +9,9 @@ import { TrialRunner } from './TrialRunner';
 /** The trial shown, and those before it that it can be compared with. */
 const KEPT = 5;
 
+/** A trial, or one that tried several values, that has ended. */
+export type Tested = Trial | Sweep;
+
 export interface Trials {
   /** The newest first. */
   trials: Trial[];
@@ -33,6 +36,8 @@ export function useTrials(
   nodes: readonly string[] | null,
   bases: readonly string[],
   onRunStart: () => void,
+  /** Told of each trial and sweep when it has ended, done or stopped. */
+  onTested?: (test: Tested) => void,
 ): Trials {
   const [trials, setTrials] = useState<Trial[]>([]);
   const [sweep, setSweep] = useState<Sweep | null>(null);
@@ -45,12 +50,22 @@ export function useTrials(
     if (nodes !== null) known.current = nodes;
   }, [nodes]);
 
-  const carryOut = async (settings: TrialSettings, next: TrialRunner | SweepRunner) => {
+  const carryOut = async <T extends Tested>(
+    settings: TrialSettings,
+    show: (test: T) => void,
+    runnerFor: (onChange: (test: T) => void) => TrialRunner | SweepRunner,
+  ) => {
+    let last: T | null = null;
+    const next = runnerFor((test) => {
+      last = test;
+      show(test);
+    });
     runner.current = next;
     setBase(settings.base);
     await next.run();
     runner.current = null;
     setBase(null);
+    if (last !== null) onTested?.(last);
   };
   const canStart = base === null && nodes !== null;
 
@@ -58,30 +73,34 @@ export function useTrials(
     if (!canStart) return;
     lastId.current += 1;
     const id = lastId.current;
-    await carryOut(
+    await carryOut<Trial>(
       settings,
-      new TrialRunner(client, {
-        id,
-        settings,
-        readConditions: () => readConditions(client, known.current, settings.base),
-        onRunStart,
-        onChange: (trial) => setTrials((before) => [trial, ...before.filter((other) => other.id !== id)].slice(0, KEPT)),
-      }),
+      (trial) => setTrials((before) => [trial, ...before.filter((other) => other.id !== id)].slice(0, KEPT)),
+      (onChange) =>
+        new TrialRunner(client, {
+          id,
+          settings,
+          readConditions: () => readConditions(client, known.current, settings.base),
+          onRunStart,
+          onChange,
+        }),
     );
   };
 
   const startSweep = async (settings: TrialSettings, parameter: SweepParameter, values: number[]) => {
     if (!canStart) return;
-    await carryOut(
+    await carryOut<Sweep>(
       settings,
-      new SweepRunner(client, {
-        settings,
-        parameter,
-        values,
-        readConditions: () => readConditions(client, known.current, settings.base),
-        onRunStart,
-        onChange: setSweep,
-      }),
+      setSweep,
+      (onChange) =>
+        new SweepRunner(client, {
+          settings,
+          parameter,
+          values,
+          readConditions: () => readConditions(client, known.current, settings.base),
+          onRunStart,
+          onChange,
+        }),
     );
   };
 

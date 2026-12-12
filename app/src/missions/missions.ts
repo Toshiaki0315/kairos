@@ -2,6 +2,8 @@ import { MessageTypes } from '../ros/graph';
 import type { RosGraph, RosGraphNode } from '../ros/rosGraph';
 import type { TfTree } from '../ros/tf';
 import type { ParameterValue, ServiceCall } from '../ros/types';
+import type { SensorFacts, Trial, TrialFacts } from '../workbench/trial';
+import type { Tested } from '../workbench/useTrials';
 
 /**
  * Learning missions: small goals checked against what is really happening in ROS,
@@ -37,6 +39,8 @@ export interface MissionSnapshot {
   parameters: ReadonlyMap<string, ParameterValue>;
   /** Calls answered in the service tab since the missions started looking, oldest first. */
   serviceCalls: readonly ServiceCall[];
+  /** Trials and sweeps in the driving world that ended since then, oldest first. */
+  tests: readonly Tested[];
   now: number;
 }
 
@@ -224,6 +228,19 @@ function emergencyStopOn(s: MissionSnapshot): boolean {
   // The controller keeps the last value it got, so an old `true` still holds the brake.
   return dataOf(s.latest.get(EMERGENCY_STOP_TOPIC)?.message) === true;
 }
+
+/** So many runs take about a minute, and one that fails every fourth time passes them all 6 times of 100. */
+const ENOUGH_RUNS = 10;
+
+const allPassed = (trial: Trial, atLeast: number) =>
+  trial.state === 'done' && trial.runs.length >= atLeast && trial.runs.every((run) => run.verdict === 'pass');
+
+/** Whether a trial of enough runs passed them all, with what was set as `accepts` asks. */
+const someTrialPassed = (s: MissionSnapshot, accepts: (facts: TrialFacts) => boolean) =>
+  s.tests.some((test) => !('steps' in test) && test.facts !== null && allPassed(test, ENOUGH_RUNS) && accepts(test.facts));
+
+/** Loses as much as the mission with the dropouts asks for. */
+const losesMuch = (sensor: SensorFacts) => sensor.isSilent && sensor.dropout >= 0.3 && sensor.dropoutDuration >= 1;
 
 export const MISSIONS: readonly Mission[] = [
   {
@@ -679,9 +696,108 @@ export const MISSIONS: readonly Mission[] = [
         return wentQuiet && turning === 0;
       }),
   },
+  {
+    id: 'run-passes',
+    title: 'ぶつからない停止距離を見つける',
+    sample: 'drive',
+    goal: `サンプル「走行テスト」で、センサーの遅れ（0.2 秒）と加速の限界（0.5 m/s²）はそのままに、柱にぶつからない停止距離を決める。繰り返し試験を ${ENOUGH_RUNS} 回以上行い、すべて合格させる。`,
+    learn: '測った値は遅れて届き、車体は急には止まれない。止まるまでに進む距離は、速さ ×（遅れ + 周期 2 回分）+ 速さ² ÷（2 × 加速の限界）で見積もれる。この車体では約 45 cm。1 回止まれただけでは、ぎりぎりの値かどうかは分からない。',
+    hints: [
+      'この欄の「サンプル「走行テスト」を開く」で開き、下の「走行環境」タブを見る。停止距離が 20 cm のままでは、柱にぶつかる。',
+      '安全制御カードの「しきい値」が停止距離。上げてから「最初の位置に戻す」を押すと、もう一度走る。',
+      `「走行環境」タブの下の「繰り返し試験」で、回数を ${ENOUGH_RUNS} にして「試験を始める」を押す。1 分ほどかかる。1 回でもぶつかったら、停止距離を上げてやり直す。`,
+    ],
+    isComplete: (s) =>
+      someTrialPassed(
+        s,
+        ({ maxAcceleration, sensors }) =>
+          maxAcceleration > 0 && maxAcceleration <= 0.5 && sensors.some((sensor) => sensor.delay >= 0.2),
+      ),
+  },
+  {
+    id: 'sweep-edge',
+    title: '合格の割合が変わる境目を見る',
+    sample: 'drive',
+    goal: '繰り返し試験の「変えるもの」で停止距離を選び、1 通り 3 回以上で試す。ぶつかる値と、すべて合格する値の両方が入るように範囲を決める。',
+    learn: '合格の割合は、ある値で急に変わるとは限らない。また、3 回とも合格しても、95% の確かさで言えるのは「合格は 44% 以上」まで。境目に近い値ほど、回数を増やして確かめる。',
+    hints: [
+      'サンプル「走行テスト」を開き、「走行環境」タブの下の「繰り返し試験」で、「変えるもの」を「停止距離」にする。',
+      '「から」を 20、「まで」を 60、「きざみ」を 20、「回数」を 3 にすると、9 回で 1 分ほど。',
+      '図の点が合格の割合、縦の線が 95% の確かさで言える範囲。回数を増やすと、線が短くなる。',
+    ],
+    isComplete: (s) =>
+      s.tests.some(
+        (test) =>
+          'steps' in test &&
+          test.state === 'done' &&
+          test.parameter === 'threshold' &&
+          test.steps.every(({ trial }) => trial.runs.length >= 3) &&
+          test.steps.some(({ trial }) => trial.runs.some((run) => run.verdict === 'hit')) &&
+          test.steps.some(({ trial }) => allPassed(trial, 3)),
+      ),
+  },
+  {
+    id: 'dropout-stop',
+    title: '途切れるセンサーでも止まる',
+    sample: 'drive',
+    goal: `超音波距離センサーの欠測を 30% 以上、途切れる長さを 1 秒以上（失われた値は「届かない」）にする。停止距離は 60 cm 以下のまま有効時間を決め直し、繰り返し試験の ${ENOUGH_RUNS} 回以上をすべて合格させる。`,
+    learn: '安全制御は、途切れてからも有効時間のあいだは最後の値で走り続ける。有効時間を短くすると、途切れたことに早く気づいて止まれる。短くしすぎると、ふつうの遅れやゆらぎでも止まる。',
+    hints: [
+      'サンプル「走行テスト」を開き、安全制御の「しきい値」を 60 cm にする。',
+      '超音波距離センサー front のカードで「欠測」を 30%、「途切れる長さ」を 1.0 秒にする。有効時間が 1.0 秒のままだと、6 回に 1 回ほどぶつかる。',
+      '安全制御カードの「有効時間」を短くして（例: 0.3 秒）、繰り返し試験をする。途切れるたびに止まるので、1 回が長くなる。「止まらない」で不合格になったら、制限時間を延ばす。',
+    ],
+    isComplete: (s) =>
+      someTrialPassed(s, ({ threshold, sensors }) => {
+        // The controller does not read a LiDAR, and one that loses nothing would make up for the others.
+        const read = sensors.filter((sensor) => sensor.kind === 'ultrasonic');
+        return threshold !== null && threshold <= 60 && read.length > 0 && read.every(losesMuch);
+      }),
+  },
+  {
+    id: 'one-sensor-silent',
+    title: '1 つでも途切れたら止める',
+    sample: 'drive',
+    goal: '車体の後ろにも超音波距離センサーを載せてから、前のセンサーの値をすべて「届かない」にする。後ろのセンサーが遠くを測っていても、安全制御に車体を止めさせる。',
+    learn: '安全制御は、ふだんは途切れたセンサーを無視し、残りのセンサーだけで決める。後ろが空いていれば、前が見えなくても走り続ける。どのセンサーも代わりがないなら、1 つでも途切れたら止める（stop_on_silence）。どちらが安全かは、センサーの役割で決まる。',
+    hints: [
+      'サンプル「走行テスト」を開き、「超音波距離センサー」を rear という名前で追加する。カードの「載せる先」を rover、「取り付ける向き」を 180° にする。',
+      'front のカードの「欠測」を 100% にして「最初の位置に戻す」を押す。後ろが空いているので走り続け、柱にぶつかる。',
+      '安全制御カードの「1 つでも途切れたら止める」を入れる。front が「途切れている（止める）」になり、車体が止まる。',
+    ],
+    isComplete: (s) => {
+      const node = controller(s.graph);
+      if (!node || s.parameters.get(parameterKey({ node: CONTROLLER, name: 'stop_on_silence' })) !== true) return false;
+      const listening = new Set(node.subscribing);
+      const threshold = controllerThreshold(s) ?? STOP_DISTANCE;
+      const timeout = controllerSensorTimeout(s) ?? SENSOR_TIMEOUT;
+      let someSilent = false;
+      let someHeard = false;
+      for (const sonar of devices(s.graph, 'ultrasonics')) {
+        const losesAll = (asNumber(s.parameters.get(parameterKey({ node: sonar.name, name: 'dropout' }))) ?? 0) >= 1;
+        for (const topic of sonar.publishing.filter((t) => listening.has(t))) {
+          const sample = s.latest.get(topic);
+          // One just added has sent nothing yet either, and stops the base for a moment.
+          if (sample ? s.now - sample.receivedAt > timeout * 1000 : losesAll) someSilent = true;
+          else if (sample) {
+            // null is out of range: nothing near, or the sensor would have stopped the base before.
+            if ((rangeOf(sample.message) ?? Infinity) * 100 <= threshold) return false;
+            someHeard = true;
+          }
+        }
+      }
+      return (
+        someSilent &&
+        someHeard &&
+        !emergencyStopOn(s) &&
+        sensorReadings(s).every((d) => d > threshold) &&
+        everyDiffDriveStopped(s)
+      );
+    },
+  },
 ];
 
-/** The chapters the mission picker lists the missions under, as in the slide deck's mission list. */
+/** The chapters the mission picker lists the missions under: those of the slide deck's mission list, and the driving world. */
 export const MISSION_GROUPS: readonly { title: string; missions: readonly string[] }[] = [
   { title: 'トピックの基本', missions: ['add-sensor', 'obstacle-stop', 'emergency-stop', 'drive-without-controller', 'rewire'] },
   { title: 'デバイスを組み合わせる', missions: ['switch-led', 'heat-lamp', 'servo-follow', 'doorbell', 'parking-alarm'] },
@@ -701,6 +817,7 @@ export const MISSION_GROUPS: readonly { title: string; missions: readonly string
     title: 'サンプルと応用',
     missions: ['car-early-brake', 'amr-red-mark', 'drone-throttle', 'sonar-stop', 'quiet-sensor', 'motor-timeout'],
   },
+  { title: '走行環境で試す', missions: ['run-passes', 'sweep-edge', 'dropout-stop', 'one-sensor-silent'] },
 ];
 
 export function missionById(id: string): Mission {
@@ -715,10 +832,12 @@ export function watchedParameters(graph: RosGraph): WatchedParameter[] {
     ? [
         { node: CONTROLLER, name: 'threshold' },
         { node: CONTROLLER, name: 'sensor_timeout' },
+        { node: CONTROLLER, name: 'stop_on_silence' },
       ]
     : [];
   for (const n of devices(graph, 'motors')) watched.push({ node: n.name, name: 'cmd_timeout' });
   for (const n of devices(graph, 'converters')) watched.push({ node: n.name, name: 'mode' });
+  for (const n of devices(graph, 'ultrasonics')) watched.push({ node: n.name, name: 'dropout' });
   return watched;
 }
 

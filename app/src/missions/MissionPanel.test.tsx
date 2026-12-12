@@ -51,6 +51,7 @@ describe('MissionPanel', () => {
       'デバイスを組み合わせる',
       'ワークベンチを使う',
       'サンプルと応用',
+      '走行環境で試す',
     ]);
     expect(within(groups[0]).getAllByRole('option').map((o) => o.textContent)).toEqual([
       '1. センサーを増やす',
@@ -78,7 +79,7 @@ describe('MissionPanel', () => {
     fireEvent.click(previous);
     expect(missionOption(/^1\. センサーを増やす/).selected).toBe(true);
 
-    pick(/^23\. /);
+    pick(/^27\. /);
     expect(next).toBeDisabled();
     expect(previous).toBeEnabled();
   });

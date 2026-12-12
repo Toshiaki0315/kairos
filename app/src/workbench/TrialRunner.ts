@@ -40,6 +40,7 @@ export class TrialRunner {
       startedAt: new Date(),
       settings: plan.settings,
       conditions: [],
+      facts: null,
       runs: [],
       state: 'running',
       reason: null,
@@ -54,7 +55,7 @@ export class TrialRunner {
     const read = await this.readConditions();
     if (read === null) return;
     this.silence = read.silence;
-    this.change({ conditions: read.conditions });
+    this.change({ conditions: read.conditions, facts: read.facts });
     const hear = (end: (judge: RunJudge) => RunEnd | null) => this.hear(end);
     const unsubscribe = [
       this.client.subscribe<OdometryMessage>(diffDriveTopic(base, 'ground_truth'), MessageTypes.odometry, (message) =>

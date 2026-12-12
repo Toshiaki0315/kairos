@@ -7,6 +7,7 @@ const trial = (verdicts: Verdict[], lowest = 0.05): Trial => ({
   startedAt: new Date(2026, 11, 12, 9, 5, 7),
   settings: { base: 'rover', count: 3, minGap: 0, timeLimit: 20 },
   conditions: [['停止距離', '20 cm'], ['加速の限界', '0.5 m/s²']],
+  facts: null,
   runs: verdicts.map((verdict) => ({ verdict, lowest: verdict === 'hit' ? 0 : lowest, seconds: verdict === 'endless' ? null : 3.25 })),
   state: 'done',
   reason: null,

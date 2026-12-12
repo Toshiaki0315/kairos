@@ -114,6 +114,7 @@ const trial = (runs: TrialRun[], more: Partial<Trial> = {}): Trial => ({
   startedAt: new Date(2026, 11, 12, 9, 5, 7),
   settings: { ...SETTINGS, count: runs.length },
   conditions: [['停止距離', '42 cm'], ['加速の限界', '0.5 m/s²']],
+  facts: null,
   runs,
   state: 'done',
   reason: null,

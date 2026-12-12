@@ -12,6 +12,7 @@ import type { ServiceCall } from './ros/types';
 import { useRosConnection } from './ros/useRosConnection';
 import { useRosGraph } from './ros/useRosGraph';
 import { VisualizerPane } from './visualizer/VisualizerPane';
+import type { Tested } from './workbench/useTrials';
 
 export function App() {
   const [client] = useState(() => new RoslibRosClient());
@@ -22,11 +23,13 @@ export function App() {
   const controllerOutputs = useMemo(() => (graph ? safetyControllerOutputs(graph.nodes) : []), [graph]);
   const controllerInputs = useMemo(() => (graph ? safetyControllerInputs(graph) : []), [graph]);
   const [mode, setMode] = useState<AppMode>('sandbox');
-  // Only the calls made while the missions are shown count for them.
+  // Only the calls made, and the trials that ended, while the missions are shown count for them.
   const [serviceCalls, setServiceCalls] = useState<readonly ServiceCall[]>([]);
+  const [tests, setTests] = useState<readonly Tested[]>([]);
   const changeMode = (next: AppMode) => {
     setMode(next);
     setServiceCalls([]);
+    setTests([]);
   };
   // A mission opens its sample the file menu's way, so the setup bar reports it as it does a menu's.
   const [setupCommands] = useState(() => withLocalCommands(window.kairos?.setup));
@@ -36,7 +39,7 @@ export function App() {
     <div className="app">
       <ContainerHeader rosState={rosState} graph={graph} mode={mode} onModeChange={changeMode} />
       {mode === 'mission' && (
-        <MissionPanel client={client} graph={graph} serviceCalls={serviceCalls} onOpenSample={openSample} />
+        <MissionPanel client={client} graph={graph} serviceCalls={serviceCalls} tests={tests} onOpenSample={openSample} />
       )}
       <main className="panes">
         <section className="pane">
@@ -61,6 +64,7 @@ export function App() {
             connected={rosState === 'connected'}
             onRewired={() => void refresh()}
             onServiceCalled={(call) => setServiceCalls((calls) => [...calls, call])}
+            onTested={(test) => setTests((before) => [...before, test])}
           />
         </section>
       </main>

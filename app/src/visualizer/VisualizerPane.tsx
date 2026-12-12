@@ -216,6 +216,8 @@ export function VisualizerPane({ client, graph, connected = graph !== null, onRe
         nodeNames={graph?.allNodes ?? null}
         selectedTopic={selected}
         stats={selected ? monitor.getStats(selected.name, now) : null}
+        now={now}
+        historyOf={(topic) => monitor.getHistory(topic, now)}
       />
     </div>
   );

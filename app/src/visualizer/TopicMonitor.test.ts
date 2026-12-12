@@ -43,4 +43,28 @@ describe('TopicMonitor', () => {
     monitor.record('/a', { v: 1 }, 0);
     expect(monitor.getStats('/b', 0).count).toBe(0);
   });
+
+  describe('getHistory', () => {
+    it('keeps the messages of the last 30 seconds, oldest first', () => {
+      const monitor = new TopicMonitor();
+      for (const t of [0, 1_000, 31_000]) monitor.record('/cmd_vel', { t }, t);
+
+      expect(monitor.getHistory('/cmd_vel', 31_000)).toEqual([
+        { time: 1_000, message: { t: 1_000 } },
+        { time: 31_000, message: { t: 31_000 } },
+      ]);
+      expect(monitor.getHistory('/cmd_vel', 60_000)).toEqual([{ time: 31_000, message: { t: 31_000 } }]);
+    });
+
+    it('is empty for a topic with no messages', () => {
+      expect(new TopicMonitor().getHistory('/cmd_vel', 0)).toEqual([]);
+    });
+
+    it('keeps no more than a limit, so a fast topic cannot fill the memory', () => {
+      const monitor = new TopicMonitor({ maxHistory: 3 });
+      for (let t = 0; t < 10; t++) monitor.record('/fast', t, t);
+
+      expect(monitor.getHistory('/fast', 10).map((s) => s.message)).toEqual([7, 8, 9]);
+    });
+  });
 });

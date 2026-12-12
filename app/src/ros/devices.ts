@@ -286,11 +286,6 @@ export function hasWorld(nodeNames: readonly string[]): boolean {
   return nodeNames.includes(WORLD_NODE);
 }
 
-/** The topics /safety_controller publishes: every motor and diff drive it is driving. */
-export function safetyControllerOutputs(nodes: { name: string; publishing: string[] }[]): string[] {
-  return nodes.find((node) => node.name === `/${SAFETY_CONTROLLER_DEVICE}`)?.publishing ?? [];
-}
-
 const SENSOR_TYPES = new Set(['std_msgs/msg/Float32', 'sensor_msgs/msg/Range']);
 
 /** The distance (Float32) and range (Range) topics /safety_controller reads, with their types, by name. */

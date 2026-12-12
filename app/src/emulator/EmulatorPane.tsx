@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useState } from 'react';
 import { SAFETY_CONTROLLER_DEVICE, addDevice, removeDevice, type DeviceKind, type DeviceNames } from '../ros/devices';
+import type { Senders } from '../ros/rosGraph';
 import type { RosClient, RosConnectionState } from '../ros/types';
 import type { SetupFileApi } from '../../electron/ipc';
 import { AddDeviceForm } from './AddDeviceForm';
@@ -36,8 +37,8 @@ export interface EmulatorPaneProps {
   controllerRunning: boolean;
   /** Whether /world, the room the diff drives run in, is in the ROS graph. */
   worldRunning?: boolean;
-  /** The topics /safety_controller publishes; a diff drive it sends to is not driven by hand. */
-  controllerOutputs?: string[];
+  /** The nodes that send on each topic; a diff drive that another one than this window sends to is not driven by hand. */
+  senders?: Senders;
   /** The sensor topics /safety_controller reads, with their types. */
   controllerInputs?: SensorInput[];
   /** Called after a device was added or removed, so the graph can be re-read right away. */
@@ -46,7 +47,7 @@ export interface EmulatorPaneProps {
   setupFiles?: SetupFileApi;
 }
 
-const NO_OUTPUTS: string[] = [];
+const NOBODY: Senders = {};
 
 export function EmulatorPane({
   client,
@@ -54,7 +55,7 @@ export function EmulatorPane({
   devices,
   controllerRunning,
   worldRunning = false,
-  controllerOutputs = NO_OUTPUTS,
+  senders = NOBODY,
   controllerInputs,
   onDevicesChanged,
   setupFiles = window.kairos?.setup,
@@ -297,7 +298,7 @@ export function EmulatorPane({
                 client={client}
                 name={name}
                 connected={connected}
-                controllerOutputs={controllerOutputs}
+                senders={senders}
                 onError={onDeviceError}
                 onRemove={() => onRemove('diff_drive', name)}
               />

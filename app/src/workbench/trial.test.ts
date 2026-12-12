@@ -4,10 +4,12 @@ import { failureBound, RunJudge, summarize, trialCsv, type Trial, type TrialRun,
 const SETTINGS: TrialSettings = { base: 'rover', count: 3, minGap: 0.05, timeLimit: 20 };
 const at = (x: number, y = 0, yaw = 0) => ({ x, y, yaw });
 
-/** Plays a run at 10 messages a second: the gap is 1.07 m less the way driven. */
-function play(judge: RunJudge, positions: number[], gapAt = (x: number) => Math.max(0, 1.07 - x)) {
+/** Plays a run at 10 messages a second: the gap is 1.07 m less the way driven. Commands come until `silentFrom` (ms). */
+function play(judge: RunJudge, positions: number[], silentFrom = Infinity) {
+  const gapAt = (x: number) => Math.max(0, 1.07 - x);
   for (const [i, x] of positions.entries()) {
     const now = (i + 1) * 100;
+    if (now < silentFrom) judge.command(now);
     const result = judge.gap(gapAt(x), now) ?? judge.pose(at(x), now) ?? judge.tick(now);
     if (result) return { ...result, at: now };
   }
@@ -79,6 +81,22 @@ describe('RunJudge', () => {
     expect(waiting.tick(6500)!.problem).toMatch(/センサーの値が届いているか/);
   });
 
+  it('fails a run in which the base stood because no command came any more, however large the gap', () => {
+    // The base's own watchdog stopped it, as when the node that drives it is gone.
+    const result = play(new RunJudge(SETTINGS, 0), [...ramp(0.5), ...still(0.5, 3)], 1000);
+
+    expect(result!.run).toMatchObject({ verdict: 'cut', seconds: 1.1 });
+    expect(result!.run!.lowest).toBeCloseTo(0.57);
+  });
+
+  it('lets commands stay away as long as the sensors may, as a node may answer each reading with one', () => {
+    const drive = [...ramp(0.9), ...still(0.9, 5)];
+
+    // It stopped at 1.9 s and is judged at 5.4 s; the last command came at 3.4 s or 2.4 s.
+    expect(play(new RunJudge(SETTINGS, 0, 1.5), drive, 3500)!.run!.verdict).toBe('pass');
+    expect(play(new RunJudge(SETTINGS, 0, 1.5), drive, 2500)!.run!.verdict).toBe('cut');
+  });
+
   it('ends the whole trial when the base does not set off, as the next runs would not either', () => {
     const result = play(new RunJudge(SETTINGS, 0), still(0.01, 8));
 
@@ -123,13 +141,13 @@ const trial = (runs: TrialRun[], more: Partial<Trial> = {}): Trial => ({
 
 describe('summarize', () => {
   it('counts the passes, the kinds of failure, and the span of the smallest gaps', () => {
-    const runs = [run('pass', 0.07), run('hit', 0), run('hit', 0), run('near', 0.02), run('endless', 0.4, null)];
+    const runs = [run('pass', 0.07), run('hit', 0), run('hit', 0), run('near', 0.02), run('endless', 0.4, null), run('cut', 0.3)];
 
-    expect(summarize(trial(runs))).toEqual({ passed: 1, total: 5, failures: { hit: 2, near: 1, endless: 1 }, lowest: [0, 0.4] });
+    expect(summarize(trial(runs))).toEqual({ passed: 1, total: 6, failures: { hit: 2, near: 1, endless: 1, cut: 1 }, lowest: [0, 0.4] });
   });
 
   it('has no span before the first run ended', () => {
-    expect(summarize(trial([]))).toEqual({ passed: 0, total: 0, failures: { hit: 0, near: 0, endless: 0 }, lowest: null });
+    expect(summarize(trial([]))).toEqual({ passed: 0, total: 0, failures: { hit: 0, near: 0, endless: 0, cut: 0 }, lowest: null });
   });
 });
 

@@ -14,14 +14,18 @@ export interface TrialSettings {
   timeLimit: number;
 }
 
-/** pass, or why not: it touched something, stopped too near, or did not stop. */
-export type Verdict = 'pass' | 'hit' | 'near' | 'endless';
+/**
+ * pass, or why not: it touched something, stopped too near, did not stop, or stood only because
+ * no command came any more.
+ */
+export type Verdict = 'pass' | 'hit' | 'near' | 'endless' | 'cut';
 
 export const VERDICT_LABELS: Record<Verdict, string> = {
   pass: '合格',
   hit: '衝突',
   near: 'すき間不足',
   endless: '止まらない',
+  cut: '指令が途切れた',
 };
 
 export interface TrialRun {
@@ -86,6 +90,12 @@ const SETTLE_MS = 300;
  * One whose sensor went silent stands until it is heard again, so the silence comes on top.
  */
 const STOOD_MS = 2000;
+/**
+ * A base whose last command is older than this (ms) when it has stopped was stopped by its own
+ * watchdog, as when the node that drives it crashed. Silent sensors count as above: a node may
+ * send a command only for each reading.
+ */
+const CUT_MS = 1000;
 /** A base that has not set off by now (ms) is not going to. */
 const SET_OFF_MS = 5000;
 const SET_OFF_M = 0.05;
@@ -107,6 +117,7 @@ export class RunJudge {
   private last: Pose | null = null;
   private movedAt = 0;
   private hasSetOff = false;
+  private commandedAt: number | null = null;
   private lowest: number | null = null;
 
   constructor(
@@ -115,6 +126,11 @@ export class RunJudge {
     /** How long (s) the sensors on the base can be silent at a time. */
     private readonly silence = 0,
   ) {}
+
+  /** A command for the base was heard. */
+  command(now: number): void {
+    this.commandedAt = now;
+  }
 
   /** /world said how near the base came to something. */
   gap(gap: number, now: number): RunEnd | null {
@@ -134,6 +150,7 @@ export class RunJudge {
     this.hasSetOff ||= movedBy(this.first, pose, SET_OFF_M, SET_OFF_RAD);
     if (!this.hasSetOff || now - this.movedAt < STOOD_MS + this.silence * 1000) return null;
     if (this.lowest === null) return { problem: `${this.settings.base} のすき間が届きません` };
+    if (this.commandedAt === null || now - this.commandedAt > CUT_MS + this.silence * 1000) return this.end('cut', this.movedAt);
     return this.end(this.lowest >= this.settings.minGap ? 'pass' : 'near', this.movedAt);
   }
 
@@ -172,7 +189,7 @@ export function summarize({ runs }: Trial): TrialSummary {
   return {
     passed: count('pass'),
     total: runs.length,
-    failures: { hit: count('hit'), near: count('near'), endless: count('endless') },
+    failures: { hit: count('hit'), near: count('near'), endless: count('endless'), cut: count('cut') },
     lowest: gaps.length === 0 ? null : [Math.min(...gaps), Math.max(...gaps)],
   };
 }
@@ -181,7 +198,7 @@ export const inCm = (metres: number) => (metres * 100).toFixed(1);
 
 /** Why runs failed and how many each, or nothing when none did. */
 export const failuresText = ({ failures }: TrialSummary) =>
-  (['hit', 'near', 'endless'] as const)
+  (['hit', 'near', 'endless', 'cut'] as const)
     .filter((kind) => failures[kind] > 0)
     .map((kind) => `${VERDICT_LABELS[kind]} ${failures[kind]} 回`)
     .join('・');

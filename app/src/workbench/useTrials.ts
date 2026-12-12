@@ -44,11 +44,6 @@ export function useTrials(
   const [base, setBase] = useState<string | null>(null);
   const runner = useRef<TrialRunner | SweepRunner | null>(null);
   const lastId = useRef(0);
-  /** The newest graph there was, for a trial that began with an older one. */
-  const known = useRef<readonly string[]>([]);
-  useEffect(() => {
-    if (nodes !== null) known.current = nodes;
-  }, [nodes]);
 
   const carryOut = async <T extends Tested>(
     settings: TrialSettings,
@@ -80,7 +75,7 @@ export function useTrials(
         new TrialRunner(client, {
           id,
           settings,
-          readConditions: () => readConditions(client, known.current, settings.base),
+          readConditions: () => readConditions(client, settings.base),
           onRunStart,
           onChange,
         }),
@@ -97,7 +92,7 @@ export function useTrials(
           settings,
           parameter,
           values,
-          readConditions: () => readConditions(client, known.current, settings.base),
+          readConditions: () => readConditions(client, settings.base),
           onRunStart,
           onChange,
         }),

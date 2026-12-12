@@ -141,7 +141,7 @@ test('a trial repeats the run: none of 3 passes with a stop distance of 20 cm, a
     await kairos.openTab('走行環境');
     await expect(result).toContainText('3 回中 0 回合格', { timeout: 40_000 });
     await expect(result).toContainText('衝突 3 回');
-    await expect(trial.getByText('停止距離 20 cm・有効時間 1 秒・加速の限界 0.5 m/s²・front 遅れ 0.2 秒・ノイズなし・top 遅れなし・ノイズなし')).toBeVisible();
+    await expect(trial.getByText('制御 安全制御・停止距離 20 cm・有効時間 1 秒・加速の限界 0.5 m/s²・front 遅れ 0.2 秒・ノイズなし・top 遅れなし・ノイズなし')).toBeVisible();
 
     await kairos.setRange('しきい値', 60);
     await trial.getByRole('button', { name: '試験を始める' }).click();
@@ -158,7 +158,7 @@ test('a trial repeats the run: none of 3 passes with a stop distance of 20 cm, a
     // Without the controller nothing drives the base, and the trial says so.
     await kairos.button('安全制御を停止').click();
     await trial.getByRole('button', { name: '試験を始める' }).click();
-    await expect(result).toContainText('rover が動き出しません', { timeout: 15_000 });
+    await expect(result).toContainText('rover に指令を送るノードがありません');
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
@@ -253,4 +253,78 @@ test('the stop distance is varied by itself: no run passes with 20 cm, all do wi
   // The controller, not only its card, has the old stop distance again.
   await kairos.page.reload();
   await expect(kairos.controller.getByLabel('しきい値')).toHaveValue('35');
+});
+
+/** Stops 60 cm short of things, and breaks down on the way to the pillar in the second run it sees. */
+const BREAKING_NODE = `import rclpy
+from geometry_msgs.msg import Twist
+from rclpy.node import Node
+from sensor_msgs.msg import Range
+
+
+class MyStopper(Node):
+    def __init__(self):
+        super().__init__('my_stopper')
+        self.publisher = self.create_publisher(Twist, '/diff_drives/rover/cmd_vel', 10)
+        self.create_subscription(Range, '/ultrasonics/front/range', self.on_range, 10)
+        self.last = 0.0
+        self.runs = 0
+
+    def on_range(self, message):
+        self.runs += message.range - self.last > 0.3
+        self.last = message.range
+        if self.runs == 2 and message.range < 0.8:
+            raise ValueError('boom')
+        command = Twist()
+        command.linear.x = 0.5 if message.range > 0.6 else 0.0
+        self.publisher.publish(command)
+
+
+rclpy.init()
+rclpy.spin(MyStopper())
+`;
+
+test('a trial asks for one node that drives the base, and fails a run in which that node broke down', async ({ kairos, electronApp }) => {
+  test.setTimeout(120_000);
+  await chooseMenuItem(electronApp, 'sample-drive');
+  await expect(kairos.page.getByRole('status').first()).toHaveText('サンプル「走行テスト」を読み込みました（デバイス 5 台）', { timeout: 30_000 });
+  const panel = await kairos.openTab('走行環境');
+  const hits = panel.getByRole('row', { name: /^rover/ }).getByRole('cell').nth(2);
+  await expect(hits).toHaveText('1 回');
+
+  const editor = await kairos.openTab('ノード作成');
+  await editor.getByRole('textbox', { name: 'ノードの名前' }).fill('my_stopper');
+  await editor.getByRole('textbox', { name: 'コード' }).fill(BREAKING_NODE);
+  await editor.getByRole('button', { name: '実行', exact: true }).click();
+  await expect(kairos.diffDrive('rover')).toContainText('/my_stopper・安全制御がこの入力トピックへ送っています', { timeout: 15_000 });
+
+  await kairos.openTab('走行環境');
+  const trial = panel.getByRole('region', { name: '繰り返し試験' });
+  const result = trial.getByRole('status');
+  await trial.getByLabel('回数').fill('3');
+  await trial.getByRole('button', { name: '試験を始める' }).click();
+  await expect(result).toContainText('rover への指令が混ざります（/my_stopper・安全制御）');
+
+  await kairos.button('安全制御を停止').click();
+  await expect(kairos.diffDrive('rover')).toContainText('/my_stopperがこの入力トピックへ送っています');
+  await trial.getByRole('button', { name: '試験を始める' }).click();
+  await expect(result).toContainText('2 回中 1 回合格', { timeout: 40_000 });
+  await expect(result).toContainText('指令が途切れた 1 回');
+  await expect(result).toContainText('rover に指令を送るノードがありません');
+  await expect(trial.getByText(/制御 \/my_stopper・加速の限界 0\.5 m\/s²/)).toBeVisible();
+  await kairos.openTab('ノード作成');
+  await expect(editor.getByRole('log', { name: 'ノードの出力' })).toContainText('ValueError: boom');
+
+  // A command drives it as well, although ROS hides its node from the graph.
+  const shell = await kairos.openTab('コンソール');
+  await shell.getByRole('combobox', { name: 'コマンド' }).fill('ros2 topic pub -r 10 /diff_drives/rover/cmd_vel geometry_msgs/msg/Twist "{linear: {x: 0.5}}"');
+  await shell.getByRole('button', { name: '実行', exact: true }).click();
+  await expect(kairos.diffDrive('rover')).toContainText('ros2 コマンドがこの入力トピックへ送っています', { timeout: 15_000 });
+  await kairos.openTab('走行環境');
+  await trial.getByLabel('回数').fill('1');
+  await trial.getByRole('button', { name: '試験を始める' }).click();
+  await expect(result).toContainText('1 回中 0 回合格', { timeout: 30_000 });
+  await expect(result).toContainText('衝突 1 回');
+  await kairos.openTab('コンソール');
+  await shell.getByRole('button', { name: '停止', exact: true }).click();
 });

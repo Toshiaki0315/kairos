@@ -1,15 +1,17 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
+import { serveGraph } from '../ros/testing/serveGraph';
 import type { Sweep } from './sweep';
 import { SweepRunner } from './SweepRunner';
 import { readConditions } from './trialConditions';
 
 const THRESHOLD = '/safety_controller:threshold';
-const NODES = ['/diff_drives/rover', '/safety_controller', '/world'];
+const INPUT = '/diff_drives/rover/cmd_vel';
 const pose = (x: number) => ({ pose: { pose: { position: { x, y: 0, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 1 } } } });
 
 function setup(values = [20, 40, 60], count = 2) {
   const client = new FakeRosClient();
+  serveGraph(client, { '/diff_drives/rover': [], '/safety_controller': [INPUT], '/world': [] });
   client.params.set(THRESHOLD, 35);
   client.params.set('/safety_controller:sensor_timeout', 1);
   client.params.set('/diff_drives/rover:max_acceleration', 0.5);
@@ -25,7 +27,7 @@ function setup(values = [20, 40, 60], count = 2) {
     settings: { base: 'rover', count, minGap: 0, timeLimit: 20 },
     parameter: 'threshold',
     values,
-    readConditions: () => readConditions(client, NODES, 'rover'),
+    readConditions: () => readConditions(client, 'rover'),
     onChange: (sweep) => seen.push(sweep),
   });
   /** Plays the stack: a base that hits the pillar with a stop distance below 50 cm. */
@@ -37,6 +39,7 @@ function setup(values = [20, 40, 60], count = 2) {
         runs = starts.length;
         x = 0;
       }
+      client.emit(INPUT, {});
       client.emit('/world/rover/clearance', { data: Math.max(0, 1 - x) });
       client.emit('/diff_drives/rover/ground_truth', pose(x));
       x = Math.min(Number(client.params.get(THRESHOLD)) < 50 ? 1 : 0.9, x + 0.1);

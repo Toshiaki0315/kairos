@@ -17,7 +17,7 @@ function setup(
     devices?: Devices | null;
     client?: FakeRosClient;
     controller?: boolean;
-    controllerOutputs?: string[];
+    senders?: Record<string, string[]>;
     setupFiles?: SetupFileApi;
   } = {},
 ) {
@@ -28,23 +28,23 @@ function setup(
   client.services.set('/device_manager/remove_device', () => ({ success: true, message: 'removed' }));
   const onDevicesChanged = vi.fn();
   const devices = options.devices === undefined ? { sensors: ['front'], motors: ['main'] } : options.devices;
-  const pane = (next: Devices | null, controller: boolean, outputs?: string[]) => (
+  const pane = (next: Devices | null, controller: boolean, senders?: Record<string, string[]>) => (
     <EmulatorPane
       client={client}
       connectionState={client.state}
       devices={next && { switches: [], leds: [], thermometers: [], lightSensors: [], ultrasonics: [], imus: [], lidars: [], gps: [], steppers: [], bldcMotors: [], linearActuators: [], diffDrives: [], colorSensors: [], converters: [], servos: [], buzzers: [], ...next }}
       controllerRunning={controller}
-      controllerOutputs={outputs}
+      senders={senders}
       onDevicesChanged={onDevicesChanged}
       setupFiles={options.setupFiles}
     />
   );
-  const utils = render(pane(devices, options.controller ?? true, options.controllerOutputs));
+  const utils = render(pane(devices, options.controller ?? true, options.senders));
   const update = (
     next: Devices | null,
     controller = options.controller ?? true,
-    outputs = options.controllerOutputs,
-  ) => utils.rerender(pane(next, controller, outputs));
+    senders = options.senders,
+  ) => utils.rerender(pane(next, controller, senders));
   return { client, onDevicesChanged, update, ...utils };
 }
 
@@ -615,14 +615,34 @@ describe('EmulatorPane', () => {
     expect(client.published.length).toBe(stopped);
   });
 
-  it('leaves a differential drive base to the safety controller while it sends to its input', async () => {
+  it('is no sender of a differential drive base any more soon after it was last driven by hand', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      const { client } = setup({ devices: { sensors: [], motors: [], diffDrives: ['rover'] } });
+      const card = within(diffDriveCard('rover'));
+      const input = '/diff_drives/rover/cmd_vel';
+      expect(client.openPublishers.has(input)).toBe(false);
+
+      fireEvent.change(card.getByRole('slider', { name: '差動二輪 rover の前進の速さ' }), { target: { value: '0.2' } });
+      await act(() => vi.advanceTimersByTimeAsync(5000));
+      expect(client.openPublishers.has(input)).toBe(true);
+
+      fireEvent.click(card.getByRole('button', { name: '差動二輪 rover を止める' }));
+      await act(() => vi.advanceTimersByTimeAsync(2100));
+      expect(client.openPublishers.has(input)).toBe(false);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('leaves a differential drive base to another node while that sends to its input', async () => {
     const rover = { sensors: [], motors: [], diffDrives: ['rover'] };
-    const { client, update } = setup({ devices: rover, controllerOutputs: [] });
+    const { client, update } = setup({ devices: rover, senders: {} });
     const card = within(diffDriveCard('rover'));
     const forward = () => card.getByRole('slider', { name: '差動二輪 rover の前進の速さ' });
     fireEvent.change(forward(), { target: { value: '0.2' } });
 
-    update(rover, true, ['/motors/main/cmd_vel', '/diff_drives/rover/cmd_vel']);
+    update(rover, true, { '/diff_drives/rover/cmd_vel': ['/safety_controller'] });
 
     expect(forward()).toBeDisabled();
     expect(forward()).toHaveValue('0');
@@ -634,7 +654,11 @@ describe('EmulatorPane', () => {
     await new Promise((resolve) => setTimeout(resolve, 250));
     expect(client.published.length).toBe(sent);
 
-    update(rover, false, []);
+    update(rover, false, { '/diff_drives/rover/cmd_vel': ['/my_stopper', '/rosbridge_websocket'] });
+    expect(forward()).toBeDisabled();
+    expect(card.getByText(/^\/my_stopperがこの入力トピックへ送っています/)).toBeInTheDocument();
+
+    update(rover, false, { '/diff_drives/rover/cmd_vel': ['/rosbridge_websocket'] });
     expect(forward()).toBeEnabled();
     expect(card.queryByText(/安全制御がこの入力トピックへ送っています/)).not.toBeInTheDocument();
   });
@@ -691,8 +715,6 @@ describe('EmulatorPane', () => {
     setup({ client, devices: { sensors: [], motors: [], diffDrives: ['rover'] } });
     const card = within(diffDriveCard('rover'));
     await waitFor(() => expect(card.getByText('/my_cmd_vel')).toBeInTheDocument());
-    // The card shows the new topic a moment before it sends there.
-    await waitFor(() => expect(client.openPublishers).toContain('/my_cmd_vel'));
     await waitFor(() => expect(card.getByRole('slider', { name: '差動二輪 rover の右車輪の滑り' })).toHaveValue('10'));
 
     fireEvent.change(card.getByRole('slider', { name: '差動二輪 rover の前進の速さ' }), { target: { value: '-0.3' } });

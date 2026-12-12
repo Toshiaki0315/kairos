@@ -92,7 +92,7 @@ describe.each(sensors)('%s: the readings it loses', (device, node, card) => {
 
 const movers: [string, string, (client: FakeRosClient) => ReactElement][] = [
   ['DC モーター a', '/motors/a', (client) => <MotorCard client={client} {...shared} />],
-  ['差動二輪 a', '/diff_drives/a', (client) => <DiffDriveCard client={client} controllerOutputs={[]} {...shared} />],
+  ['差動二輪 a', '/diff_drives/a', (client) => <DiffDriveCard client={client} senders={{}} {...shared} />],
 ];
 
 describe.each(movers)('%s: how fast its speed may change', (device, node, card) => {

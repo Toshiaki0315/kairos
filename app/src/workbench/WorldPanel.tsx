@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import type { TrialFileApi } from '../../electron/ipc';
 import { errorMessage } from '../emulator/errors';
 import { addDevice, deviceNode, devicesFromGraph, hasWorld, removeDevice, WORLD_DEVICE } from '../ros/devices';
 import type { RosClient } from '../ros/types';
@@ -12,8 +13,10 @@ import {
   ROOM_HALF_Y,
   type Pillar,
 } from './drivingWorld';
+import { TrialSection } from './TrialSection';
 import { useMountedSensors } from './useMountedSensors';
 import { useRuns } from './useRuns';
+import { useTrials } from './useTrials';
 import { useWorldPillars } from './useWorldPillars';
 import { WorldMap } from './WorldMap';
 
@@ -26,6 +29,8 @@ export interface WorldPanelProps {
   nodes: readonly string[] | null;
   /** Called after the world was started or ended, so the graph can be re-read right away. */
   onDevicesChanged?: () => void;
+  /** Saves the results of a trial; defaults to the one the KaiRos app provides. */
+  trialFiles?: TrialFileApi;
 }
 
 interface NumberFieldProps {
@@ -66,7 +71,7 @@ const inCm = (gap: number | null) => (gap === null ? '—' : `${(gap * 100).toFi
  * The driving world: a room with pillars that the diff drives run in and the sensors on them
  * measure. Shows it from above, with how near each base came to a wall or a pillar.
  */
-export function WorldPanel({ client, connected, active, nodes, onDevicesChanged }: WorldPanelProps) {
+export function WorldPanel({ client, connected, active, nodes, onDevicesChanged, trialFiles = window.kairos?.trial }: WorldPanelProps) {
   const [error, setError] = useState<string | null>(null);
   const onError = useCallback((message: string) => setError(message), []);
   const running = nodes !== null && hasWorld(nodes);
@@ -75,6 +80,9 @@ export function WorldPanel({ client, connected, active, nodes, onDevicesChanged 
   const [pillars, setPillars] = useWorldPillars(client, reading, onError);
   const sensors = useMountedSensors(client, ultrasonics, lidars, reading);
   const [runs, restartRuns] = useRuns(client, bases, running);
+  const trials = useTrials(client, connected, nodes, running ? bases : [], restartRuns);
+  // Moving a pillar or a base during a trial would spoil the run.
+  const canChange = connected && !trials.isRunning;
 
   const run = async (task: () => Promise<void>) => {
     setError(null);
@@ -135,7 +143,7 @@ export function WorldPanel({ client, connected, active, nodes, onDevicesChanged 
           client={client}
           pillars={pillars}
           onMovePillar={changePillar}
-          disabled={!connected}
+          disabled={!canChange}
           bases={bases}
           runs={runs}
           sensors={sensors}
@@ -158,7 +166,7 @@ export function WorldPanel({ client, connected, active, nodes, onDevicesChanged 
       </div>
       <div className="world-side">
         <div className="world-actions">
-          <button type="button" disabled={!connected || bases.length === 0} onClick={() => void run(toStart)}>
+          <button type="button" disabled={!canChange || bases.length === 0} onClick={() => void run(toStart)}>
             最初の位置に戻す
           </button>
           <button type="button" disabled={!connected} onClick={() => void end()}>
@@ -194,7 +202,7 @@ export function WorldPanel({ client, connected, active, nodes, onDevicesChanged 
           </table>
         )}
         <p className="device-note">すき間は、車体の縁から最も近い壁か柱まで。最小と衝突の回数は、「最初の位置に戻す」を押してからのもの。実機では得られない値なので、制御には使わない。</p>
-        <fieldset className="world-pillars" disabled={!connected}>
+        <fieldset className="world-pillars" disabled={!canChange}>
           <legend>柱（m）</legend>
           {pillars.map((pillar, i) => {
             const name = `柱 ${i + 1}`;
@@ -203,11 +211,11 @@ export function WorldPanel({ client, connected, active, nodes, onDevicesChanged 
                 <span title={name}>{i + 1}</span>
                 <label>
                   x
-                  <NumberField label={`${name} の x`} value={pillar.x} min={-ROOM_HALF_X} max={ROOM_HALF_X} disabled={!connected} onChange={(x) => changePillar(i, { ...pillar, x })} />
+                  <NumberField label={`${name} の x`} value={pillar.x} min={-ROOM_HALF_X} max={ROOM_HALF_X} disabled={!canChange} onChange={(x) => changePillar(i, { ...pillar, x })} />
                 </label>
                 <label>
                   y
-                  <NumberField label={`${name} の y`} value={pillar.y} min={-ROOM_HALF_Y} max={ROOM_HALF_Y} disabled={!connected} onChange={(y) => changePillar(i, { ...pillar, y })} />
+                  <NumberField label={`${name} の y`} value={pillar.y} min={-ROOM_HALF_Y} max={ROOM_HALF_Y} disabled={!canChange} onChange={(y) => changePillar(i, { ...pillar, y })} />
                 </label>
                 <label>
                   半径
@@ -216,7 +224,7 @@ export function WorldPanel({ client, connected, active, nodes, onDevicesChanged 
                     value={pillar.radius}
                     min={MIN_PILLAR_RADIUS}
                     max={MAX_PILLAR_RADIUS}
-                    disabled={!connected}
+                    disabled={!canChange}
                     onChange={(radius) => changePillar(i, { ...pillar, radius })}
                   />
                 </label>
@@ -231,6 +239,7 @@ export function WorldPanel({ client, connected, active, nodes, onDevicesChanged 
           </button>
         </fieldset>
       </div>
+      <TrialSection trials={trials} bases={bases} connected={connected} files={trialFiles} />
     </div>
   );
 }

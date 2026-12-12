@@ -2,12 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { clearanceTopic, diffDriveTopic } from '../ros/devices';
 import { MessageTypes, type Float32Message, type OdometryMessage } from '../ros/graph';
 import type { RosClient } from '../ros/types';
-import { gapSeen, NEW_RUN, poseSeen, restart, type Pose, type Run } from './drivingWorld';
-
-const poseOf = (odometry: OdometryMessage): Pose => {
-  const { position, orientation } = odometry.pose.pose;
-  return { x: position.x, y: position.y, yaw: 2 * Math.atan2(orientation.z, orientation.w) };
-};
+import { gapSeen, NEW_RUN, poseOf, poseSeen, restart, type Run } from './drivingWorld';
 
 /**
  * What each base did in the driving world since it was last at the start, followed while the

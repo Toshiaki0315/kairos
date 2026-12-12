@@ -3,7 +3,8 @@ import { clearanceTopic, diffDriveTopic, WORLD_NODE } from '../ros/devices';
 import { MessageTypes, type Float32Message, type OdometryMessage } from '../ros/graph';
 import type { RosClient } from '../ros/types';
 import { poseOf } from './drivingWorld';
-import { RunJudge, type Condition, type RunEnd, type Trial, type TrialSettings } from './trial';
+import { RunJudge, type RunEnd, type Trial, type TrialSettings } from './trial';
+import type { TrialConditions } from './trialConditions';
 
 const TICK_MS = 100;
 /** A slider moved just before the trial began has reached its node by then. */
@@ -13,7 +14,7 @@ export interface TrialPlan {
   id: number;
   settings: TrialSettings;
   /** Reads what decides where the base stops, to go with the results. */
-  readConditions: () => Promise<Condition[]>;
+  readConditions: () => Promise<TrialConditions>;
   /** Told of the trial when it begins, after each run, and when it ends. */
   onChange: (trial: Trial) => void;
   /** Called each time the bases were put at the start. */
@@ -27,6 +28,8 @@ export class TrialRunner {
   /** Ends the wait for what is going on now: a call to a node, or a run. */
   private wake: (() => void) | null = null;
   private ended: RunEnd | null = null;
+  /** How long (s) the sensors on the base can be silent at a time. */
+  private silence = 0;
 
   constructor(
     private readonly client: RosClient,
@@ -48,9 +51,10 @@ export class TrialRunner {
     const { base, count } = this.plan.settings;
     this.plan.onChange(this.trial);
     await this.pause(SLIDERS_MS);
-    const conditions = await this.readConditions();
-    if (conditions === null) return;
-    this.change({ conditions });
+    const read = await this.readConditions();
+    if (read === null) return;
+    this.silence = read.silence;
+    this.change({ conditions: read.conditions });
     const hear = (end: (judge: RunJudge) => RunEnd | null) => this.hear(end);
     const unsubscribe = [
       this.client.subscribe<OdometryMessage>(diffDriveTopic(base, 'ground_truth'), MessageTypes.odometry, (message) =>
@@ -92,7 +96,7 @@ export class TrialRunner {
     if (!this.isRunning) return;
     const over = this.nextWake();
     this.ended = null;
-    this.judge = new RunJudge(this.plan.settings, Date.now());
+    this.judge = new RunJudge(this.plan.settings, Date.now(), this.silence);
     this.plan.onRunStart?.();
     await over;
     const ended = this.ended as RunEnd | null;
@@ -130,9 +134,9 @@ export class TrialRunner {
   }
 
   /** What is set now, or null when the trial was stopped, as it is when that cannot be read. */
-  private async readConditions(): Promise<Condition[] | null> {
+  private async readConditions(): Promise<TrialConditions | null> {
     if (!this.isRunning) return null;
-    let read: Condition[] = [];
+    let read: TrialConditions | null = null;
     const reading = async () => {
       try {
         read = await this.plan.readConditions();
@@ -148,7 +152,7 @@ export class TrialRunner {
   private async changedConditions(): Promise<string[] | null> {
     const now = await this.readConditions();
     if (now === null) return null;
-    const [then, current] = [new Map(this.trial.conditions), new Map(now)];
+    const [then, current] = [new Map(this.trial.conditions), new Map(now.conditions)];
     return [...new Set([...then.keys(), ...current.keys()])].filter((name) => then.get(name) !== current.get(name));
   }
 

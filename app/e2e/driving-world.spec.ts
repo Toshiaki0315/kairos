@@ -141,7 +141,7 @@ test('a trial repeats the run: none of 3 passes with a stop distance of 20 cm, a
     await kairos.openTab('走行環境');
     await expect(result).toContainText('3 回中 0 回合格', { timeout: 40_000 });
     await expect(result).toContainText('衝突 3 回');
-    await expect(trial.getByText('停止距離 20 cm・加速の限界 0.5 m/s²・front 遅れ 0.2 秒・ノイズなし・top 遅れなし・ノイズなし')).toBeVisible();
+    await expect(trial.getByText('停止距離 20 cm・有効時間 1 秒・加速の限界 0.5 m/s²・front 遅れ 0.2 秒・ノイズなし・top 遅れなし・ノイズなし')).toBeVisible();
 
     await kairos.setRange('しきい値', 60);
     await trial.getByRole('button', { name: '試験を始める' }).click();
@@ -162,4 +162,36 @@ test('a trial repeats the run: none of 3 passes with a stop distance of 20 cm, a
   } finally {
     await rm(dir, { recursive: true, force: true });
   }
+});
+
+test('readings that get lost: a short sensor timeout stops the base in time, but not when they read as nothing there', async ({ kairos, electronApp }) => {
+  test.setTimeout(120_000);
+  await chooseMenuItem(electronApp, 'sample-drive');
+  await expect(kairos.page.getByRole('status').first()).toHaveText('サンプル「走行テスト」を読み込みました（デバイス 5 台）', { timeout: 30_000 });
+  const sensor = '超音波距離センサー front';
+  await kairos.setRange('しきい値', 60);
+  await kairos.setRange('センサー値の有効時間', 0.3);
+  await expect(kairos.page.getByRole('slider', { name: `${sensor} の途切れる長さ` })).toHaveCount(0);
+  await kairos.setRange(`${sensor} の欠測`, 30);
+  await kairos.setRange(`${sensor} の途切れる長さ`, 1);
+
+  const panel = await kairos.openTab('走行環境');
+  const trial = panel.getByRole('region', { name: '繰り返し試験' });
+  const result = trial.getByRole('status');
+  await trial.getByLabel('回数').fill('3');
+  await trial.getByRole('button', { name: '試験を始める' }).click();
+  await expect(result).toContainText('3 回中 3 回合格', { timeout: 60_000 });
+  await expect(trial.getByText(/有効時間 0\.3 秒.*front 遅れ 0\.2 秒・ノイズなし・欠測 30%（1 秒ずつ、届かない）/)).toBeVisible();
+
+  // Every echo lost, and each read as a free way: the controller has no reason to stop.
+  await kairos.page.getByRole('combobox', { name: `${sensor} の失われた値` }).selectOption('clear');
+  await kairos.setRange(`${sensor} の欠測`, 100);
+  await trial.getByRole('button', { name: '試験を始める' }).click();
+  await expect(result).toContainText('3 回中 0 回合格', { timeout: 60_000 });
+  await expect(result).toContainText('衝突 3 回');
+
+  // Every reading lost: what the sensor saw last is drawn as old, and the base never sets off.
+  await kairos.page.getByRole('combobox', { name: `${sensor} の失われた値` }).selectOption('none');
+  await trial.getByRole('button', { name: '試験を始める' }).click();
+  await expect(result).toContainText('rover が動き出しません', { timeout: 20_000 });
 });

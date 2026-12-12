@@ -7,7 +7,7 @@ const TRUTH = '/diff_drives/rover/ground_truth';
 const GAP = '/world/rover/clearance';
 const pose = (x: number) => ({ pose: { pose: { position: { x, y: 0, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 1 } } } });
 
-function setup(count = 3, readConditions = async (): Promise<Condition[]> => [['停止距離', '20 cm']]) {
+function setup(count = 3, read = async (): Promise<Condition[]> => [['停止距離', '20 cm']], silence = 0) {
   const client = new FakeRosClient();
   const starts = vi.fn(() => ({ success: true, message: 'started' }));
   client.services.set('/world/start_run', starts as () => { success: boolean; message: string });
@@ -16,7 +16,7 @@ function setup(count = 3, readConditions = async (): Promise<Condition[]> => [['
   const runner = new TrialRunner(client, {
     id: 4,
     settings: { base: 'rover', count, minGap: 0, timeLimit: 20 },
-    readConditions,
+    readConditions: async () => ({ conditions: await read(), silence }),
     onChange: (trial) => seen.push(trial),
     onRunStart,
   });
@@ -55,6 +55,29 @@ describe('TrialRunner', () => {
     expect(onRunStart).toHaveBeenCalledTimes(3);
     expect(client.subscriberCount(TRUTH) + client.subscriberCount(GAP)).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not take a base that waits for a silent sensor for one that has stopped', async () => {
+    const { client, runner, last, starts } = setup(1, undefined, 2);
+    const ended = runner.run();
+    await vi.advanceTimersByTimeAsync(700);
+    const stand = async (x: number, seconds: number) => {
+      for (let t = 0; t < seconds * 10; t++) {
+        client.emit(GAP, { data: 1.07 - x });
+        client.emit(TRUTH, pose(x));
+        await vi.advanceTimersByTimeAsync(100);
+      }
+    };
+    await stand(0, 0.2);
+    await stand(0.4, 3.5);
+    expect(last().runs).toEqual([]);
+
+    await stand(0.9, 4.5);
+    await ended;
+
+    expect(last().runs).toHaveLength(1);
+    expect(last().runs[0].lowest).toBeCloseTo(0.17);
+    expect(starts).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the runs it has when it is stopped, and starts no other', async () => {

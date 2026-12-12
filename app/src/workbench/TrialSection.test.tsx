@@ -12,6 +12,7 @@ function setup(nodes = NODES) {
   client.state = 'connected';
   client.params.set('/world:pillars', ['1.5, 0.0, 0.25']);
   client.params.set('/safety_controller:threshold', 42);
+  client.params.set('/safety_controller:sensor_timeout', 1);
   client.params.set('/diff_drives/rover:max_acceleration', 0.5);
   const starts = vi.fn((_request: Record<string, unknown>) => ({ success: true, message: 'started' }));
   client.services.set('/world/start_run', starts);
@@ -75,7 +76,7 @@ describe('the trial section of WorldPanel', () => {
     expect(section().getByRole('status')).toHaveTextContent('3 回中 1 回合格');
     expect(section().getByRole('status')).toHaveTextContent('衝突 1 回・すき間不足 1 回');
     expect(section().getByRole('status')).toHaveTextContent('最小のすき間 0.0〜17.0 cm');
-    expect(section().getByText(/停止距離 42 cm・加速の限界 0\.5 m\/s²/)).toBeInTheDocument();
+    expect(section().getByText(/停止距離 42 cm・有効時間 1 秒・加速の限界 0\.5 m\/s²/)).toBeInTheDocument();
     const rows = section().getAllByRole('row', { name: /^\d/ });
     expect(rows.map((row) => within(row).getAllByRole('cell')[0].textContent)).toEqual(['合格', '衝突', 'すき間不足']);
     expect(starts).toHaveBeenCalledTimes(3);
@@ -136,7 +137,7 @@ describe('the trial section of WorldPanel', () => {
     update(NODES);
     await drive(0.9);
 
-    expect(section().getByRole('status')).toHaveTextContent('設定が変わりました（安全制御・停止距離）');
+    expect(section().getByRole('status')).toHaveTextContent('設定が変わりました（安全制御・停止距離・有効時間）');
     expect(section().getByRole('status')).toHaveTextContent('1 回中 1 回合格');
   });
 

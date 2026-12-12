@@ -50,6 +50,46 @@ describe.each(sensors)('%s: what sets it apart from an ideal sensor', (device, n
   });
 });
 
+describe.each(sensors)('%s: the readings it loses', (device, node, card) => {
+  const slider = (label: string) => screen.getByRole('slider', { name: `${device} の${label}` });
+  const row = (label: string) => within(slider(label).closest('label')!);
+
+  it('loses none to start with, and then there is nothing more to choose', () => {
+    render(card(new FakeRosClient()));
+
+    expect(row('欠測').getByText('なし')).toBeInTheDocument();
+    expect(screen.queryByRole('slider', { name: `${device} の途切れる長さ` })).toBeNull();
+    expect(screen.queryByRole('combobox', { name: `${device} の失われた値` })).toBeNull();
+  });
+
+  it('shows what the node has', async () => {
+    const client = new FakeRosClient();
+    client.params.set(`${node}:dropout`, 0.29);
+    client.params.set(`${node}:dropout_duration`, 1.5);
+    client.params.set(`${node}:dropout_reading`, 'clear');
+    render(card(client));
+
+    expect(await row('欠測').findByText('29%')).toBeInTheDocument();
+    expect(await row('途切れる長さ').findByText('1.5 秒')).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole('combobox', { name: `${device} の失われた値` })).toHaveValue('clear'));
+  });
+
+  it('sets them on the node', async () => {
+    const client = new FakeRosClient();
+    render(card(client));
+
+    fireEvent.change(slider('欠測'), { target: { value: '30' } });
+    expect(row('欠測').getByText('30%')).toBeInTheDocument();
+    expect(row('途切れる長さ').getByText('1 回分')).toBeInTheDocument();
+    fireEvent.change(slider('途切れる長さ'), { target: { value: '0.5' } });
+    fireEvent.change(screen.getByRole('combobox', { name: `${device} の失われた値` }), { target: { value: 'clear' } });
+
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith(node, 'dropout', 0.3));
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith(node, 'dropout_duration', 0.5));
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith(node, 'dropout_reading', 'clear'));
+  });
+});
+
 const movers: [string, string, (client: FakeRosClient) => ReactElement][] = [
   ['DC モーター a', '/motors/a', (client) => <MotorCard client={client} {...shared} />],
   ['差動二輪 a', '/diff_drives/a', (client) => <DiffDriveCard client={client} controllerOutputs={[]} {...shared} />],

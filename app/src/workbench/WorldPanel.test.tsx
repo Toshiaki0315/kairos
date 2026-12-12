@@ -226,6 +226,12 @@ describe('WorldPanel: the bases', () => {
     expect(screen.getByTestId('world-scan-top')).toHaveAttribute('d', 'M1.250 0.000h0M-3.000 0.000h0');
     expect(screen.getByTestId('world-cone-front')).toHaveAttribute('transform', 'rotate(-90) translate(0.18 0)');
 
+    // Nothing new for half a second: what is drawn is old. The next reading is not.
+    await waitFor(() => expect(screen.getByTestId('world-cone-front')).toHaveClass('old'));
+    expect(screen.getByTestId('world-scan-top')).toHaveClass('old');
+    range(1.7);
+    expect(screen.getByTestId('world-cone-front')).not.toHaveClass('old');
+
     // Too near and too far both come as null, so there is nothing to tell how far it looks.
     range(null);
     expect(screen.queryByTestId('world-cone-front')).toBeNull();

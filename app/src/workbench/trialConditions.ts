@@ -1,8 +1,11 @@
 import { deviceNode, devicesFromGraph, diffDriveTopic, resolveTopic, SAFETY_CONTROLLER_DEVICE, WORLD_NODE } from '../ros/devices';
-import { driverName, driversProblem } from '../ros/drivers';
+import { driverName } from '../ros/drivers';
 import { fetchRosGraph } from '../ros/rosGraph';
 import type { RosClient } from '../ros/types';
 import type { Condition, SensorFacts, TrialFacts } from './trial';
+
+/** What the condition is called that tells what drives the base. */
+export const DRIVER = '制御';
 
 export interface TrialConditions {
   /** To go with the results, and to notice when something is set differently. */
@@ -12,8 +15,8 @@ export interface TrialConditions {
   silence: number;
   /** The topic the base takes its commands from. */
   input: string;
-  /** Why runs now would say nothing about what drives the base, or null when they do. */
-  problem: string | null;
+  /** The nodes that send on it. Only runs with a single one say something about it. */
+  drivers: readonly string[];
 }
 
 /**
@@ -35,7 +38,7 @@ export async function readConditions(client: RosClient, base: string): Promise<T
   const controller = async (): Promise<{ conditions: Condition[]; threshold: number | null }> => {
     const node = `/${SAFETY_CONTROLLER_DEVICE}`;
     const driver = drivers.length === 0 ? 'なし' : drivers.map(driverName).join('・');
-    const other = { conditions: [['制御', driver]] satisfies Condition[], threshold: null };
+    const other = { conditions: [[DRIVER, driver]] satisfies Condition[], threshold: null };
     if (!drivers.includes(node)) return other;
     try {
       const [enabled, threshold, timeout, stopsOnSilence] = await Promise.all([
@@ -45,9 +48,9 @@ export async function readConditions(client: RosClient, base: string): Promise<T
         client.getParameter(node, 'stop_on_silence'),
       ]);
       // Switched off, it goes on sending its speed, whatever the sensors say.
-      if (enabled === false) return { conditions: [['制御', `${driver}（無効）`]], threshold: null };
+      if (enabled === false) return { conditions: [[DRIVER, `${driver}（無効）`]], threshold: null };
       const silence: Condition[] = stopsOnSilence === true ? [['1 つでも途切れたら', '止める']] : [];
-      return { conditions: [['制御', driver], ['停止距離', `${threshold} cm`], ['有効時間', `${timeout} 秒`], ...silence], threshold };
+      return { conditions: [[DRIVER, driver], ['停止距離', `${threshold} cm`], ['有効時間', `${timeout} 秒`], ...silence], threshold };
     } catch {
       return other;
     }
@@ -90,6 +93,6 @@ export async function readConditions(client: RosClient, base: string): Promise<T
     facts: { threshold: control.threshold, maxAcceleration, sensors: sensors.map(({ facts }) => facts) },
     silence: Math.max(0, ...sensors.map(({ facts }) => (facts.dropout > 0 && facts.isSilent ? facts.dropoutDuration : 0))),
     input,
-    problem: driversProblem(base, drivers),
+    drivers,
   };
 }

@@ -18,6 +18,7 @@ import { RecordingSection } from './RecordingSection';
 import { readConditions } from './trialConditions';
 import { TrialSection } from './TrialSection';
 import { useMountedSensors } from './useMountedSensors';
+import type { NodeScripts } from './useNodeScripts';
 import { useRecordings } from './useRecordings';
 import { useReplayStart } from './useReplayStart';
 import { useRuns } from './useRuns';
@@ -34,6 +35,8 @@ export interface WorldPanelProps {
   nodes: readonly string[] | null;
   /** Called after the world was started or ended, so the graph can be re-read right away. */
   onDevicesChanged?: () => void;
+  /** The nodes of the learner's own, which a trial can run. */
+  ownNodes?: NodeScripts;
   /** Saves the results of a trial; defaults to the one the KaiRos app provides. */
   trialFiles?: TrialFileApi;
   /** Records and replays; defaults to the one the KaiRos app provides. */
@@ -80,7 +83,7 @@ const inCm = (gap: number | null) => (gap === null ? '—' : `${(gap * 100).toFi
  * The driving world: a room with pillars that the diff drives run in and the sensors on them
  * measure. Shows it from above, with how near each base came to a wall or a pillar.
  */
-export function WorldPanel({ client, connected, active, nodes, onDevicesChanged, trialFiles = window.kairos?.trial, bags = window.kairos?.bags, onTested }: WorldPanelProps) {
+export function WorldPanel({ client, connected, active, nodes, onDevicesChanged, ownNodes, trialFiles = window.kairos?.trial, bags = window.kairos?.bags, onTested }: WorldPanelProps) {
   const [error, setError] = useState<string | null>(null);
   const onError = useCallback((message: string) => setError(message), []);
   const running = nodes !== null && hasWorld(nodes);
@@ -268,7 +271,7 @@ export function WorldPanel({ client, connected, active, nodes, onDevicesChanged,
           </button>
         </fieldset>
       </div>
-      <TrialSection trials={trials} bases={bases} connected={connected} files={trialFiles} />
+      <TrialSection trials={trials} bases={bases} connected={connected} ownNodes={ownNodes} files={trialFiles} />
       {bags && (
         <RecordingSection
           recordings={recordings}

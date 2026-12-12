@@ -41,7 +41,8 @@ def main():
         pass  # 「停止」が押された
 
 
-main()
+if __name__ == '__main__':
+    main()
 `;
 
 const LISTENER = `import rclpy
@@ -70,7 +71,8 @@ def main():
         pass  # 「停止」が押された
 
 
-main()
+if __name__ == '__main__':
+    main()
 `;
 
 const CONVERTER = `import rclpy
@@ -107,7 +109,8 @@ def main():
         pass  # 「停止」が押された
 
 
-main()
+if __name__ == '__main__':
+    main()
 `;
 
 const SONAR = `import math
@@ -148,7 +151,100 @@ def main():
         pass  # 「停止」が押された
 
 
-main()
+if __name__ == '__main__':
+    main()
+`;
+
+const STOPPER = `import rclpy
+from geometry_msgs.msg import Twist
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from sensor_msgs.msg import Range
+
+STOP_M = 0.6  # これより近ければ止まる（m）
+SPEED = 0.5  # 進む速さ（m/s）
+
+
+class MyStopper(Node):
+    """超音波距離センサー front の値が STOP_M 以下になるまで、車体 rover を進めるノード。"""
+
+    def __init__(self):
+        super().__init__('my_stopper')
+        self.publisher = self.create_publisher(Twist, '/diff_drives/rover/cmd_vel', 10)
+        self.create_subscription(Range, '/ultrasonics/front/range', self.on_range, 10)
+        self.stopped = None
+
+    def on_range(self, message):
+        # 測れる範囲の外は +inf（遠い）か -inf（近すぎる）なので、そのまま比べられる。
+        stopped = message.range <= STOP_M
+        command = Twist()
+        command.linear.x = 0.0 if stopped else SPEED
+        # 止まっているあいだも送り続ける。途切れると、車体は「指令が来ない」とみなして止まる。
+        self.publisher.publish(command)
+        if stopped != self.stopped:
+            self.stopped = stopped
+            print(f'距離 {message.range:.2f} m → {"止まる" if stopped else "進む"}')
+
+
+def main():
+    rclpy.init()
+    node = MyStopper()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass  # 「停止」が押された
+
+
+if __name__ == '__main__':
+    main()
+`;
+
+const AVOIDER = `import rclpy
+from geometry_msgs.msg import Twist
+from rclpy.executors import ExternalShutdownException
+from rclpy.node import Node
+from sensor_msgs.msg import Range
+
+NEAR_M = 0.6  # これより近ければ、左へ回り始める（m）
+CLEAR_M = 0.9  # これより遠くなったら、また進む（m）
+SPEED = 0.5  # 進む速さ（m/s）
+TURN = 1.0  # 回る速さ（rad/s）
+
+
+class MyAvoider(Node):
+    """超音波距離センサー front の前が空いているほうへ、車体 rover を走らせ続けるノード。"""
+
+    def __init__(self):
+        super().__init__('my_avoider')
+        self.publisher = self.create_publisher(Twist, '/diff_drives/rover/cmd_vel', 10)
+        self.create_subscription(Range, '/ultrasonics/front/range', self.on_range, 10)
+        self.turning = False
+
+    def on_range(self, message):
+        # 回り始める距離と進み始める距離を分ける。同じだと、境目で回ったり進んだりを繰り返す。
+        turning = message.range < (CLEAR_M if self.turning else NEAR_M)
+        command = Twist()
+        if turning:
+            command.angular.z = TURN
+        else:
+            command.linear.x = SPEED
+        self.publisher.publish(command)
+        if turning != self.turning:
+            self.turning = turning
+            print(f'距離 {message.range:.2f} m → {"回る" if turning else "進む"}')
+
+
+def main():
+    rclpy.init()
+    node = MyAvoider()
+    try:
+        rclpy.spin(node)
+    except (KeyboardInterrupt, ExternalShutdownException):
+        pass  # 「停止」が押された
+
+
+if __name__ == '__main__':
+    main()
 `;
 
 /** Starting points for a node of one's own, from the simplest up. */
@@ -182,6 +278,22 @@ export const NODE_TEMPLATES: readonly NodeTemplate[] = [
       '超音波距離センサー rear の sensor_msgs/Range（m）を受け、cm に直して /my_sonar/distance に Float32 で送ります。測れる範囲の外（±inf）は、測れる範囲の端の値にします。安全制御の extra_sensor_topics にこのトピックを足すと、距離センサーと同じに読まれます。',
     name: 'my_sonar',
     code: SONAR,
+  },
+  {
+    id: 'stopper',
+    label: '近づいたら止まる',
+    description:
+      '超音波距離センサー front が 60 cm 以下になるまで、差動二輪 rover を 0.5 m/s で進めます。サンプル「自分の制御を試す」を開き、「走行環境」タブの繰り返し試験で「動かすもの」に選ぶと、何回走ってもぶつからないかを確かめられます。',
+    name: 'my_stopper',
+    code: STOPPER,
+  },
+  {
+    id: 'avoider',
+    label: 'よけて走る',
+    description:
+      '超音波距離センサー front が 60 cm より近くなると左へ回り、90 cm より遠くなると進みます。止まらないので、繰り返し試験では「合格の条件」を「走り続ける」にします。',
+    name: 'my_avoider',
+    code: AVOIDER,
   },
 ];
 

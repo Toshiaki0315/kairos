@@ -880,11 +880,11 @@ describe('missions in the driving world', () => {
   const front: SensorFacts = { kind: 'ultrasonic', name: 'front', delay: 0.2, dropout: 0, dropoutDuration: 0, isSilent: true };
   const lossy: SensorFacts = { ...front, dropout: 0.3, dropoutDuration: 1 };
   const facts = (changes: Partial<TrialFacts> = {}): TrialFacts => ({ threshold: 60, maxAcceleration: 0.5, sensors: [front], ...changes });
-  const runs = (verdict: Verdict, count: number) => Array.from({ length: count }, () => ({ verdict, lowest: 0.1, seconds: 3 }));
+  const runs = (verdict: Verdict, count: number) => Array.from({ length: count }, () => ({ verdict, lowest: 0.1, seconds: 3, distance: 1 }));
   const trial = (changes: Partial<Trial> = {}): Trial => ({
     id: 1,
     startedAt: new Date(0),
-    settings: { base: 'rover', count: 10, minGap: 0, timeLimit: 20 },
+    settings: { base: 'rover', count: 10, minGap: 0, timeLimit: 20, goal: 'stop' },
     conditions: [],
     facts: facts(),
     runs: runs('pass', 10),
@@ -903,6 +903,10 @@ describe('missions in the driving world', () => {
       expect(done({ runs: runs('pass', 9) })).toBe(false);
       expect(done({ runs: [...runs('pass', 10), ...runs('hit', 1)] })).toBe(false);
       expect(done({ state: 'stopped' })).toBe(false);
+    });
+
+    it('asks for runs that stopped, not for those that only kept going until the time was up', () => {
+      expect(done({ settings: { ...trial().settings, goal: 'go' } })).toBe(false);
     });
 
     it('needs the delay and the acceleration limit of the sample, as without them any distance would do', () => {

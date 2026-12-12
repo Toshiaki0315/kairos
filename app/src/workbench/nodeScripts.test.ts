@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   MAX_SCRIPTS,
   addScript,
+  codeMark,
   defaultScripts,
   nameProblem,
   parseScripts,
@@ -117,5 +118,15 @@ describe('parseScripts / serializeScripts', () => {
   it('keeps at most the limit', () => {
     const many = Array.from({ length: MAX_SCRIPTS + 5 }, (_, i) => script(`id${i}`, `node_${i}`));
     expect(parseScripts(JSON.stringify(many))).toHaveLength(MAX_SCRIPTS);
+  });
+});
+
+describe('codeMark', () => {
+  it('is six digits that stay the same for the same code, and differ for another', () => {
+    const marks = ['print(1)\n', 'print(2)\n', 'print(1)', '# 日本語', ''].map(codeMark);
+
+    for (const mark of marks) expect(mark).toMatch(/^[0-9a-f]{6}$/);
+    expect(new Set(marks).size).toBe(marks.length);
+    expect(codeMark('print(1)\n')).toBe(marks[0]);
   });
 });

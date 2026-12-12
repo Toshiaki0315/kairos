@@ -2,12 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_NODE_NAME, NODE_NAME_PATTERN, NODE_TEMPLATES, STARTER_CODE, templateById } from './nodeTemplates';
 
 describe('node templates', () => {
-  it('are four: one that sends, one that receives, one that does both, and one that reads an ultrasonic sensor', () => {
+  it('are six: from one that only sends to those that drive a base', () => {
     expect(NODE_TEMPLATES.map((t) => [t.id, t.label])).toEqual([
       ['talker', '送るだけ'],
       ['listener', '受けるだけ'],
       ['converter', '受けて加工して送る'],
       ['sonar', '超音波の距離を cm に直す'],
+      ['stopper', '近づいたら止まる'],
+      ['avoider', 'よけて走る'],
     ]);
   });
 
@@ -23,7 +25,7 @@ describe('node templates', () => {
   it('each end cleanly when stopped, and are plain ASCII-safe Python files ending in a newline', () => {
     for (const template of NODE_TEMPLATES) {
       expect(template.code).toContain('except (KeyboardInterrupt, ExternalShutdownException):');
-      expect(template.code.endsWith('\nmain()\n')).toBe(true);
+      expect(template.code.endsWith("\nif __name__ == '__main__':\n    main()\n")).toBe(true);
       expect(template.code).not.toContain('\t');
     }
   });
@@ -48,6 +50,16 @@ describe('node templates', () => {
     expect(sonar).toContain('message.max_range * 100.0');
     expect(sonar).toContain('message.min_range * 100.0');
     expect(templateById('sonar').description).toContain('extra_sensor_topics');
+  });
+
+  it.each([
+    ['stopper', ['STOP_M = 0.6', 'SPEED = 0.5']],
+    ['avoider', ['NEAR_M = 0.6', 'CLEAR_M = 0.9', 'SPEED = 0.5', 'TURN = 1.0']],
+  ])('drive the base of the sample by its ultrasonic sensor, with the numbers to try on top: %s', (id, constants) => {
+    const { code } = templateById(id);
+    expect(code).toContain("self.create_publisher(Twist, '/diff_drives/rover/cmd_vel', 10)");
+    expect(code).toContain("self.create_subscription(Range, '/ultrasonics/front/range', self.on_range, 10)");
+    for (const constant of constants) expect(code.slice(0, code.indexOf('class '))).toContain(`\n${constant}`);
   });
 
   it('start the editor with the one that sends', () => {

@@ -233,7 +233,7 @@ function emergencyStopOn(s: MissionSnapshot): boolean {
 const ENOUGH_RUNS = 10;
 
 const allPassed = (trial: Trial, atLeast: number) =>
-  trial.state === 'done' && trial.runs.length >= atLeast && trial.runs.every((run) => run.verdict === 'pass');
+  trial.state === 'done' && trial.settings.goal === 'stop' && trial.runs.length >= atLeast && trial.runs.every((run) => run.verdict === 'pass');
 
 /** Whether a trial of enough runs passed them all, with what was set as `accepts` asks. */
 const someTrialPassed = (s: MissionSnapshot, accepts: (facts: TrialFacts) => boolean) =>

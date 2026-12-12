@@ -4,7 +4,7 @@ import { SAMPLES } from './samples';
 import { parseSetup, serializeSetup } from './setupFile';
 
 describe('SAMPLES', () => {
-  it('offers the robots, then a driving test, in this order', () => {
+  it('offers the robots, then the driving tests, in this order', () => {
     expect(SAMPLES.map(({ id, title }) => [id, title])).toEqual([
       ['arm', 'アームロボット'],
       ['car', '自動運転車'],
@@ -12,7 +12,14 @@ describe('SAMPLES', () => {
       ['amr', '搬送ロボット'],
       ['drone', 'ドローン'],
       ['drive', '走行テスト'],
+      ['own-control', '自分の制御を試す'],
     ]);
+  });
+
+  it('has the driving test once more, with nothing that drives it', () => {
+    const devices = (id: string) => SAMPLES.find((sample) => sample.id === id)!.setup.devices;
+
+    expect(devices('own-control')).toEqual(devices('drive').filter(({ kind }) => kind !== 'controller'));
   });
 
   describe.each(SAMPLES.map((sample) => [sample.title, sample] as const))('%s', (_title, sample) => {

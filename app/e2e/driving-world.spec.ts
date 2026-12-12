@@ -1,6 +1,7 @@
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
+import { templateById } from '../src/workbench/nodeTemplates';
 import { chooseMenuItem, expect, test } from './fixtures';
 
 // The driving world: diff drives run in a room with pillars, and the sensors on them measure it.
@@ -327,4 +328,86 @@ test('a trial asks for one node that drives the base, and fails a run in which t
   await expect(result).toContainText('衝突 1 回');
   await kairos.openTab('コンソール');
   await shell.getByRole('button', { name: '停止', exact: true }).click();
+});
+
+test('a trial starts a node of one\'s own anew for each run, tells its versions apart, and says when it broke down', async ({ kairos, electronApp }) => {
+  test.setTimeout(180_000);
+  await chooseMenuItem(electronApp, 'sample-own-control');
+  await expect(kairos.page.getByRole('status').first()).toHaveText('サンプル「自分の制御を試す」を読み込みました（デバイス 4 台）', { timeout: 30_000 });
+  const editor = await kairos.openTab('ノード作成');
+  await editor.getByRole('combobox', { name: 'ひな形' }).selectOption('stopper');
+  await editor.getByRole('button', { name: 'ひな形から追加' }).click();
+  const code = editor.getByRole('textbox', { name: 'コード' });
+  const output = editor.getByRole('log', { name: 'ノードの出力' });
+
+  const panel = await kairos.openTab('走行環境');
+  const trial = panel.getByRole('region', { name: '繰り返し試験' });
+  const result = trial.getByRole('status');
+  await trial.getByLabel('動かすもの').selectOption('my_stopper');
+  await trial.getByLabel('回数').fill('3');
+  await trial.getByRole('button', { name: '試験を始める' }).click();
+  // While a trial uses it, nobody else can change or stop it.
+  await kairos.openTab('ノード作成');
+  await expect(editor.getByText(/繰り返し試験で使っています/)).toBeVisible();
+  await kairos.openTab('走行環境');
+  await expect(result).toContainText('3 回中 3 回合格', { timeout: 60_000 });
+  await expect(trial.getByText(/制御 my_stopper（コード [0-9a-f]{6}）・加速の限界 0\.5 m\/s²/)).toBeVisible();
+  await expect(trial.getByRole('button', { name: '試験を始める' })).toBeEnabled();
+
+  // Too near to brake in time.
+  await kairos.openTab('ノード作成');
+  await expect(output).toContainText('[停止しました]');
+  await code.fill(templateById('stopper').code.replace('STOP_M = 0.6', 'STOP_M = 0.2'));
+  await kairos.openTab('走行環境');
+  await trial.getByRole('button', { name: '試験を始める' }).click();
+  await expect(result).toContainText('3 回中 0 回合格', { timeout: 60_000 });
+  await expect(result).toContainText('衝突 3 回');
+
+  // Breaks down on the way: the run fails, and the next one starts it again.
+  await kairos.openTab('ノード作成');
+  await code.fill(templateById('stopper').code.replace('        stopped = message', "        if message.range < 0.8:\n            raise ValueError('boom')\n        stopped = message"));
+  await kairos.openTab('走行環境');
+  await trial.getByLabel('回数').fill('2');
+  await trial.getByRole('button', { name: '試験を始める' }).click();
+  await expect(result).toContainText('2 回中 0 回合格', { timeout: 60_000 });
+  await expect(result).toContainText('指令が途切れた 2 回');
+  await expect(trial.getByRole('table', { name: '回ごとの結果' })).toContainText('終了コード 1: ValueError: boom');
+
+  // Cannot even start: no use in trying it again.
+  await kairos.openTab('ノード作成');
+  await code.fill('def broken(:\n');
+  await kairos.openTab('走行環境');
+  await trial.getByRole('button', { name: '試験を始める' }).click();
+  await expect(result).toContainText('my_stopper が、車体が走り出す前に終わりました（終了コード 1: SyntaxError', { timeout: 30_000 });
+});
+
+test('a node that avoids what is in its way passes a trial that asks it to keep going', async ({ kairos, electronApp }) => {
+  test.setTimeout(120_000);
+  await chooseMenuItem(electronApp, 'sample-own-control');
+  await expect(kairos.page.getByRole('status').first()).toHaveText('サンプル「自分の制御を試す」を読み込みました（デバイス 4 台）', { timeout: 30_000 });
+  const editor = await kairos.openTab('ノード作成');
+  await editor.getByRole('combobox', { name: 'ひな形' }).selectOption('avoider');
+  await editor.getByRole('button', { name: 'ひな形から追加' }).click();
+  // Running already: the trial stops it and starts it again itself.
+  await editor.getByRole('button', { name: '実行', exact: true }).click();
+  await expect(kairos.diffDrive('rover')).toContainText('/my_avoiderがこの入力トピックへ送っています', { timeout: 15_000 });
+
+  const panel = await kairos.openTab('走行環境');
+  const trial = panel.getByRole('region', { name: '繰り返し試験' });
+  const result = trial.getByRole('status');
+  await trial.getByLabel('動かすもの').selectOption('my_avoider');
+  await trial.getByLabel('合格の条件').selectOption('go');
+  await trial.getByLabel('制限時間').fill('15');
+  await trial.getByLabel('回数').fill('2');
+  await trial.getByRole('button', { name: '試験を始める' }).click();
+  await expect(result).toContainText('2 回中 2 回合格', { timeout: 60_000 });
+  await expect(result).toContainText(/走った距離 [3-7]\.\d〜[3-7]\.\d m/);
+
+  // Ended in the middle, the node is stopped as well.
+  await trial.getByLabel('回数').fill('3');
+  await trial.getByRole('button', { name: '試験を始める' }).click();
+  await expect(kairos.diffDrive('rover')).toContainText('/my_avoiderがこの入力トピックへ送っています', { timeout: 15_000 });
+  await trial.getByRole('button', { name: '中止' }).click();
+  await expect(result).toContainText('中止しました');
+  await expect(kairos.diffDrive('rover')).not.toContainText('この入力トピックへ送っています', { timeout: 15_000 });
 });

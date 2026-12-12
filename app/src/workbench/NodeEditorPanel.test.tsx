@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { ConsoleOutcome, NodeRunnerApi } from '../../electron/ipc';
-import { NodeEditorPanel } from './NodeEditorPanel';
-import { MAX_SCRIPTS, SCRIPTS_STORAGE_KEY, parseScripts } from './nodeScripts';
+import type { NodeRunnerApi } from '../../electron/ipc';
+import { NodeEditorPanel as Panel } from './NodeEditorPanel';
+import { codeMark, MAX_SCRIPTS, SCRIPTS_STORAGE_KEY, parseScripts } from './nodeScripts';
 import { STARTER_CODE, templateById } from './nodeTemplates';
+import { fakeNodeRunner } from './testing/fakeNodeRunner';
+import { useNodeScripts } from './useNodeScripts';
 
 // CodeMirror is tested on its own (CodeEditor.test.tsx); here a plain text area stands in for it.
 vi.mock('./CodeEditor', () => ({
@@ -18,27 +20,17 @@ vi.mock('./CodeEditor', () => ({
   ),
 }));
 
-/** A runner whose nodes run until the test ends them. */
-function createApi() {
-  const listeners = new Set<(name: string, chunk: string) => void>();
-  const pending = new Map<string, (outcome: ConsoleOutcome) => void>();
-  const api: NodeRunnerApi = {
-    run: vi.fn((name: string, _code: string) => new Promise<ConsoleOutcome>((resolve) => pending.set(name, resolve))),
-    stop: vi.fn(async (_name: string) => {}),
-    onOutput: (listener) => {
-      listeners.add(listener);
-      return () => void listeners.delete(listener);
-    },
-  };
-  return {
-    api,
-    emit: (name: string, chunk: string) => act(() => listeners.forEach((listener) => listener(name, chunk))),
-    finish: (name: string, outcome: ConsoleOutcome = { ok: true, exitCode: 0 }) =>
-      act(async () => {
-        pending.get(name)?.(outcome);
-        pending.delete(name);
-      }),
-  };
+function NodeEditorPanel({ api, connected }: { api: NodeRunnerApi | undefined; connected: boolean }) {
+  const nodes = useNodeScripts(api);
+  return (
+    <>
+      <Panel nodes={nodes} connected={connected} />
+      {/* What the trial section does when it lets a trial run the first node. */}
+      <button type="button" onClick={() => void nodes.claim(nodes.scripts[0].id)}>
+        試験で使う
+      </button>
+    </>
+  );
 }
 
 const name = () => screen.getByRole('textbox', { name: 'ノードの名前' });
@@ -59,7 +51,7 @@ beforeEach(() => localStorage.clear());
 
 describe('NodeEditorPanel', () => {
   it('starts with one small node that can be run as it is', () => {
-    const { api } = createApi();
+    const { api } = fakeNodeRunner();
     render(<NodeEditorPanel api={api} connected />);
 
     expect(entries()).toEqual(['my_node']);
@@ -69,7 +61,7 @@ describe('NodeEditorPanel', () => {
   });
 
   it('adds a node from a template and shows it, keeping the others', () => {
-    const { api } = createApi();
+    const { api } = fakeNodeRunner();
     render(<NodeEditorPanel api={api} connected />);
     fireEvent.change(screen.getByRole('combobox', { name: 'ひな形' }), { target: { value: 'converter' } });
     expect(screen.getByText(templateById('converter').description)).toBeInTheDocument();
@@ -88,7 +80,7 @@ describe('NodeEditorPanel', () => {
   });
 
   it('stops adding at the limit', () => {
-    const { api } = createApi();
+    const { api } = fakeNodeRunner();
     render(<NodeEditorPanel api={api} connected />);
     for (let i = 1; i < MAX_SCRIPTS; i++) addFrom('talker');
 
@@ -97,7 +89,7 @@ describe('NodeEditorPanel', () => {
   });
 
   it('runs the code under the name and shows what the node prints as it arrives', async () => {
-    const { api, emit, finish } = createApi();
+    const { api, emit, finish } = fakeNodeRunner();
     render(<NodeEditorPanel api={api} connected />);
     fireEvent.change(name(), { target: { value: 'talker' } });
     fireEvent.change(code(), { target: { value: 'print("hi")\n' } });
@@ -120,7 +112,7 @@ describe('NodeEditorPanel', () => {
   });
 
   it('runs two nodes at once, each with its own output and its own stop', async () => {
-    const { api, emit, finish } = createApi();
+    const { api, emit, finish } = fakeNodeRunner();
     render(<NodeEditorPanel api={api} connected />);
     fireEvent.click(button('実行'));
     addFrom('listener');
@@ -144,7 +136,7 @@ describe('NodeEditorPanel', () => {
   });
 
   it('shows the exit code of a node that failed, after its traceback', async () => {
-    const { api, emit, finish } = createApi();
+    const { api, emit, finish } = fakeNodeRunner();
     render(<NodeEditorPanel api={api} connected />);
 
     fireEvent.click(button('実行'));
@@ -156,7 +148,7 @@ describe('NodeEditorPanel', () => {
   });
 
   it('says why a node could not be started', async () => {
-    const { api, finish } = createApi();
+    const { api, finish } = fakeNodeRunner();
     render(<NodeEditorPanel api={api} connected />);
 
     fireEvent.click(button('実行'));
@@ -166,7 +158,7 @@ describe('NodeEditorPanel', () => {
   });
 
   it('offers to kill a node that was asked to stop', () => {
-    const { api } = createApi();
+    const { api } = fakeNodeRunner();
     render(<NodeEditorPanel api={api} connected />);
     fireEvent.click(button('実行'));
 
@@ -177,7 +169,7 @@ describe('NodeEditorPanel', () => {
   });
 
   it.each(['', 'My Node', '9lives', 'a-b'])('does not run under the name %j, and says what a name may be', (bad) => {
-    const { api } = createApi();
+    const { api } = fakeNodeRunner();
     render(<NodeEditorPanel api={api} connected />);
 
     fireEvent.change(name(), { target: { value: bad } });
@@ -189,7 +181,7 @@ describe('NodeEditorPanel', () => {
   });
 
   it('does not let two nodes have one name', () => {
-    const { api } = createApi();
+    const { api } = fakeNodeRunner();
     render(<NodeEditorPanel api={api} connected />);
     addFrom('listener');
 
@@ -201,7 +193,7 @@ describe('NodeEditorPanel', () => {
   });
 
   it('does not run empty code', () => {
-    const { api } = createApi();
+    const { api } = fakeNodeRunner();
     render(<NodeEditorPanel api={api} connected />);
 
     fireEvent.change(code(), { target: { value: '  \n' } });
@@ -210,7 +202,7 @@ describe('NodeEditorPanel', () => {
   });
 
   it('removes a node only when asked twice, and never the last one or a running one', () => {
-    const { api } = createApi();
+    const { api } = fakeNodeRunner();
     render(<NodeEditorPanel api={api} connected />);
     expect(button('削除')).toBeDisabled();
     addFrom('listener');
@@ -228,7 +220,7 @@ describe('NodeEditorPanel', () => {
   });
 
   it('forgets a first request to remove when another node is chosen', () => {
-    const { api } = createApi();
+    const { api } = fakeNodeRunner();
     render(<NodeEditorPanel api={api} connected />);
     addFrom('listener');
     fireEvent.click(button('削除'));
@@ -240,7 +232,7 @@ describe('NodeEditorPanel', () => {
   });
 
   it('saves the nodes, and shows them again the next time', () => {
-    const { api } = createApi();
+    const { api } = fakeNodeRunner();
     const first = render(<NodeEditorPanel api={api} connected />);
     fireEvent.change(code(), { target: { value: 'print("mine")\n' } });
     fireEvent.change(name(), { target: { value: 'mine' } });
@@ -258,7 +250,7 @@ describe('NodeEditorPanel', () => {
   });
 
   it('clears the output of the node shown', () => {
-    const { api, emit } = createApi();
+    const { api, emit } = fakeNodeRunner();
     render(<NodeEditorPanel api={api} connected />);
     fireEvent.click(button('実行'));
     emit('my_node', 'hi\n');
@@ -273,14 +265,14 @@ describe('NodeEditorPanel', () => {
     expect(screen.getByText(/KaiRos アプリの中でだけ/)).toBeInTheDocument();
     expect(button('実行')).toBeDisabled();
 
-    const { api } = createApi();
+    const { api } = fakeNodeRunner();
     rerender(<NodeEditorPanel api={api} connected={false} />);
     expect(screen.getByText(/ROS 2 を起動すると/)).toBeInTheDocument();
     expect(button('実行')).toBeDisabled();
   });
 
   it('stops every running node when the panel goes away', () => {
-    const { api } = createApi();
+    const { api } = fakeNodeRunner();
     const { unmount } = render(<NodeEditorPanel api={api} connected />);
     fireEvent.click(button('実行'));
     addFrom('listener');
@@ -289,5 +281,29 @@ describe('NodeEditorPanel', () => {
     unmount();
 
     expect(vi.mocked(api.stop).mock.calls.map(([n]) => n).sort()).toEqual(['my_listener', 'my_node']);
+  });
+
+  it('shows the mark of the code, by which the results of a trial tell what drove', () => {
+    render(<NodeEditorPanel api={fakeNodeRunner().api} connected />);
+    expect(screen.getByText(`コード ${codeMark(STARTER_CODE)}`)).toBeInTheDocument();
+
+    fireEvent.change(code(), { target: { value: 'print(1)\n' } });
+
+    expect(screen.getByText(`コード ${codeMark('print(1)\n')}`)).toBeInTheDocument();
+  });
+
+  it('leaves a node alone while a trial uses it, also between two runs', () => {
+    render(<NodeEditorPanel api={fakeNodeRunner().api} connected />);
+    addFrom('listener');
+    fireEvent.click(button('試験で使う'));
+    expect(button('実行')).toBeEnabled();
+
+    fireEvent.click(entry('my_node'));
+
+    expect(screen.getByText(/繰り返し試験で使っています/)).toBeInTheDocument();
+    expect(button('実行')).toBeDisabled();
+    expect(button('削除')).toBeDisabled();
+    expect(name()).toBeDisabled();
+    expect(code()).toHaveAttribute('readonly');
   });
 });

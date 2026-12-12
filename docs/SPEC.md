@@ -99,6 +99,11 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 - ROS グラフ: 接続中は `useRosGraph` が 1 秒ごとに `/graph_inspector/get_graph` を呼ぶ。rosbridge・rosapi・`/device_manager`・`/graph_inspector`・名前が `_` で始まるノードと、`/rosout`・`/parameter_events` は表示しない。グラフが変わらないあいだは同じオブジェクトを返し、再描画や再購読を起こさない。デバイスの追加・削除の直後にも取り直す。
 - Emulator: センサー・モーターの一覧は ROS グラフのノード名（`/sensors/<name>`, `/motors/<name>`）から作る。スライダーは `/sensors/<name>` の `distance`、トグルは `/safety_controller` の `enabled` を `set_parameters` で更新する。ドラッグ中は送信中の要求が終わるまで最新値だけを保持して送る。接続時に `get_parameters` で現在値を読み込む。その答えが届く前にカードの操作や結線の変更（カードからでもグラフに線を引いてでも）があったときは、答えは変更前の値なので使わない。追加・削除は `/device_manager` のサービスを呼び、失敗理由を表示する。
 - Visualizer: ノードとトピックを別ノードとして、最長経路の深さで列を決めて左→右に配置する（Publisher → Topic → Subscriber）。同じ列のノードは名前順に縦に並べ、中央揃えにする。グラフに含まれる全トピックを購読し、増減に合わせて購読を足し引きする。メッセージ 1 件ごとに、そのトピックの全エッジ上を 800ms かけてパケットが移動する。エッジまたはトピックノードのクリックでインスペクタに表示し、受信レートは直近 2 秒間の受信間隔から算出する。
+- ウインドウの守り: ウインドウは `contextIsolation`・`sandbox` を有効にし、`nodeIntegration` を使わない。preload は `window.kairos`（コンテナでのコマンドやノードの実行を含む）をウインドウが表示するページに渡すので、ウインドウはアプリのページ以外を表示しない（`electron/windowSecurity.ts`）。
+  - ほかのページへの移動（リンクのドロップや `location` の書き換え）とリダイレクトは止める。アプリのページ自身の再読み込みはできる。
+  - 新しいウインドウは開かない（`window.open` は `null` になる）。
+  - カメラ・マイク・位置情報・通知などの権限は、求められても与えない（アプリはどれも使わない）。
+  - IPC は、アプリのページ（パッケージ版は `dist/index.html`、開発時は Vite の dev サーバーのオリジン）から届いたものにだけ答える。
 
 ## 3. Packaging (macOS 27)
 - ROS 2 ノードは Docker イメージに組み込む（ビルドコンテキストはリポジトリルート、パッケージ版では `Resources/`）。そのため `docker/`・`ros2_ws/src/`・`.dockerignore` を `extraResources` に同梱する。Colima のマウント設定に依存しないよう、bind mount は使わない。

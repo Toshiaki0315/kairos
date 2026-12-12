@@ -1,6 +1,7 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, type MessageBoxOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, type IpcMainInvokeEvent, type MessageBoxOptions } from 'electron';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { ContainerConsole } from './console/ContainerConsole';
 import { ContainerManager } from './container/ContainerManager';
 import { LAUNCH_COMMAND, LAUNCH_FILE, LaunchLog } from './launch/LaunchLog';
@@ -13,6 +14,7 @@ import { IpcChannels, type ConsoleOutcome, type IpcResult, type LaunchFileResult
 import { describeColimaStop, shutdownBackend } from './quitFlow';
 import { RecentSetups } from './setup/RecentSetups';
 import { SetupFiles } from './setup/SetupFiles';
+import { guardWindow, trustedSender } from './windowSecurity';
 
 // The name in the window title, the menus and the about panel. macOS names the menu bar after the
 // bundle instead: productName for the built KaiRos.app, and scripts/dev-app-name.mjs for the
@@ -20,6 +22,11 @@ import { SetupFiles } from './setup/SetupFiles';
 const APP_NAME = 'KaiRos';
 
 let mainWindow: BrowserWindow | null = null;
+
+const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+const indexFile = path.join(__dirname, '../dist/index.html');
+/** The one page the window shows, and the only one whose IPC messages are answered. */
+const appUrl = devServerUrl ?? pathToFileURL(indexFile).href;
 
 const commandRunner = new NodeCommandRunner();
 const composePath = resolveComposePath({
@@ -93,11 +100,19 @@ async function toIpcResult(task: () => Promise<void>): Promise<IpcResult> {
   }
 }
 
+/** ipcMain.handle, answering only the app's own page. */
+function handle(channel: string, listener: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown): void {
+  ipcMain.handle(channel, (event, ...args: unknown[]) => {
+    if (!trustedSender(event, appUrl)) throw new Error(`${channel}: not from the app's page`);
+    return listener(event, ...args);
+  });
+}
+
 function registerIpcHandlers(): void {
-  ipcMain.handle(IpcChannels.containerGetState, () => containerManager.getState());
-  ipcMain.handle(IpcChannels.containerStart, () => toIpcResult(() => containerManager.start()));
-  ipcMain.handle(IpcChannels.containerStop, () => toIpcResult(() => containerManager.stop()));
-  ipcMain.handle(IpcChannels.consoleRun, async (event, commandLine: unknown): Promise<ConsoleOutcome> => {
+  handle(IpcChannels.containerGetState, () => containerManager.getState());
+  handle(IpcChannels.containerStart, () => toIpcResult(() => containerManager.start()));
+  handle(IpcChannels.containerStop, () => toIpcResult(() => containerManager.stop()));
+  handle(IpcChannels.consoleRun, async (event, commandLine: unknown): Promise<ConsoleOutcome> => {
     try {
       const { exitCode } = await containerConsole.run(String(commandLine), (chunk) => {
         if (!event.sender.isDestroyed()) event.sender.send(IpcChannels.consoleOutput, chunk);
@@ -107,8 +122,8 @@ function registerIpcHandlers(): void {
       return { ok: false, error: messageOf(error) };
     }
   });
-  ipcMain.handle(IpcChannels.consoleStop, () => containerConsole.stop());
-  ipcMain.handle(IpcChannels.nodeRun, async (event, name: unknown, code: unknown): Promise<ConsoleOutcome> => {
+  handle(IpcChannels.consoleStop, () => containerConsole.stop());
+  handle(IpcChannels.nodeRun, async (event, name: unknown, code: unknown): Promise<ConsoleOutcome> => {
     try {
       const nodeName = String(name);
       const { exitCode } = await pythonNodes.run(nodeName, String(code), (chunk) => {
@@ -119,37 +134,37 @@ function registerIpcHandlers(): void {
       return { ok: false, error: messageOf(error) };
     }
   });
-  ipcMain.handle(IpcChannels.nodeStop, (_event, name: unknown) => pythonNodes.stop(String(name)));
-  ipcMain.handle(IpcChannels.launchReadFile, async (): Promise<LaunchFileResult> => {
+  handle(IpcChannels.nodeStop, (_event, name: unknown) => pythonNodes.stop(String(name)));
+  handle(IpcChannels.launchReadFile, async (): Promise<LaunchFileResult> => {
     try {
       return { ok: true, command: LAUNCH_COMMAND, path: LAUNCH_FILE, text: await launchLog.readFile() };
     } catch (error) {
       return { ok: false, error: messageOf(error) };
     }
   });
-  ipcMain.handle(IpcChannels.launchLifecycle, async (): Promise<LaunchLinesResult> => {
+  handle(IpcChannels.launchLifecycle, async (): Promise<LaunchLinesResult> => {
     try {
       return { ok: true, lines: await launchLog.lifecycle() };
     } catch (error) {
       return { ok: false, error: messageOf(error) };
     }
   });
-  ipcMain.handle(IpcChannels.launchFollow, (event) =>
+  handle(IpcChannels.launchFollow, (event) =>
     toIpcResult(() =>
       launchLog.follow((chunk) => {
         if (!event.sender.isDestroyed()) event.sender.send(IpcChannels.launchOutput, chunk);
       }),
     ),
   );
-  ipcMain.handle(IpcChannels.launchUnfollow, () => launchLog.unfollow());
-  ipcMain.handle(IpcChannels.setupSave, (_event, text: unknown) =>
+  handle(IpcChannels.launchUnfollow, () => launchLog.unfollow());
+  handle(IpcChannels.setupSave, (_event, text: unknown) =>
     typeof text === 'string' ? setupFiles.save(text) : { ok: false, error: 'text must be a string' },
   );
-  ipcMain.handle(IpcChannels.setupOpen, () => setupFiles.open());
-  ipcMain.handle(IpcChannels.setupOpenDropped, (_event, file: unknown) =>
+  handle(IpcChannels.setupOpen, () => setupFiles.open());
+  handle(IpcChannels.setupOpenDropped, (_event, file: unknown) =>
     typeof file === 'string' ? setupFiles.openDropped(file) : { ok: false, error: 'path must be a string' },
   );
-  ipcMain.handle(IpcChannels.setupOpenRecent, (_event, file: unknown) =>
+  handle(IpcChannels.setupOpenRecent, (_event, file: unknown) =>
     typeof file === 'string' ? setupFiles.openRecent(file) : { ok: false, error: 'path must be a string' },
   );
 }
@@ -167,11 +182,11 @@ function createWindow(): void {
     },
   });
 
-  const devServerUrl = process.env.VITE_DEV_SERVER_URL;
+  guardWindow(mainWindow.webContents, appUrl);
   if (devServerUrl) {
     void mainWindow.loadURL(devServerUrl);
   } else {
-    void mainWindow.loadFile(path.join(__dirname, '../dist/index.html'));
+    void mainWindow.loadFile(indexFile);
   }
 
   // A reloaded or closed window can no longer stop its command or its nodes, so end them here:

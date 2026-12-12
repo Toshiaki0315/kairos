@@ -9,6 +9,7 @@ from kairos_nodes.safety_logic import (
     receiver_from_topic,
     sensor_name_from_topic,
     sensor_type,
+    silent_sensors,
     ultrasonic_name_from_topic,
 )
 
@@ -115,3 +116,18 @@ def test_fresh_readings_drops_values_older_than_the_timeout():
     readings = {'/a': (10.0, 100.0), '/b': (80.0, 99.4), '/c': (50.0, 98.0)}
     assert sorted(fresh_readings(readings, now=100.0, timeout=1.0)) == [10.0, 80.0]
     assert fresh_readings(readings, now=200.0, timeout=1.0) == []
+
+
+def test_a_sensor_is_silent_once_its_last_reading_is_too_old_or_before_its_first():
+    readings = {'/a': (10.0, 100.0), '/b': (80.0, 99.4), '/c': (50.0, 98.0)}
+    topics = ['/c', '/d', '/a', '/b']
+    assert silent_sensors(topics, readings, now=100.0, timeout=1.0) == ['/c', '/d']
+    assert silent_sensors(['/a'], readings, now=100.0, timeout=1.0) == []
+    assert silent_sensors([], {}, now=100.0, timeout=1.0) == []
+
+
+def test_a_silent_sensor_stops_whatever_the_others_see_unless_disabled():
+    assert compute_linear_x([80.0], any_silent=True) == 0.0
+    assert compute_linear_x([80.0], any_silent=False) == 0.5
+    assert compute_linear_x([80.0], enabled=False, any_silent=True) == 0.5
+    assert compute_linear_x([], enabled=False, emergency_stop=True, any_silent=True) == 0.0

@@ -445,6 +445,42 @@ def test_a_base_stops_when_its_sensor_goes_silent_but_not_when_it_reads_nothing_
         h.shutdown()
 
 
+@pytest.mark.parametrize('stops, touches', [(False, True), (True, False)])
+def test_a_base_whose_front_sensor_goes_silent_stops_though_the_rear_one_goes_on_if_asked_to(
+    ros, stops, touches
+):
+    h = Harness(ros, sensors=('other',), motors=('main',), controller=True)
+    gaps = []
+    h.client.create_subscription(
+        Float32, '/world/rover/clearance', lambda m: gaps.append(m.data), 10
+    )
+    try:
+        assert h.remove_device('sensor', 'other').success
+        controller = h.hosted('/safety_controller')
+        assert all(result.successful for result in controller.set_parameters([
+            Parameter('sensor_timeout', value=0.3), Parameter('stop_on_silence', value=stops),
+        ]))
+        assert h.add_device('world', 'world').success
+        assert h.add_device('diff_drive', 'rover').success
+        for name, angle in (('rear', 180.0), ('front', 0.0)):
+            assert h.add_device('ultrasonic', name).success
+            assert all(
+                result.successful for result in h.hosted(f'/ultrasonics/{name}').set_parameters([
+                    Parameter('mount', value='rover'), Parameter('mount_angle', value=angle),
+                ])
+            )
+        assert h.spin_until(lambda: gaps and gaps[-1] < 0.95, timeout=10.0)
+
+        front = h.hosted('/ultrasonics/front')
+        assert front.set_parameters([Parameter('dropout', value=1.0)])[0].successful
+
+        h.spin_until(lambda: gaps[-1] == 0.0, timeout=5.0)
+        assert (min(gaps) == 0.0) == touches, min(gaps)
+        assert touches or min(gaps) > 0.6
+    finally:
+        h.shutdown()
+
+
 def test_the_safety_controller_stops_a_base_by_what_the_sensor_on_it_sees(ros):
     h = Harness(ros, sensors=('other',), motors=('main',), controller=True)
     gaps = []

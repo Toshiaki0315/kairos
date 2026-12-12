@@ -18,6 +18,7 @@ from kairos_nodes.safety_logic import (
     receiver_from_topic,
     sensor_name_from_topic,
     sensor_type,
+    silent_sensors,
     ultrasonic_name_from_topic,
 )
 
@@ -48,6 +49,8 @@ class SafetyControllerNode(Node):
       threshold (float): stop at or below this distance in cm.
       cruise_speed (float): linear.x sent when the path is clear.
       sensor_timeout (float): readings older than this (s) are ignored.
+      stop_on_silence (bool): when true, one sensor without a reading that young stops
+        the motors, however far the others see. By default only the others decide then.
       extra_sensor_topics, extra_motor_topics (string[]): additional wiring.
 
     True on /emergency_stop stops every motor, whatever the parameters say.
@@ -70,6 +73,11 @@ class SafetyControllerNode(Node):
             'sensor_timeout',
             DEFAULT_SENSOR_TIMEOUT,
             ParameterDescriptor(description='Ignore readings older than this many seconds'),
+        )
+        self.declare_parameter(
+            'stop_on_silence',
+            False,
+            ParameterDescriptor(description='Stop when any sensor has no reading that young'),
         )
         for name in _TOPIC_LISTS:
             self.declare_parameter(
@@ -178,13 +186,16 @@ class SafetyControllerNode(Node):
 
     def _publish(self):
         cmd = Twist()
+        now = self._now()
         sensor_timeout = self.get_parameter('sensor_timeout').value
+        silent = silent_sensors(self._sensor_subscriptions, self._readings, now, sensor_timeout)
         cmd.linear.x = compute_linear_x(
-            fresh_readings(self._readings, self._now(), sensor_timeout),
+            fresh_readings(self._readings, now, sensor_timeout),
             enabled=self.get_parameter('enabled').value,
             threshold=self.get_parameter('threshold').value,
             cruise_speed=self.get_parameter('cruise_speed').value,
             emergency_stop=self._emergency_stop,
+            any_silent=self.get_parameter('stop_on_silence').value and bool(silent),
         )
         for publisher in self._motor_publishers.values():
             publisher.publish(cmd)

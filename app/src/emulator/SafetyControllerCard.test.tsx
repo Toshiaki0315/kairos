@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
 import type { ParameterValue } from '../ros/types';
@@ -272,5 +272,62 @@ describe('SafetyControllerCard', () => {
     await reads.answer('sensor_timeout', 1);
 
     expect(screen.getByLabelText('センサー値の有効時間')).toHaveValue('2.5');
+  });
+
+  it('asks the controller to stop as soon as one sensor goes quiet, and puts the switch back if it cannot', async () => {
+    const client = new FakeRosClient();
+    renderCard(client);
+    const box = screen.getByRole('checkbox', { name: '1 つでも途切れたら止める' });
+    expect(box).not.toBeChecked();
+    expect(screen.queryByText(/途切れたセンサーがある/)).not.toBeInTheDocument();
+
+    fireEvent.click(box);
+    expect(box).toBeChecked();
+    expect(screen.getByText(/途切れたセンサーがある/)).toBeInTheDocument();
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('safety_controller', 'stop_on_silence', true));
+
+    client.setParameter.mockRejectedValueOnce(new Error('gone'));
+    fireEvent.click(box);
+    await waitFor(() => expect(box).toBeChecked());
+  });
+
+  it('shows whether the controller stops for one quiet sensor, unless it was just changed here', async () => {
+    const client = new FakeRosClient();
+    const reads = slowReads(client);
+    renderCard(client);
+    await reads.answer('stop_on_silence', true);
+    const box = screen.getByRole('checkbox', { name: '1 つでも途切れたら止める' });
+    expect(box).toBeChecked();
+
+    cleanup();
+    renderCard(client);
+    const other = screen.getByRole('checkbox', { name: '1 つでも途切れたら止める' });
+    fireEvent.click(other);
+    await reads.answer('stop_on_silence', false);
+    expect(other).toBeChecked();
+  });
+
+  it('names the quiet sensors as what stops the motors, also those that never sent anything', async () => {
+    vi.useFakeTimers();
+    try {
+      const client = new FakeRosClient();
+      client.params.set('safety_controller:stop_on_silence', true);
+      renderCard(client, [
+        { name: '/ultrasonics/front/range', type: RANGE },
+        { name: '/ultrasonics/rear/range', type: RANGE },
+      ]);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(0);
+        client.emit('/ultrasonics/front/range', rangeMessage(1));
+      });
+      expect(row('/ultrasonics/front/range')).not.toHaveTextContent('止める');
+      expect(row('/ultrasonics/rear/range')).toHaveTextContent('届いていない（止める）');
+
+      await act(() => vi.advanceTimersByTimeAsync(1_500));
+      expect(row('/ultrasonics/front/range')).toHaveTextContent('途切れている（止める）');
+      expect(row('/ultrasonics/front/range')).not.toHaveTextContent('使っていない');
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

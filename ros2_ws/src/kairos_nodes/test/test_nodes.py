@@ -308,6 +308,37 @@ def test_stale_sensor_readings_are_ignored(ros):
     assert spin_until(nodes, lambda: motor.last() == 0.0)
 
 
+@pytest.mark.parametrize('stops', [False, True])
+def test_one_silent_sensor_among_others_stops_the_motors_only_if_asked_to(ros, stops):
+    controller = ros.add(
+        SafetyControllerNode(
+            parameter_overrides=[
+                Parameter('sensor_timeout', value=0.3),
+                Parameter('stop_on_silence', value=stops),
+            ]
+        )
+    )
+    rear = sensor(ros, 'rear', 80.0)
+    motor = ros.add(MotorProbe('main'))
+    injector = ros.add(Injector())
+    nodes = [controller, rear, motor, injector]
+
+    def cruising():
+        injector.send('/sensors/front/distance', Float32(data=80.0))
+        return motor.last() == 0.5 and controller.count_subscribers('/sensors/front/distance')
+
+    assert spin_until(nodes, cruising)
+    # The front sensor is still there, but says nothing more.
+    assert spin_until(nodes, lambda: motor.last() == 0.0, timeout=1.5) == stops
+    # It goes on once the sensor is back.
+    assert spin_until(nodes, cruising)
+
+
+def test_the_controller_drives_past_a_silent_sensor_by_default(ros):
+    controller = ros.add(SafetyControllerNode())
+    assert controller.get_parameter('stop_on_silence').value is False
+
+
 def test_extra_sensor_topics_are_used_too(ros):
     controller = ros.add(SafetyControllerNode())
     motor = ros.add(MotorProbe('main'))

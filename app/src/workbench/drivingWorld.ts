@@ -1,3 +1,5 @@
+import type { OdometryMessage } from '../ros/graph';
+
 /**
  * The room the diff drives run in (/world) as the app shows it: its pillars, and what each base
  * did in it since it started. The sizes are those of kairos_nodes/world.py.
@@ -21,6 +23,11 @@ export interface Pose {
   x: number;
   y: number;
   yaw: number;
+}
+
+/** Where a nav_msgs/Odometry message has its base. */
+export function poseOf({ pose: { pose } }: OdometryMessage): Pose {
+  return { x: pose.position.x, y: pose.position.y, yaw: 2 * Math.atan2(pose.orientation.z, pose.orientation.w) };
 }
 
 /** Reads the `pillars` parameter: one "x, y, radius" each. */

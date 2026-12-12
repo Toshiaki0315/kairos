@@ -14,6 +14,7 @@ import { IpcChannels, type ConsoleOutcome, type IpcResult, type LaunchFileResult
 import { describeColimaStop, shutdownBackend } from './quitFlow';
 import { RecentSetups } from './setup/RecentSetups';
 import { SetupFiles } from './setup/SetupFiles';
+import { TrialFiles } from './trial/TrialFiles';
 import { guardWindow, trustedSender } from './windowSecurity';
 
 // The name in the window title, the menus and the about panel. macOS names the menu bar after the
@@ -89,6 +90,12 @@ const setupFiles = new SetupFiles(
   recentSetups,
 );
 
+const trialFiles = new TrialFiles(
+  (options) => (mainWindow ? dialog.showSaveDialog(mainWindow, options) : dialog.showSaveDialog(options)),
+  (file, text) => writeFile(file, text, 'utf8'),
+  () => app.getPath('documents'),
+);
+
 const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
 async function toIpcResult(task: () => Promise<void>): Promise<IpcResult> {
@@ -159,6 +166,9 @@ function registerIpcHandlers(): void {
   handle(IpcChannels.launchUnfollow, () => launchLog.unfollow());
   handle(IpcChannels.setupSave, (_event, text: unknown) =>
     typeof text === 'string' ? setupFiles.save(text) : { ok: false, error: 'text must be a string' },
+  );
+  handle(IpcChannels.trialSave, (_event, csv: unknown) =>
+    typeof csv === 'string' ? trialFiles.save(csv) : { ok: false, error: 'csv must be a string' },
   );
   handle(IpcChannels.setupOpen, () => setupFiles.open());
   handle(IpcChannels.setupOpenDropped, (_event, file: unknown) =>

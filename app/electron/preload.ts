@@ -88,6 +88,9 @@ const api: KairosApi = {
       };
     },
   },
+  trial: {
+    save: (csv) => ipcRenderer.invoke(IpcChannels.trialSave, csv),
+  },
 };
 
 contextBridge.exposeInMainWorld('kairos', api);

@@ -1,0 +1,179 @@
+import type { Pose } from './drivingWorld';
+
+/**
+ * A trial: the same run over and over, each time judged by whether the base stopped without
+ * hitting anything. Why that takes /world/start_run is in docs/TRIAL_SPEC.md.
+ */
+export interface TrialSettings {
+  base: string;
+  /** How many runs. */
+  count: number;
+  /** The smallest gap (m) a run may leave; 0 asks only that it touches nothing. */
+  minGap: number;
+  /** How long (s) a run may take. */
+  timeLimit: number;
+}
+
+/** pass, or why not: it touched something, stopped too near, or did not stop. */
+export type Verdict = 'pass' | 'hit' | 'near' | 'endless';
+
+export const VERDICT_LABELS: Record<Verdict, string> = {
+  pass: '合格',
+  hit: '衝突',
+  near: 'すき間不足',
+  endless: '止まらない',
+};
+
+export interface TrialRun {
+  verdict: Verdict;
+  /** The smallest gap (m). */
+  lowest: number;
+  /** From the start until it stopped or hit something, in s; null when it did neither. */
+  seconds: number | null;
+}
+
+/** What was set when the trial began: what it is called and its value, e.g. 停止距離, 20 cm. */
+export type Condition = [string, string];
+
+export interface Trial {
+  id: number;
+  startedAt: Date;
+  settings: TrialSettings;
+  conditions: Condition[];
+  runs: TrialRun[];
+  state: 'running' | 'done' | 'stopped';
+  /** Why it was stopped. */
+  reason: string | null;
+}
+
+/** How a run ended, or why the trial cannot go on. */
+export type RunEnd = { run: TrialRun; problem?: undefined } | { run?: undefined; problem: string };
+
+/** What comes this soon (ms) after the start can still be from before it. */
+const SETTLE_MS = 300;
+/** A base that stood this long (ms) has stopped; with noise it can stand for a moment and go on. */
+const STOOD_MS = 2000;
+/** A base that has not set off by now (ms) is not going to. */
+const SET_OFF_MS = 5000;
+const SET_OFF_M = 0.05;
+const SET_OFF_RAD = 0.2;
+/** Less than this is no movement. */
+const STILL_M = 0.002;
+const STILL_RAD = 0.01;
+
+/** Whether the base went at least `metres`, or turned at least `radians`. */
+function movedBy(from: Pose, to: Pose, metres: number, radians: number): boolean {
+  const turn = to.yaw - from.yaw;
+  // Past half a turn the angle starts again from the other side.
+  return Math.hypot(to.x - from.x, to.y - from.y) >= metres || Math.abs(Math.atan2(Math.sin(turn), Math.cos(turn))) >= radians;
+}
+
+/** Follows one run by what is heard of the base, and says when it ended and how. Times are in ms. */
+export class RunJudge {
+  private first: Pose | null = null;
+  private last: Pose | null = null;
+  private movedAt = 0;
+  private hasSetOff = false;
+  private lowest: number | null = null;
+
+  constructor(
+    private readonly settings: TrialSettings,
+    private readonly startedAt: number,
+  ) {}
+
+  /** /world said how near the base came to something. */
+  gap(gap: number, now: number): RunEnd | null {
+    if (this.isSettling(now)) return null;
+    this.lowest = Math.min(gap, this.lowest ?? gap);
+    return gap <= 0 ? this.end('hit', now) : null;
+  }
+
+  /** The base is really at `pose`. */
+  pose(pose: Pose, now: number): RunEnd | null {
+    if (this.isSettling(now)) return null;
+    this.first ??= pose;
+    if (this.last === null || movedBy(this.last, pose, STILL_M, STILL_RAD)) {
+      this.last = pose;
+      this.movedAt = now;
+    }
+    this.hasSetOff ||= movedBy(this.first, pose, SET_OFF_M, SET_OFF_RAD);
+    if (!this.hasSetOff || now - this.movedAt < STOOD_MS) return null;
+    if (this.lowest === null) return { problem: `${this.settings.base} のすき間が届きません` };
+    return this.end(this.lowest >= this.settings.minGap ? 'pass' : 'near', this.movedAt);
+  }
+
+  /** Some time went by, whether anything was heard or not. */
+  tick(now: number): RunEnd | null {
+    const ran = now - this.startedAt;
+    if (!this.hasSetOff && ran >= SET_OFF_MS) {
+      return {
+        problem: `${this.settings.base} が動き出しません。安全制御が有効か、非常停止がかかっていないか、自分のノードが動いているかを確かめてください`,
+      };
+    }
+    return ran >= this.settings.timeLimit * 1000 ? this.end('endless', null) : null;
+  }
+
+  private isSettling(now: number): boolean {
+    return now - this.startedAt < SETTLE_MS;
+  }
+
+  private end(verdict: Verdict, at: number | null): RunEnd {
+    if (this.lowest === null) return { problem: `${this.settings.base} のすき間が届きません` };
+    return { run: { verdict, lowest: this.lowest, seconds: at === null ? null : (at - this.startedAt) / 1000 } };
+  }
+}
+
+export interface TrialSummary {
+  passed: number;
+  total: number;
+  failures: Record<Exclude<Verdict, 'pass'>, number>;
+  /** The smallest and the largest of the runs' smallest gaps (m). */
+  lowest: [number, number] | null;
+}
+
+export function summarize({ runs }: Trial): TrialSummary {
+  const count = (verdict: Verdict) => runs.filter((run) => run.verdict === verdict).length;
+  const gaps = runs.map((run) => run.lowest);
+  return {
+    passed: count('pass'),
+    total: runs.length,
+    failures: { hit: count('hit'), near: count('near'), endless: count('endless') },
+    lowest: gaps.length === 0 ? null : [Math.min(...gaps), Math.max(...gaps)],
+  };
+}
+
+/**
+ * How large a part of the runs may still fail when `count` of them all passed: with more than
+ * this, at least one would have failed 95 times out of 100.
+ */
+export function failureBound(count: number): number {
+  return 1 - 0.05 ** (1 / count);
+}
+
+const two = (value: number) => String(value).padStart(2, '0');
+export const timeOfDay = (at: Date) => [at.getHours(), at.getMinutes(), at.getSeconds()].map(two).join(':');
+const day = (at: Date) => [at.getFullYear(), at.getMonth() + 1, at.getDate()].map(two).join('-');
+
+const csvField = (value: string | number) => (/[",\r\n]/.test(String(value)) ? `"${String(value).replaceAll('"', '""')}"` : String(value));
+
+/** At the front of a file it tells Excel that the Japanese text is UTF-8. */
+const BYTE_ORDER_MARK = String.fromCharCode(0xfeff);
+
+/** The trial as a CSV file: what was set, and then a line per run. */
+export function trialCsv(trial: Trial): string {
+  const { settings, runs } = trial;
+  const { passed, total } = summarize(trial);
+  const lines: (string | number)[][] = [
+    ['開始', `${day(trial.startedAt)} ${timeOfDay(trial.startedAt)}`],
+    ['車体', settings.base],
+    ['残すすき間 (cm)', Math.round(settings.minGap * 1000) / 10],
+    ['制限時間 (秒)', settings.timeLimit],
+    ...trial.conditions,
+    ['結果', `${total} 回中 ${passed} 回合格`],
+    ...(trial.reason === null ? [] : [['中止の理由', trial.reason]]),
+    [],
+    ['回', '結果', '最小のすき間 (cm)', '止まるまで (秒)'],
+    ...runs.map((run, i) => [i + 1, VERDICT_LABELS[run.verdict], (run.lowest * 100).toFixed(1), run.seconds?.toFixed(1) ?? '']),
+  ];
+  return `${BYTE_ORDER_MARK}${lines.map((line) => `${line.map(csvField).join(',')}\r\n`).join('')}`;
+}

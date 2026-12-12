@@ -21,6 +21,7 @@ export const IpcChannels = {
   setupOpenRecent: 'setup:open-recent',
   setupOpenDropped: 'setup:open-dropped',
   setupMenu: 'setup:menu',
+  trialSave: 'trial:save',
 } as const;
 
 /** Result of an invoke call; errors are serialized as messages so the renderer can display them. */
@@ -68,8 +69,9 @@ export interface LaunchApi {
   onOutput(listener: (chunk: string) => void): () => void;
 }
 
-/** Where a setup file was saved, or that the user canceled, or why it failed. */
-export type SetupSaveResult = { ok: true; path: string } | { ok: false; canceled: true } | { ok: false; error: string };
+/** Where a file was saved, or that the user canceled, or why it failed. */
+export type FileSaveResult = { ok: true; path: string } | { ok: false; canceled: true } | { ok: false; error: string };
+export type SetupSaveResult = FileSaveResult;
 
 /** The text of the setup file the user opened, or that they canceled, or why it failed. */
 export type SetupOpenResult =
@@ -83,6 +85,12 @@ export type SetupMenuCommand =
   | { type: 'save' }
   | { type: 'sample'; id: string }
   | { type: 'recent'; path: string };
+
+/** Saves the results of a trial where the user picks. */
+export interface TrialFileApi {
+  /** Asks where, then writes `csv` there. */
+  save(csv: string): Promise<FileSaveResult>;
+}
 
 /** Saves and opens setup files (the devices running and their parameters) where the user picks. */
 export interface SetupFileApi {
@@ -110,4 +118,5 @@ export interface KairosApi {
   nodes: NodeRunnerApi;
   launch: LaunchApi;
   setup: SetupFileApi;
+  trial: TrialFileApi;
 }

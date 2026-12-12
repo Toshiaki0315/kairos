@@ -117,3 +117,49 @@ test('a setup with the room comes back with its pillars and the sensors on their
     await rm(dir, { recursive: true, force: true });
   }
 });
+
+test('a trial repeats the run: none of 3 passes with a stop distance of 20 cm, all do with 60 cm', async ({ kairos, electronApp }) => {
+  test.setTimeout(120_000);
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'kairos-trial-'));
+  const file = path.join(dir, 'lab.csv');
+  try {
+    await electronApp.evaluate(({ dialog }, picked) => {
+      dialog.showSaveDialog = (async () => ({ canceled: false, filePath: picked })) as typeof dialog.showSaveDialog;
+    }, file);
+    await chooseMenuItem(electronApp, 'sample-drive');
+    await expect(kairos.page.getByRole('status').first()).toHaveText('サンプル「走行テスト」を読み込みました（デバイス 5 台）', { timeout: 30_000 });
+    const panel = await kairos.openTab('走行環境');
+    const trial = panel.getByRole('region', { name: '繰り返し試験' });
+    const result = trial.getByRole('status');
+
+    await trial.getByLabel('回数').fill('3');
+    await trial.getByRole('button', { name: '試験を始める' }).click();
+    await expect(result).toContainText('1 / 3 回目');
+    await expect(kairos.button('最初の位置に戻す')).toBeDisabled();
+    // It goes on while another tab is shown.
+    await kairos.openTab('インスペクタ');
+    await kairos.openTab('走行環境');
+    await expect(result).toContainText('3 回中 0 回合格', { timeout: 40_000 });
+    await expect(result).toContainText('衝突 3 回');
+    await expect(trial.getByText('停止距離 20 cm・加速の限界 0.5 m/s²・front 遅れ 0.2 秒・ノイズなし・top 遅れなし・ノイズなし')).toBeVisible();
+
+    await kairos.setRange('しきい値', 60);
+    await trial.getByRole('button', { name: '試験を始める' }).click();
+    await expect(result).toContainText('3 回中 3 回合格', { timeout: 40_000 });
+    await expect(trial.getByText(/失敗は多くても 63% ほど/)).toBeVisible();
+    await expect(trial.getByRole('table', { name: 'これまでの試験' }).getByRole('row')).toHaveCount(2);
+
+    await trial.getByRole('button', { name: 'CSV で保存' }).click();
+    await expect(trial.getByText('保存しました: lab.csv')).toBeVisible();
+    const csv = await readFile(file, 'utf8');
+    expect(csv).toContain('停止距離,60 cm');
+    expect(csv.match(/^\d,合格,/gm)).toHaveLength(3);
+
+    // Without the controller nothing drives the base, and the trial says so.
+    await kairos.button('安全制御を停止').click();
+    await trial.getByRole('button', { name: '試験を始める' }).click();
+    await expect(result).toContainText('rover が動き出しません', { timeout: 15_000 });
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});

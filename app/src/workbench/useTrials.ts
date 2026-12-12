@@ -1,0 +1,68 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { RosClient } from '../ros/types';
+import type { Trial, TrialSettings } from './trial';
+import { readConditions } from './trialConditions';
+import { TrialRunner } from './TrialRunner';
+
+/** The trial shown, and those before it that it can be compared with. */
+const KEPT = 5;
+
+export interface Trials {
+  /** The newest first. */
+  trials: Trial[];
+  /** Whether one is going on, or about to. */
+  isRunning: boolean;
+  start: (settings: TrialSettings) => Promise<void>;
+  stop: () => void;
+}
+
+/**
+ * Carries out one trial at a time and keeps the last few until the app is closed. A trial goes
+ * on while its tab is hidden, and stops by itself when the connection or the base is gone.
+ */
+export function useTrials(
+  client: RosClient,
+  connected: boolean,
+  /** Every node in the graph; null while the graph is not known. */
+  nodes: readonly string[] | null,
+  bases: readonly string[],
+  onRunStart: () => void,
+): Trials {
+  const [trials, setTrials] = useState<Trial[]>([]);
+  const [base, setBase] = useState<string | null>(null);
+  const runner = useRef<TrialRunner | null>(null);
+  const lastId = useRef(0);
+  /** The newest graph there was, for a trial that began with an older one. */
+  const known = useRef<readonly string[]>([]);
+  useEffect(() => {
+    if (nodes !== null) known.current = nodes;
+  }, [nodes]);
+
+  const start = async (settings: TrialSettings) => {
+    if (base !== null || nodes === null) return;
+    lastId.current += 1;
+    const id = lastId.current;
+    const current = new TrialRunner(client, {
+      id,
+      settings,
+      readConditions: () => readConditions(client, known.current, settings.base),
+      onRunStart,
+      onChange: (trial) => setTrials((before) => [trial, ...before.filter((other) => other.id !== id)].slice(0, KEPT)),
+    });
+    runner.current = current;
+    setBase(settings.base);
+    await current.run();
+    runner.current = null;
+    setBase(null);
+  };
+
+  const lost =
+    base === null ? null : !connected ? 'ROS 2 とのつながりが切れました' : nodes !== null && !bases.includes(base) ? `${base} がなくなりました` : null;
+  useEffect(() => {
+    if (lost !== null) runner.current?.stop(lost);
+  }, [lost]);
+  useEffect(() => () => runner.current?.stop('閉じました'), [client]);
+
+  const stop = useCallback(() => runner.current?.stop('中止しました'), []);
+  return { trials, isRunning: base !== null, start, stop };
+}

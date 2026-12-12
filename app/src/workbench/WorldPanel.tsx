@@ -77,7 +77,8 @@ export function WorldPanel({ client, connected, active, nodes, onDevicesChanged,
   const running = nodes !== null && hasWorld(nodes);
   const { diffDrives: bases, ultrasonics, lidars } = devicesFromGraph(nodes ?? []);
   const reading = active && connected && running;
-  const [pillars, setPillars] = useWorldPillars(client, reading, onError);
+  const [knownPillars, setPillars] = useWorldPillars(client, reading, onError);
+  const pillars = knownPillars ?? [];
   const sensors = useMountedSensors(client, ultrasonics, lidars, reading);
   const [runs, restartRuns] = useRuns(client, bases, running);
   const trials = useTrials(client, connected, nodes, running ? bases : [], restartRuns);
@@ -234,7 +235,7 @@ export function WorldPanel({ client, connected, active, nodes, onDevicesChanged,
               </div>
             );
           })}
-          <button type="button" disabled={pillars.length >= MAX_PILLARS} onClick={() => setPillars([...pillars, newPillar(pillars)])}>
+          <button type="button" disabled={knownPillars === null || pillars.length >= MAX_PILLARS} onClick={() => setPillars([...pillars, newPillar(pillars)])}>
             柱を追加
           </button>
         </fieldset>

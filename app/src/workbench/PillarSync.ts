@@ -17,7 +17,7 @@ export class PillarSync {
 
   constructor(
     private readonly client: RosClient,
-    private readonly show: (pillars: Pillar[]) => void,
+    private readonly show: (pillars: Pillar[] | null) => void,
     private readonly onError: (message: string) => void,
   ) {
     this.sender = new LatestValueSender((texts) => this.send(texts));
@@ -29,6 +29,12 @@ export class PillarSync {
     // A world that is just starting or ending may not answer; the next reading will tell.
     const value = await this.client.getParameter(WORLD_NODE, PARAMETER).catch(() => undefined);
     if (value !== undefined && before === this.edits) this.show(parsePillars(value));
+  }
+
+  /** Until the next reading nothing is known, also not from one that is on its way. */
+  forget(): void {
+    this.edits += 1;
+    this.show(null);
   }
 
   change(pillars: Pillar[]): void {

@@ -691,6 +691,8 @@ describe('EmulatorPane', () => {
     setup({ client, devices: { sensors: [], motors: [], diffDrives: ['rover'] } });
     const card = within(diffDriveCard('rover'));
     await waitFor(() => expect(card.getByText('/my_cmd_vel')).toBeInTheDocument());
+    // The card shows the new topic a moment before it sends there.
+    await waitFor(() => expect(client.openPublishers).toContain('/my_cmd_vel'));
     await waitFor(() => expect(card.getByRole('slider', { name: '差動二輪 rover の右車輪の滑り' })).toHaveValue('10'));
 
     fireEvent.change(card.getByRole('slider', { name: '差動二輪 rover の前進の速さ' }), { target: { value: '-0.3' } });
@@ -757,6 +759,8 @@ describe('EmulatorPane', () => {
     setup({ client, devices: { sensors: [], motors: [], linearActuators: ['lift'] } });
     const card = within(actuatorCard('lift'));
     await waitFor(() => expect(card.getByText('/my_position')).toBeInTheDocument());
+    // The card shows the new topic a moment before it sends there.
+    await waitFor(() => expect(client.openPublishers).toContain('/my_position'));
     await waitFor(() => expect(card.getByRole('slider', { name: 'リニアアクチュエーター lift の速さ' })).toHaveValue('80'));
 
     fireEvent.change(card.getByRole('slider', { name: 'リニアアクチュエーター lift の目標位置' }), { target: { value: '10' } });
@@ -821,6 +825,8 @@ describe('EmulatorPane', () => {
     setup({ client, devices: { sensors: [], motors: [], bldcMotors: ['wheel'] } });
     const card = within(bldcCard('wheel'));
     await waitFor(() => expect(card.getByText('/my_command')).toBeInTheDocument());
+    // The card shows the new topic a moment before it sends there.
+    await waitFor(() => expect(client.openPublishers).toContain('/my_command'));
     await waitFor(() => expect(card.getByRole('slider', { name: 'BLDC モーター wheel の加速の上限' })).toHaveValue('250'));
 
     fireEvent.change(card.getByRole('slider', { name: 'BLDC モーター wheel の指令' }), { target: { value: '-20' } });
@@ -867,6 +873,8 @@ describe('EmulatorPane', () => {
     setup({ client, devices: { sensors: [], motors: [], steppers: ['table'] } });
     const card = within(stepperCard('table'));
     await waitFor(() => expect(card.getByText('/my_steps')).toBeInTheDocument());
+    // The card shows the new topic a moment before it sends there.
+    await waitFor(() => expect(client.openPublishers).toContain('/my_steps'));
 
     fireEvent.click(card.getByRole('button', { name: 'ステッピングモーター table に +200 ステップ送る' }));
     expect(client.published.at(-1)).toEqual({ topic: '/my_steps', messageType: 'std_msgs/msg/Int32', message: { data: 200 } });

@@ -7,8 +7,8 @@ from rclpy.node import Node
 from sensor_msgs.msg import LaserScan
 
 from kairos_nodes.mount import Mount
+from kairos_nodes.sensor_output import SensorOutput
 from kairos_nodes.topics import (
-    full_topic_name,
     on_topic_changed,
     reject_invalid_topic,
     TOPIC_PARAMETER,
@@ -31,12 +31,11 @@ RANGE_MAX = 3.5
 
 
 def _scan(distance_along):
-    """Return the 360 ranges from angle_min, one per degree; +inf past range_max."""
-    distances = (distance_along(ANGLE_MIN + i * ANGLE_INCREMENT) for i in range(BEAMS))
-    return [distance if distance <= RANGE_MAX else math.inf for distance in distances]
+    """Return the 360 distances from angle_min, one per degree."""
+    return [distance_along(ANGLE_MIN + i * ANGLE_INCREMENT) for i in range(BEAMS)]
 
 
-def scan_ranges(obstacle):
+def scan_distances(obstacle):
     """Scan from the middle of the room, facing +x.
 
     `obstacle` is (angle in rad, distance in m) of the pillar, or None for an empty room.
@@ -61,6 +60,9 @@ class VirtualLidarNode(Node):
     With `mount` set to the name of a diff drive, it is on the middle of that base, facing its
     front, and scans the room of /world from there: the two obstacle parameters do not count. It
     tells on /tf where it is, and sends nothing while there is no such base.
+
+    On a base or not, `noise` (m) is the standard deviation of what it reads, and `delay` (s) how
+    long after measuring it sends; the time in the header is when it measured.
     """
 
     def __init__(self, name: str = DEFAULT_LIDAR_NAME, world: World = None, **kwargs):
@@ -89,21 +91,16 @@ class VirtualLidarNode(Node):
             ),
         )
         self._mount = Mount(self, world, self._frame_id)
+        self._output = SensorOutput(self, LaserScan)
         self.declare_parameter(
             TOPIC_PARAMETER, DEFAULT_TOPIC, ParameterDescriptor(description='Output topic')
         )
         self.add_on_set_parameters_callback(lambda params: reject_invalid_topic(self, params))
         self.add_post_set_parameters_callback(
-            lambda params: on_topic_changed(params, self._rewire)
+            lambda params: on_topic_changed(params, self._output.rewire)
         )
-        self._publisher = None
-        self._rewire(self.get_parameter(TOPIC_PARAMETER).value)
+        self._output.rewire(self.get_parameter(TOPIC_PARAMETER).value)
         self.create_timer(1.0 / PUBLISH_RATE_HZ, self._publish)
-
-    def _rewire(self, topic: str):
-        if self._publisher is not None:
-            self.destroy_publisher(self._publisher)
-        self._publisher = self.create_publisher(LaserScan, full_topic_name(self, topic), 10)
 
     def _publish(self):
         stamp = self.get_clock().now().to_msg()
@@ -112,9 +109,10 @@ class VirtualLidarNode(Node):
             if pose is None:
                 return
             self._mount.send_frame(stamp)
-            ranges = _scan(lambda angle: self._mount.world.ray(pose.x, pose.y, pose.yaw + angle))
+            world = self._mount.world
+            distances = _scan(lambda angle: world.ray(pose.x, pose.y, pose.yaw + angle))
         else:
-            ranges = scan_ranges((
+            distances = scan_distances((
                 math.radians(float(self.get_parameter('obstacle_angle').value)),
                 float(self.get_parameter('obstacle_distance').value),
             ))
@@ -128,8 +126,11 @@ class VirtualLidarNode(Node):
         scan.time_increment = scan.scan_time / BEAMS
         scan.range_min = RANGE_MIN
         scan.range_max = RANGE_MAX
-        scan.ranges = ranges
-        self._publisher.publish(scan)
+        scan.ranges = [
+            distance if distance <= RANGE_MAX else math.inf
+            for distance in self._output.with_noise(distances)
+        ]
+        self._output.send(scan)
 
 
 def main(args=None):

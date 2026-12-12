@@ -3,6 +3,7 @@ import { deviceNode, diffDriveTopic } from '../ros/devices';
 import { MessageTypes, type JointStateMessage, type OdometryMessage, type TwistMessage } from '../ros/graph';
 import type { RosClient, RosPublisher } from '../ros/types';
 import { errorMessage } from './errors';
+import { AccelerationLimit } from './ImperfectionSliders';
 import { RemapEditor } from './RemapEditor';
 import { useDeviceTopic } from './useDeviceTopic';
 import { useNumberParameter } from './useNumberParameter';
@@ -225,6 +226,7 @@ export function DiffDriveCard({ client, name, connected, controllerOutputs, onEr
         />
         <span className="value">{Math.round(slip * 100)}</span>
       </label>
+      <AccelerationLimit client={client} node={node} device={device} connected={connected} onError={onError} />
       <p className="reading">
         オドメトリ: <strong data-testid={`diff-odom-${name}`}>{estimate ? describe(estimate) : '—'}</strong>
       </p>

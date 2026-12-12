@@ -7,8 +7,8 @@ from rclpy.node import Node
 from sensor_msgs.msg import Range
 
 from kairos_nodes.mount import Mount
+from kairos_nodes.sensor_output import SensorOutput
 from kairos_nodes.topics import (
-    full_topic_name,
     on_topic_changed,
     reject_invalid_topic,
     TOPIC_PARAMETER,
@@ -52,6 +52,9 @@ class VirtualUltrasonicNode(Node):
     With `mount` set to the name of a diff drive, it is on the edge of that base, looking
     `mount_angle` degrees to the left of its front, and measures the room from there: `distance`
     does not count. It tells on /tf where it is, and sends nothing while there is no such base.
+
+    On a base or not, `noise` (m) is the standard deviation of what it reads, and `delay` (s) how
+    long after measuring it sends; the time in the header is when it measured.
     """
 
     def __init__(self, name: str = DEFAULT_ULTRASONIC_NAME, world: World = None, **kwargs):
@@ -68,6 +71,7 @@ class VirtualUltrasonicNode(Node):
             ),
         )
         self._mount = Mount(self, world, self._frame_id)
+        self._output = SensorOutput(self, Range)
         self.declare_parameter(
             'mount_angle',
             0.0,
@@ -83,16 +87,10 @@ class VirtualUltrasonicNode(Node):
         )
         self.add_on_set_parameters_callback(lambda params: reject_invalid_topic(self, params))
         self.add_post_set_parameters_callback(
-            lambda params: on_topic_changed(params, self._rewire)
+            lambda params: on_topic_changed(params, self._output.rewire)
         )
-        self._publisher = None
-        self._rewire(self.get_parameter(TOPIC_PARAMETER).value)
+        self._output.rewire(self.get_parameter(TOPIC_PARAMETER).value)
         self.create_timer(1.0 / PUBLISH_RATE_HZ, self._publish)
-
-    def _rewire(self, topic: str):
-        if self._publisher is not None:
-            self.destroy_publisher(self._publisher)
-        self._publisher = self.create_publisher(Range, full_topic_name(self, topic), 10)
 
     def _distance_on_base(self, stamp):
         """Return how far the nearest thing in its cone is, or None while there is no base."""
@@ -123,8 +121,8 @@ class VirtualUltrasonicNode(Node):
         message.field_of_view = FIELD_OF_VIEW_RAD
         message.min_range = MIN_RANGE_M
         message.max_range = MAX_RANGE_M
-        message.range = measured_range(distance)
-        self._publisher.publish(message)
+        message.range = measured_range(self._output.with_noise([distance])[0])
+        self._output.send(message)
 
 
 def main(args=None):

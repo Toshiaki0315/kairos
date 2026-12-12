@@ -66,7 +66,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 - パッケージ: `ros2_ws/src/kairos_nodes`（`ament_python`）、`ros2_ws/src/kairos_interfaces`（`ament_cmake`、サービス・メッセージ定義）
 - 起動: `ros2 launch kairos_nodes kairos.launch.py`（rosbridge_websocket :9090、rosapi、`/device_manager`（センサー・モーター・`/safety_controller` を同じプロセスで動かす）、`/graph_inspector`）
 - rosbridge には認証がないので、`docker/docker-compose.yml` はポート 9090 を `127.0.0.1` にだけ公開する（ホストの IP を書かないと、Docker はすべてのネットワークインターフェースに公開し、同じネットワークのほかの端末からトピックの送信やサービスの呼び出しができてしまう）。
-- `/motors/<name>` は最新の `linear.x` を保持しログ出力する。`cmd_timeout`（既定 0.5 秒）のあいだ指令が来なければ、自分で `linear.x` を 0 にして警告をログに出す（4.2 参照）。実際に回っている速度（ウォッチドッグで止めたあとは 0）を `/motors/<name>/speed`（`std_msgs/msg/Float32`）に 10 Hz で送る。入力トピックを変えても、このトピックは変わらない。GUI のモーターカードは「実際の速度」として表示する。GUI のモーターアニメーションは `/motors/<name>/cmd_vel` を直接購読して描画する。
+- `/motors/<name>` は最新の `linear.x` を保持しログ出力する。`cmd_timeout`（既定 0.5 秒）のあいだ指令が来なければ、自分で `linear.x` を 0 にして警告をログに出す（4.2 参照）。実際に回っている速度（ウォッチドッグで止めたあとは 0）を `/motors/<name>/speed`（`std_msgs/msg/Float32`）に 10 Hz で送る。入力トピックを変えても、このトピックは変わらない。GUI のモーターカードは「実際の速度」として表示する。GUI のモーターアニメーションもこの速度で回す（1 秒届かないときは `/motors/<name>/cmd_vel` の指令で回す）。実際の速度は、`max_acceleration` より速くは変わらずに指令を追う（4.2 参照。既定の 0 は制限なし）。
 
 ### 1.4 走行環境 (`/world`)
 `/world` があるあいだ、差動二輪は 6 m × 4 m の部屋（中央が原点で出発点、右が +x、上が +y）の中を走り、`mount` で載せた超音波距離センサーと LiDAR は、車体の本当の位置から壁と柱までを測る。起動時にはなく、`add_device`（`kind: world, name: world`）で足す。設計の理由と試算は [SIMULATION_SPEC.md](SIMULATION_SPEC.md) を参照。
@@ -175,6 +175,8 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | `/lidars/<name>` | `obstacle_angle` | double | `0.0` | 柱のある向き（LiDAR の正面からの角度、度）。-180〜180 の外は拒否する |
 | `/lidars/<name>` | `obstacle_distance` | double | `1.0` | 柱の中心までの距離（m）。0.5〜1.5 の外は拒否する（LiDAR に重ならず、部屋の中に収まる） |
 | `/lidars/<name>` | `topic` | string | `~/scan` | 出力トピック |
+| `/ultrasonics/<name>`、`/lidars/<name>` | `delay` | double | `0.0` | 測ってから送るまでの時間（秒）。0〜1.0 の外は拒否する。`header.stamp` は測った時刻のまま。送る順番は変わらず、`topic` を変えると待っている値は捨てる |
+| `/ultrasonics/<name>`、`/lidars/<name>` | `noise` | double | `0.0` | 測った距離に足す正規分布の乱数の標準偏差（m）。0〜0.2 の外は拒否する。LiDAR は 1 本ごとに別の乱数。範囲の判定より前に足す |
 | `/gps/<name>` | `latitude` | double | `35.681236` | 緯度（度）。-90〜90 の外は拒否する |
 | `/gps/<name>` | `longitude` | double | `139.767125` | 経度（度）。-180〜180 の外は拒否する |
 | `/gps/<name>` | `altitude` | double | `40.0` | 高度（m）。-500〜9000 の外は拒否する |
@@ -199,6 +201,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | `/buzzers/<name>` | `topic` | string | `~/on` | 入力トピック（`Bool`）。スイッチや変換ノードの出力にする |
 | `/leds/<name>` | `topic` | string | `~/on` | 入力トピック。スイッチの出力トピックにすると、スイッチで点灯する |
 | `/leds/<name>` | `color` | string | `red` | 点灯したときの色。red / blue / green / yellow / orange / white のほかは拒否する。カードのプルダウンで変える |
+| `/motors/<name>`、`/diff_drives/<name>` | `max_acceleration` | double | `0.0` | 速さが 1 秒に変われる量（m/s²）。加速にも減速にも、指令が途切れて止まるときにも効く。0 は制限なし。0〜5.0 の外は拒否する。差動二輪では左右それぞれの車輪の接地点の速さにかかり、`odom` と `joint_states` の速さは実際の車輪の速さになる |
 | `/motors/<name>` | `cmd_timeout` | double | `0.5` | この秒数のあいだ指令が来なければ停止する（ウォッチドッグ）。`0` で無効。負の値は拒否する |
 | `/safety_controller` | `sensor_timeout` | double | `1.0` | この秒数より古いセンサー値は使わない |
 | `/safety_controller` | `extra_sensor_topics` | string[] | `[]` | 自動で見つけるもの以外に購読する距離トピック。送り手が `Float32` なら cm、`sensor_msgs/msg/Range` なら m として読む |

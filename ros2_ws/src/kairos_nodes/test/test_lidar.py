@@ -8,7 +8,8 @@ from sensor_msgs.msg import LaserScan
 
 from kairos_nodes.lidar import (
     OBSTACLE_RADIUS,
-    scan_ranges,
+    RANGE_MAX,
+    scan_distances,
     VirtualLidarNode,
 )
 
@@ -33,7 +34,7 @@ def beam(ranges, degrees):
 
 
 def test_an_empty_room_is_3_m_ahead_and_2_m_to_each_side():
-    ranges = scan_ranges(obstacle=None)
+    ranges = scan_distances(obstacle=None)
 
     assert len(ranges) == BEAMS
     assert math.isclose(beam(ranges, 0), 3.0, rel_tol=1e-6)
@@ -43,15 +44,15 @@ def test_an_empty_room_is_3_m_ahead_and_2_m_to_each_side():
 
 
 def test_the_corners_are_farther_than_it_can_measure():
-    ranges = scan_ranges(obstacle=None)
+    ranges = scan_distances(obstacle=None)
 
-    # The walls meet 3.6 m away; beyond range_max (3.5 m) a beam reads +inf (REP 117).
-    far = [d for d in range(-180, 180) if beam(ranges, d) == math.inf]
+    # The walls meet 3.6 m away, beyond range_max (3.5 m).
+    far = [d for d in range(-180, 180) if beam(ranges, d) > RANGE_MAX]
     assert far == [-148, -147, -146, -34, -33, -32, 32, 33, 34, 146, 147, 148]
 
 
 def test_the_obstacle_casts_a_shadow_where_it_stands():
-    ranges = scan_ranges(obstacle=(math.radians(90), 1.0))
+    ranges = scan_distances(obstacle=(math.radians(90), 1.0))
 
     assert math.isclose(beam(ranges, 90), 1.0 - OBSTACLE_RADIUS, rel_tol=1e-6)
     # A 0.25 m pillar 1 m away hides about ±14° of the wall behind it.
@@ -79,6 +80,8 @@ def test_lidar_sends_a_scan_of_360_beams_and_says_how_it_was_taken(ros):
     assert math.isclose(scan.time_increment, 0.1 / BEAMS, rel_tol=1e-5)
     # The obstacle starts 1 m straight ahead.
     assert math.isclose(beam(scan.ranges, 0), 0.75, rel_tol=1e-5)
+    # The corners are past range_max, and read +inf (REP 117).
+    assert beam(scan.ranges, 33) == math.inf
 
 
 def test_lidar_sees_the_obstacle_move(ros):

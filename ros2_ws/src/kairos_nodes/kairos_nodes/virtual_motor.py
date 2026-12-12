@@ -1,10 +1,11 @@
 """Virtual motor: follows the speed commands sent to it, and stops when they stop coming."""
 from geometry_msgs.msg import Twist
-from rcl_interfaces.msg import ParameterDescriptor, SetParametersResult
+from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor, SetParametersResult
 import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Float32
 
+from kairos_nodes.imperfections import change_speed, MAX_ACCELERATION_LIMIT
 from kairos_nodes.topics import (
     full_topic_name,
     on_topic_changed,
@@ -32,7 +33,8 @@ class VirtualMotorNode(Node):
     driver that must not keep running after its controller has gone away.
 
     It publishes the speed it really turns at on /motors/<name>/speed (std_msgs/Float32), so
-    the difference between what was commanded and what the motor does can be seen.
+    the difference between what was commanded and what the motor does can be seen. That speed
+    follows the command by no more than `max_acceleration` m/s²; 0, the default, is no limit.
     """
 
     def __init__(self, name: str = DEFAULT_MOTOR_NAME, **kwargs):
@@ -41,6 +43,18 @@ class VirtualMotorNode(Node):
         # "~/cmd_vel" expands to /motors/<name>/cmd_vel.
         self.declare_parameter(
             TOPIC_PARAMETER, DEFAULT_TOPIC, ParameterDescriptor(description='Input topic')
+        )
+        self._speed = 0.0
+        self._last_speed_tick = None
+        self.declare_parameter(
+            'max_acceleration',
+            0.0,
+            ParameterDescriptor(
+                description='How fast its speed may change, in m/s² (0 = no limit)',
+                floating_point_range=[
+                    FloatingPointRange(from_value=0.0, to_value=MAX_ACCELERATION_LIMIT, step=0.0)
+                ],
+            ),
         )
         self.declare_parameter(
             CMD_TIMEOUT_PARAMETER,
@@ -86,7 +100,14 @@ class VirtualMotorNode(Node):
         self.linear_x = msg.linear.x
 
     def _publish_speed(self):
-        self._speed_publisher.publish(Float32(data=float(self.linear_x)))
+        now = self.get_clock().now()
+        dt = SPEED_PERIOD_S
+        if self._last_speed_tick is not None:
+            dt = max(0.0, (now - self._last_speed_tick).nanoseconds / 1e9)
+        self._last_speed_tick = now
+        limit = float(self.get_parameter('max_acceleration').value)
+        self._speed, _ = change_speed(self._speed, self.linear_x, limit, dt)
+        self._speed_publisher.publish(Float32(data=float(self._speed)))
 
     def _watchdog(self):
         timeout = self.get_parameter(CMD_TIMEOUT_PARAMETER).value

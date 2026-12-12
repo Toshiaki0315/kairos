@@ -169,7 +169,7 @@ def test_base_keeps_commands_within_its_limits_and_ignores_ones_that_are_not_num
 
     probe.drive(3.0, -9.0)
     assert spin_until(nodes, lambda: probe.last().twist.twist.linear.x == MAX_LINEAR)
-    assert probe.last().twist.twist.angular.z == -MAX_ANGULAR
+    assert math.isclose(probe.last().twist.twist.angular.z, -MAX_ANGULAR)
 
     probe.drive(math.nan, 0.0)
     assert spin_until(nodes, lambda: probe.last().twist.twist.linear.x == 0.0, timeout=2.0)
@@ -323,3 +323,75 @@ def test_the_true_speed_is_that_of_the_base_and_not_of_its_slipping_wheels(ros):
     # Left 0.5 m/s and right 0.4 m/s: 0.45 m/s ahead, turning right at 0.1 / 0.3 rad/s.
     assert math.isclose(probe.truth[-1].twist.twist.linear.x, 0.45, rel_tol=1e-3)
     assert math.isclose(probe.truth[-1].twist.twist.angular.z, -1.0 / 3.0, rel_tol=1e-3)
+
+
+def test_base_gathers_and_loses_speed_no_faster_than_its_limit(ros):
+    base = ros.add(VirtualDiffDriveNode('rover', parameter_overrides=[
+        Parameter('max_acceleration', value=0.5),
+    ]))
+    probe = ros.add(Probe())
+    nodes = [base, probe]
+    wait_for_subscriber(nodes, probe)
+
+    probe.drive(0.5, 0.0)
+    assert spin_until(nodes, lambda: probe.last().twist.twist.linear.x == 0.5, timeout=3.0)
+    speeds = [odom.twist.twist.linear.x for odom in probe.odom]
+    assert all(b - a <= 0.5 * 0.2 for a, b in zip(speeds, speeds[1:])), speeds
+    assert len([s for s in speeds if 0.0 < s < 0.5]) >= 6, speeds
+
+    # A stop is a command too: it rolls v² / 2a = 0.25 m further.
+    started = probe.last().pose.pose.position.x
+    probe.drive(0.0, 0.0)
+    assert spin_until(nodes, lambda: probe.last().twist.twist.linear.x == 0.0, timeout=3.0)
+    rolled = probe.last().pose.pose.position.x - started
+    # It went on at full speed until the command came, for up to 0.15 s.
+    assert 0.25 - 1e-6 <= rolled <= 0.25 + 0.5 * 0.2, rolled
+    assert spin_until(nodes, lambda: math.isclose(
+        probe.truth[-1].pose.pose.position.x, probe.last().pose.pose.position.x, rel_tol=1e-6
+    ))
+
+
+def test_base_also_slows_down_gently_when_the_commands_stop_coming(ros):
+    base = ros.add(VirtualDiffDriveNode('rover', parameter_overrides=[
+        Parameter('max_acceleration', value=1.0),
+    ]))
+    probe = ros.add(Probe())
+    nodes = [base, probe]
+    wait_for_subscriber(nodes, probe)
+    probe.drive(0.5, 0.0)
+    assert spin_until(nodes, lambda: probe.last().twist.twist.linear.x == 0.5, timeout=3.0)
+
+    probe.stop_sending()
+
+    assert spin_until(nodes, lambda: 0.0 < probe.last().twist.twist.linear.x < 0.5, timeout=2.0)
+    assert spin_until(nodes, lambda: probe.last().twist.twist.linear.x == 0.0, timeout=2.0)
+
+
+def test_reset_stops_a_base_that_was_still_rolling(ros):
+    base = ros.add(VirtualDiffDriveNode('rover', parameter_overrides=[
+        Parameter('max_acceleration', value=0.1),
+    ]))
+    probe = ros.add(Probe())
+    nodes = [base, probe]
+    wait_for_subscriber(nodes, probe)
+    probe.drive(0.5, 0.0)
+    assert spin_until(nodes, lambda: probe.last().twist.twist.linear.x > 0.1, timeout=3.0)
+    probe.drive(0.0, 0.0)
+    spin_until(nodes, lambda: False, timeout=0.2)
+
+    assert probe.reset.wait_for_service(timeout_sec=2.0)
+    future = probe.reset.call_async(Trigger.Request())
+    assert spin_until(nodes, future.done)
+    sent = len(probe.odom)
+
+    assert spin_until(nodes, lambda: len(probe.odom) > sent + 2)
+    assert probe.last().twist.twist.linear.x == 0.0
+    assert probe.last().pose.pose.position.x == 0.0
+
+
+@pytest.mark.parametrize('value', [-0.1, 5.1])
+def test_base_rejects_an_acceleration_limit_out_of_range(ros, value):
+    base = ros.add(VirtualDiffDriveNode('rover'))
+    assert base.get_parameter('max_acceleration').value == 0.0
+
+    assert not base.set_parameters([Parameter('max_acceleration', value=value)])[0].successful

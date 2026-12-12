@@ -3,6 +3,7 @@ import { deviceNode, ultrasonicTopic } from '../ros/devices';
 import { MessageTypes, type RangeMessage } from '../ros/graph';
 import type { RosClient } from '../ros/types';
 import { errorMessage } from './errors';
+import { SensorImperfections } from './ImperfectionSliders';
 import { LatestValueSender } from './LatestValueSender';
 import { RemapEditor } from './RemapEditor';
 import { useDeviceTopic } from './useDeviceTopic';
@@ -105,6 +106,7 @@ export function UltrasonicCard({ client, name, connected, onError, onRemove }: U
         />
         <span className="value">{distance} cm</span>
       </label>
+      <SensorImperfections client={client} node={node} device={`超音波距離センサー ${name}`} connected={connected} onError={onError} />
       <p className="reading">
         受信値（range）: <strong data-testid={`ultrasonic-range-${name}`}>{range}</strong>
       </p>

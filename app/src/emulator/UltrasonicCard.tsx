@@ -5,9 +5,11 @@ import type { RosClient } from '../ros/types';
 import { errorMessage } from './errors';
 import { SensorImperfections } from './ImperfectionSliders';
 import { LatestValueSender } from './LatestValueSender';
+import { MountAngle, MountEditor, useMount } from './MountEditor';
 import { RemapEditor } from './RemapEditor';
 import { useDeviceTopic } from './useDeviceTopic';
 
+const NO_BASES: readonly string[] = [];
 const DEFAULT_DISTANCE_CM = 100;
 const MAX_DISTANCE_CM = 500;
 const RADIATION: Record<number, string> = { 0: '超音波（ULTRASOUND）', 1: '赤外線（INFRARED）' };
@@ -16,6 +18,10 @@ export interface UltrasonicCardProps {
   client: RosClient;
   name: string;
   connected: boolean;
+  /** The diff drives it can be put on. */
+  bases?: readonly string[];
+  /** Whether the room they run in is there. */
+  worldRunning?: boolean;
   onError: (message: string) => void;
   onRemove: () => void;
 }
@@ -26,9 +32,10 @@ const degrees = (radians: number) => `${((radians * 180) / Math.PI).toFixed(0)}�
  * One virtual ultrasonic sensor (/ultrasonics/<name>). The slider sets how far the obstacle is;
  * the card shows the sensor_msgs/Range it sends: the range, and how it was measured.
  */
-export function UltrasonicCard({ client, name, connected, onError, onRemove }: UltrasonicCardProps) {
+export function UltrasonicCard({ client, name, connected, bases = NO_BASES, worldRunning = false, onError, onRemove }: UltrasonicCardProps) {
   const node = deviceNode('ultrasonic', name);
   const [topic, remap] = useDeviceTopic(client, node, ultrasonicTopic(name), connected, onError);
+  const [mount, setMount] = useMount(client, node, connected, onError);
   const [distance, setDistance] = useState(DEFAULT_DISTANCE_CM);
   // A message belongs to the topic it came from, so remapping shows "—" until the new topic speaks.
   const [reading, setReading] = useState<{ topic: string; message: RangeMessage } | null>(null);
@@ -95,7 +102,7 @@ export function UltrasonicCard({ client, name, connected, onError, onRemove }: U
           max={MAX_DISTANCE_CM}
           step={1}
           value={distance}
-          disabled={!connected}
+          disabled={!connected || mount !== ''}
           aria-label={`超音波距離センサー ${name} の距離`}
           onChange={(e) => {
             const value = Number(e.target.value);
@@ -106,6 +113,10 @@ export function UltrasonicCard({ client, name, connected, onError, onRemove }: U
         />
         <span className="value">{distance} cm</span>
       </label>
+      <MountEditor device={`超音波距離センサー ${name}`} mount={mount} onMount={setMount} bases={bases} worldRunning={worldRunning} connected={connected} />
+      {mount !== '' && (
+        <MountAngle client={client} node={node} device={`超音波距離センサー ${name}`} connected={connected} onError={onError} />
+      )}
       <SensorImperfections client={client} node={node} device={`超音波距離センサー ${name}`} connected={connected} onError={onError} />
       <p className="reading">
         受信値（range）: <strong data-testid={`ultrasonic-range-${name}`}>{range}</strong>

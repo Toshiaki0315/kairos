@@ -77,6 +77,14 @@ describe('devicesInSetup', () => {
     ]);
     expect(devicesInSetup({ ...none, motors: ['main'] }, false)).toEqual([{ kind: 'motor', name: 'main' }]);
   });
+
+  it('lists the driving world too while it runs', () => {
+    expect(devicesInSetup({ ...none, diffDrives: ['rover'] }, true, true)).toEqual([
+      { kind: 'diff_drive', name: 'rover' },
+      { kind: 'world', name: 'world' },
+      { kind: 'controller', name: 'safety_controller' },
+    ]);
+  });
 });
 
 describe('captureSetup', () => {
@@ -111,6 +119,55 @@ describe('captureSetup', () => {
         { kind: 'controller', name: 'safety_controller', parameters: { enabled: true, threshold: 20 } },
       ],
     });
+  });
+});
+
+describe('a setup with the driving world', () => {
+  const setup: Setup = {
+    format: SETUP_FORMAT,
+    version: 1,
+    devices: [
+      { kind: 'diff_drive', name: 'rover', parameters: { max_acceleration: 0.5 } },
+      { kind: 'controller', name: 'safety_controller', parameters: { threshold: 45 } },
+      { kind: 'world', name: 'world', parameters: { pillars: ['1.0, 0.5, 0.2'] } },
+    ],
+  };
+
+  it('is read from /world, and reads back the same', async () => {
+    const client = new FakeRosClient();
+    serveParameters(client, '/world', { pillars: ['1.0, 0.5, 0.2'] });
+
+    const captured = await captureSetup(client, [{ kind: 'world', name: 'world' }]);
+
+    expect(captured.devices).toEqual([setup.devices[2]]);
+    expect(parseSetup(serializeSetup(setup))).toEqual({ ok: true, setup });
+  });
+
+  it('has only the one world, named world', () => {
+    const text = JSON.stringify({ format: SETUP_FORMAT, version: 1, devices: [{ kind: 'world', name: 'moon', parameters: {} }] });
+
+    expect(parseSetup(text)).toEqual({ ok: false, error: '1 番目のデバイス: 名前 moon は使えません' });
+  });
+
+  it('starts the safety controller last, so that nothing drives before everything is as it was saved', async () => {
+    const client = new FakeRosClient();
+    const steps: string[] = [];
+    client.services.set('/device_manager/add_device', ({ kind }) => {
+      steps.push(`add ${String(kind)}`);
+      return { success: true, message: '' };
+    });
+    client.setParameter.mockImplementation(async (node, name) => void steps.push(`${node} ${name}`));
+
+    expect(await applySetup(client, [], setup)).toEqual([]);
+
+    expect(steps).toEqual([
+      'add diff_drive',
+      'add world',
+      '/diff_drives/rover max_acceleration',
+      '/world pillars',
+      'add controller',
+      '/safety_controller threshold',
+    ]);
   });
 });
 

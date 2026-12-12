@@ -20,10 +20,15 @@ export type DeviceKind =
   | 'linear_actuator'
   | 'diff_drive'
   | 'color_sensor'
-  | 'controller';
-export type HardwareKind = Exclude<DeviceKind, 'controller'>;
+  | 'controller'
+  | 'world';
+/** The kinds there can be several of, each with a name of its own. */
+export type HardwareKind = Exclude<DeviceKind, 'controller' | 'world'>;
 
 export const SAFETY_CONTROLLER_DEVICE = 'safety_controller';
+/** The room the diff drives run in: there is one at most, and this is its only name. */
+export const WORLD_DEVICE = 'world';
+export const WORLD_NODE = `/${WORLD_DEVICE}`;
 
 export interface DeviceNames {
   sensors: string[];
@@ -96,6 +101,11 @@ const NAMESPACES: Record<HardwareKind, string> = {
 
 export function deviceNode(kind: HardwareKind, name: string): string {
   return `${NAMESPACES[kind]}/${name}`;
+}
+
+/** The node of any device, the safety controller and the driving world too. */
+export function nodeOfDevice(kind: DeviceKind, name: string): string {
+  return kind === 'controller' || kind === 'world' ? `/${name}` : deviceNode(kind, name);
 }
 
 export function sensorTopic(name: string): string {
@@ -209,6 +219,11 @@ export function diffDriveTopic(name: string, topic: 'cmd_vel' | 'odom' | 'ground
   return `/diff_drives/${name}/${topic}`;
 }
 
+/** Where the driving world says how near a base came to a wall or a pillar, in metres (std_msgs/Float32). */
+export function clearanceTopic(base: string): string {
+  return `${WORLD_NODE}/${base}/clearance`;
+}
+
 /** What a converter reads (std_msgs/Float32) by default. */
 export function converterInputTopic(name: string): string {
   return `/converters/${name}/input`;
@@ -235,7 +250,7 @@ export function buzzerTopic(name: string): string {
 }
 
 /** Picks the device nodes (/sensors/<name>, /motors/<name>, ...) out of the node names in the ROS graph. */
-export function devicesFromGraph(nodeNames: string[]): DeviceNames {
+export function devicesFromGraph(nodeNames: readonly string[]): DeviceNames {
   const pick = (prefix: string) =>
     nodeNames
       .map((node) => new RegExp(`^${prefix}/([^/]+)$`).exec(node)?.[1])
@@ -265,6 +280,10 @@ export function devicesFromGraph(nodeNames: string[]): DeviceNames {
 
 export function hasSafetyController(nodeNames: string[]): boolean {
   return nodeNames.includes(`/${SAFETY_CONTROLLER_DEVICE}`);
+}
+
+export function hasWorld(nodeNames: readonly string[]): boolean {
+  return nodeNames.includes(WORLD_NODE);
 }
 
 /** The topics /safety_controller publishes: every motor and diff drive it is driving. */

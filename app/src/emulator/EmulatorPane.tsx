@@ -34,6 +34,8 @@ export interface EmulatorPaneProps {
   devices: DeviceNames | null;
   /** Whether /safety_controller is in the ROS graph. */
   controllerRunning: boolean;
+  /** Whether /world, the room the diff drives run in, is in the ROS graph. */
+  worldRunning?: boolean;
   /** The topics /safety_controller publishes; a diff drive it sends to is not driven by hand. */
   controllerOutputs?: string[];
   /** The sensor topics /safety_controller reads, with their types. */
@@ -51,6 +53,7 @@ export function EmulatorPane({
   connectionState,
   devices,
   controllerRunning,
+  worldRunning = false,
   controllerOutputs = NO_OUTPUTS,
   controllerInputs,
   onDevicesChanged,
@@ -62,7 +65,7 @@ export function EmulatorPane({
   // The devices the last load removed. The graph lists them for a while yet, and their cards would
   // read the parameters of nodes that are gone, so they are left out until the graph catches up.
   const [gone, setGone] = useState<DeviceRef[]>([]);
-  const listed = devices ? devicesInSetup(devices, controllerRunning) : [];
+  const listed = devices ? devicesInSetup(devices, controllerRunning, worldRunning) : [];
   if (gone.length > 0 && devices && !anyListed(listed, gone)) setGone([]);
   const shown = devices && withoutDevices(devices, gone);
   const controllerShownRunning = controllerRunning && !gone.some(({ kind }) => kind === 'controller');
@@ -97,6 +100,7 @@ export function EmulatorPane({
           api={setupFiles}
           devices={devices}
           controllerRunning={controllerRunning}
+          worldRunning={worldRunning}
           connected={connected}
           onError={setError}
           onLoaded={(setup) => {
@@ -131,6 +135,8 @@ export function EmulatorPane({
                 name={name}
                 connected={connected}
                 onError={onDeviceError}
+                bases={shown.diffDrives}
+                worldRunning={worldRunning}
                 onRemove={() => onRemove('ultrasonic', name)}
               />
             ))}
@@ -151,6 +157,8 @@ export function EmulatorPane({
                 name={name}
                 connected={connected}
                 onError={onDeviceError}
+                bases={shown.diffDrives}
+                worldRunning={worldRunning}
                 onRemove={() => onRemove('lidar', name)}
               />
             ))}

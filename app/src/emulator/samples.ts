@@ -96,4 +96,17 @@ export const SAMPLES: readonly Sample[] = [
       { kind: 'bldc_motor', name: 'rear_r', parameters: {} },
     ]),
   },
+  {
+    id: 'drive',
+    title: '走行テスト',
+    description:
+      '柱のある部屋を、センサーの遅れ（0.2 秒）と加速の限界（0.5 m/s²）のある車体が走ります。下の「走行環境」タブで見てみましょう。安全制御の停止距離が 20 cm のままでは、止まりきれずに柱にぶつかります。停止距離を上げて「最初の位置に戻す」を押し、ぶつからない値を探してみましょう。',
+    setup: setup([
+      { kind: 'ultrasonic', name: 'front', parameters: { mount: 'rover', delay: 0.2 } },
+      { kind: 'lidar', name: 'top', parameters: { mount: 'rover' } },
+      { kind: 'diff_drive', name: 'rover', parameters: { max_acceleration: 0.5 } },
+      { kind: 'world', name: 'world', parameters: { pillars: ['1.5, 0.0, 0.25'] } },
+      { kind: 'controller', name: 'safety_controller', parameters: { threshold: 20 } },
+    ]),
+  },
 ];

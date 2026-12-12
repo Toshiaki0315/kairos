@@ -42,7 +42,7 @@ export interface VisualizerPaneProps {
   graph: RosGraph | null;
   /** Whether rosbridge is connected; the topic injector only sends while it is. */
   connected?: boolean;
-  /** Called after a line drawn in the graph rewired a device, so the graph can be re-read right away. */
+  /** Called after something here changed the devices or their wiring, so the graph can be re-read right away. */
   onRewired?: () => void;
   /** Told of each service call that was answered in the workbench. */
   onServiceCalled?: (call: ServiceCall) => void;
@@ -227,6 +227,7 @@ export function VisualizerPane({
         now={now}
         historyOf={(topic) => monitor.getHistory(topic, now)}
         onServiceCalled={onServiceCalled}
+        onDevicesChanged={onRewired}
       />
     </div>
   );

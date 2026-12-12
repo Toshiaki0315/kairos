@@ -1,16 +1,17 @@
 import { describe, expect, it } from 'vitest';
-import { deviceNode, type HardwareKind } from '../ros/devices';
+import { nodeOfDevice } from '../ros/devices';
 import { SAMPLES } from './samples';
 import { parseSetup, serializeSetup } from './setupFile';
 
 describe('SAMPLES', () => {
-  it('offers the five robots, in this order', () => {
+  it('offers the robots, then a driving test, in this order', () => {
     expect(SAMPLES.map(({ id, title }) => [id, title])).toEqual([
       ['arm', 'アームロボット'],
       ['car', '自動運転車'],
       ['biped', '二足歩行ロボット'],
       ['amr', '搬送ロボット'],
       ['drone', 'ドローン'],
+      ['drive', '走行テスト'],
     ]);
   });
 
@@ -29,10 +30,17 @@ describe('SAMPLES', () => {
       for (const count of counts.values()) expect(count).toBeLessThanOrEqual(8);
     });
 
+    it('puts its sensors only on bases it has', () => {
+      const bases = sample.setup.devices.filter(({ kind }) => kind === 'diff_drive').map(({ name }) => name);
+      for (const { parameters } of sample.setup.devices) {
+        if (parameters.mount !== undefined) expect(bases).toContain(parameters.mount);
+      }
+    });
+
     it('wires its devices only to topics of its own devices or to /emergency_stop', () => {
       const nodes = sample.setup.devices
         .filter(({ kind }) => kind !== 'controller')
-        .map(({ kind, name }) => deviceNode(kind as HardwareKind, name));
+        .map(({ kind, name }) => nodeOfDevice(kind, name));
       for (const device of sample.setup.devices) {
         for (const [parameter, value] of Object.entries(device.parameters)) {
           if (!/topics?$/.test(parameter)) continue;

@@ -53,6 +53,19 @@ describe('Workbench', () => {
     expect(screen.getByRole('combobox', { name: 'トピック名' })).toHaveValue('/motors/main/cmd_vel');
   });
 
+  it('has the driving world next to the inspector, with room for its map', () => {
+    setup();
+    const tabs = screen.getAllByRole('tab').map((t) => t.textContent);
+    expect(tabs.slice(0, 2)).toEqual(['インスペクタ', '走行環境']);
+    const workbench = screen.getByRole('region', { name: 'ワークベンチ' });
+    expect(workbench).not.toHaveClass('tall');
+
+    fireEvent.click(tab('走行環境'));
+
+    expect(screen.getByRole('button', { name: '走行環境を始める' })).toBeEnabled();
+    expect(workbench).toHaveClass('tall');
+  });
+
   it('sends the inspected topic to the injector', () => {
     setup(TOPICS[0]);
 

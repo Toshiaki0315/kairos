@@ -349,8 +349,10 @@ path.diff-truth { fill: none; stroke: var(--muted); stroke-dasharray: 2 1.5; vec
 .missions { border-bottom: 1px solid var(--border); background: var(--surface); padding: 10px 16px; display: flex; flex-direction: column; gap: 8px; }
 /* Only the list wraps: the progress and the reset button keep their place on the first row. */
 .mission-bar { display: flex; align-items: center; gap: 12px; }
-.mission-picker { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; font-size: 12px; color: var(--muted); }
-.mission-picker select { min-width: 0; max-width: 28em; flex: 0 1 auto; font-size: 13px; }
+.mission-picker { display: flex; align-items: center; gap: 6px; flex: 1 1 auto; min-width: 0; }
+.mission-picker label { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; color: var(--muted); }
+.mission-picker select { min-width: 0; max-width: 28em; font-size: 13px; }
+.mission-picker button { padding: 3px 8px; font-size: 12px; white-space: nowrap; }
 .mission-progress { flex: none; white-space: nowrap; color: var(--muted); font-size: 13px; }
 .mission-reset { flex: none; white-space: nowrap; }
 .mission-detail { border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); padding: 10px 14px; }

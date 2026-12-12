@@ -643,6 +643,17 @@ export const MISSIONS: readonly Mission[] = [
   },
 ];
 
+/** The chapters the mission picker lists the missions under, as in the slide deck's mission list. */
+export const MISSION_GROUPS: readonly { title: string; missions: readonly string[] }[] = [
+  { title: 'トピックの基本', missions: ['add-sensor', 'obstacle-stop', 'emergency-stop', 'drive-without-controller', 'rewire'] },
+  { title: 'デバイスを組み合わせる', missions: ['switch-led', 'heat-lamp', 'servo-follow', 'doorbell', 'parking-alarm'] },
+  { title: 'ワークベンチを使う', missions: ['own-driver', 'farther-stop', 'action-goal', 'action-cancel', 'static-frame'] },
+  {
+    title: 'サンプルと応用',
+    missions: ['car-early-brake', 'amr-red-mark', 'drone-throttle', 'sonar-stop', 'quiet-sensor', 'motor-timeout'],
+  },
+];
+
 export function missionById(id: string): Mission {
   const mission = MISSIONS.find((m) => m.id === id);
   if (!mission) throw new Error(`unknown mission: ${id}`);

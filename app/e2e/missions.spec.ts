@@ -138,12 +138,17 @@ test('a distance sensor, a converter set to "at or below" and a buzzer complete 
   await expect(kairos.mission).toContainText('達成！');
 });
 
-test('the mission bar takes one row: the mission picker, the progress and the reset button', async ({ kairos }) => {
+test('the mission bar takes one row: the mission picker, previous and next, the progress and the reset button', async ({ kairos }) => {
   await kairos.openMissions();
   const picker = (await kairos.missions.getByRole('combobox', { name: 'ミッションを選ぶ' }).boundingBox())!;
   const middle = (box: { y: number; height: number }) => box.y + box.height / 2;
 
-  for (const item of [kairos.missions.getByText(/^達成 \d+ \/ \d+$/), kairos.button('記録を消す')]) {
+  for (const item of [
+    kairos.button('前のミッションを選ぶ'),
+    kairos.button('次のミッションを選ぶ'),
+    kairos.missions.getByText(/^達成 \d+ \/ \d+$/),
+    kairos.button('記録を消す'),
+  ]) {
     const box = (await item.boundingBox())!;
     expect(Math.abs(middle(box) - middle(picker))).toBeLessThan(picker.height / 2);
   }

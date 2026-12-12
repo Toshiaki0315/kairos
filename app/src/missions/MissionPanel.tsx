@@ -4,7 +4,7 @@ import type { RosGraph } from '../ros/rosGraph';
 import type { RosClient } from '../ros/types';
 import { TF_MESSAGE_TYPE, TF_STATIC_TOPIC, applyTfMessage, type TfMessage, type TfTree } from '../ros/tf';
 import type { ParameterValue } from '../ros/types';
-import { MISSIONS, parameterKey, watchedParameters, watchedTopics, type Sample } from './missions';
+import { MISSION_GROUPS, MISSIONS, parameterKey, watchedParameters, watchedTopics, type Sample } from './missions';
 
 export const MISSION_STORAGE_KEY = 'kairos.missions.completed';
 const CHECK_INTERVAL_MS = 250;
@@ -157,16 +157,41 @@ export function MissionPanel({ client, graph, onOpenSample }: MissionPanelProps)
   return (
     <section className="missions" aria-label="ミッション">
       <div className="mission-bar">
-        <label className="mission-picker">
-          <span>ミッション</span>
-          <select aria-label="ミッションを選ぶ" value={selectedId} onChange={(e) => select(e.target.value)}>
-            {MISSIONS.map((m, i) => (
-              <option key={m.id} value={m.id}>
-                {`${i + 1}. ${m.title}${completed.has(m.id) ? '（達成）' : ''}`}
-              </option>
-            ))}
-          </select>
-        </label>
+        <div className="mission-picker">
+          <label>
+            <span>ミッション</span>
+            <select aria-label="ミッションを選ぶ" value={selectedId} onChange={(e) => select(e.target.value)}>
+              {MISSION_GROUPS.map((group) => (
+                <optgroup key={group.title} label={group.title}>
+                  {group.missions.map((id) => {
+                    const i = MISSIONS.findIndex((m) => m.id === id);
+                    return (
+                      <option key={id} value={id}>
+                        {`${i + 1}. ${MISSIONS[i].title}${completed.has(id) ? '（達成）' : ''}`}
+                      </option>
+                    );
+                  })}
+                </optgroup>
+              ))}
+            </select>
+          </label>
+          <button
+            type="button"
+            aria-label="前のミッションを選ぶ"
+            disabled={index === 0}
+            onClick={() => select(MISSIONS[index - 1].id)}
+          >
+            ‹ 前へ
+          </button>
+          <button
+            type="button"
+            aria-label="次のミッションを選ぶ"
+            disabled={index === MISSIONS.length - 1}
+            onClick={() => select(MISSIONS[index + 1].id)}
+          >
+            次へ ›
+          </button>
+        </div>
         <span className="mission-progress">
           達成 {completed.size} / {MISSIONS.length}
         </span>

@@ -42,6 +42,47 @@ describe('MissionPanel', () => {
     expect(within(detail()).getByText('挑戦中')).toBeInTheDocument();
   });
 
+  it('groups the missions in the list by chapter', () => {
+    setup();
+    const groups = within(picker()).getAllByRole('group');
+
+    expect(groups.map((g) => g.getAttribute('label'))).toEqual([
+      'トピックの基本',
+      'デバイスを組み合わせる',
+      'ワークベンチを使う',
+      'サンプルと応用',
+    ]);
+    expect(within(groups[0]).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      '1. センサーを増やす',
+      '2. 障害物の前で止める',
+      '3. 非常停止をかける',
+      '4. 制御ノードなしで動かす',
+      '5. つなぎ変える',
+    ]);
+    expect(within(groups[3]).getByRole('option', { name: '21. モーターが自分で止まる' })).toBeInTheDocument();
+  });
+
+  it('steps to the previous and the next mission, done or not, and stops at either end', () => {
+    setup();
+    const previous = screen.getByRole('button', { name: '前のミッションを選ぶ' });
+    const next = screen.getByRole('button', { name: '次のミッションを選ぶ' });
+    expect(previous).toBeDisabled();
+
+    fireEvent.click(within(detail()).getByRole('button', { name: 'ヒントを見る (1/2)' }));
+    fireEvent.click(next);
+    expect(missionOption(/^2\. 障害物の前で止める/).selected).toBe(true);
+    expect(within(detail()).getByRole('heading')).toHaveTextContent('ミッション 2: 障害物の前で止める');
+    // Each mission starts with its hints closed.
+    expect(within(detail()).queryByRole('listitem')).not.toBeInTheDocument();
+
+    fireEvent.click(previous);
+    expect(missionOption(/^1\. センサーを増やす/).selected).toBe(true);
+
+    pick(/^21\. /);
+    expect(next).toBeDisabled();
+    expect(previous).toBeEnabled();
+  });
+
   it('reveals the hints one at a time', async () => {
     setup();
     expect(within(detail()).queryByRole('listitem')).not.toBeInTheDocument();

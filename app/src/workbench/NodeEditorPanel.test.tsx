@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import type { NodeRunnerApi } from '../../electron/ipc';
+import type { FileOpenResult, FileSaveResult, NodeFileApi, NodeRunnerApi } from '../../electron/ipc';
 import { NodeEditorPanel as Panel } from './NodeEditorPanel';
 import { codeMark, MAX_SCRIPTS, SCRIPTS_STORAGE_KEY, parseScripts } from './nodeScripts';
 import { STARTER_CODE, templateById } from './nodeTemplates';
@@ -20,11 +20,11 @@ vi.mock('./CodeEditor', () => ({
   ),
 }));
 
-function NodeEditorPanel({ api, connected }: { api: NodeRunnerApi | undefined; connected: boolean }) {
+function NodeEditorPanel({ api, connected, files }: { api: NodeRunnerApi | undefined; connected: boolean; files?: NodeFileApi }) {
   const nodes = useNodeScripts(api);
   return (
     <>
-      <Panel nodes={nodes} connected={connected} />
+      <Panel nodes={nodes} connected={connected} files={files} />
       {/* What the trial section does when it lets a trial run the first node. */}
       <button type="button" onClick={() => void nodes.claim(nodes.scripts[0].id)}>
         試験で使う
@@ -305,5 +305,108 @@ describe('NodeEditorPanel', () => {
     expect(button('削除')).toBeDisabled();
     expect(name()).toBeDisabled();
     expect(code()).toHaveAttribute('readonly');
+  });
+});
+
+describe('the files of NodeEditorPanel', () => {
+  function withFiles(opened: FileOpenResult = { ok: true, path: '/robot/my_stopper.py', text: 'print("止まる")\n' }) {
+    const runner = fakeNodeRunner();
+    const files = {
+      save: vi.fn(async (_name: string, _code: string): Promise<FileSaveResult> => ({ ok: true, path: '/robot/mine.py' })),
+      open: vi.fn(async (): Promise<FileOpenResult> => opened),
+    };
+    render(<NodeEditorPanel api={runner.api} connected files={files} />);
+    return { ...runner, files };
+  }
+  const press = (label: string) => act(async () => void fireEvent.click(button(label)));
+
+  it('saves the code shown under the name of the node, and says where it went', async () => {
+    const { files } = withFiles();
+    fireEvent.change(code(), { target: { value: 'print(1)\n' } });
+
+    await press('ファイルに保存');
+
+    expect(files.save).toHaveBeenCalledExactlyOnceWith('my_node', 'print(1)\n');
+    expect(screen.getByText('保存しました: mine.py')).toBeInTheDocument();
+  });
+
+  it('adds a file as another node and shows it, without running it', async () => {
+    const { api } = withFiles();
+
+    await press('ファイルから追加');
+
+    expect(entries()).toEqual(['my_node', 'my_stopper']);
+    expect(name()).toHaveValue('my_stopper');
+    expect(code()).toHaveValue('print("止まる")\n');
+    expect(screen.getByText(/my_stopper\.py を追加しました。.*中身を確かめてから/)).toBeInTheDocument();
+    expect(api.run).not.toHaveBeenCalled();
+    fireEvent.click(entry('my_node'));
+    expect(code()).toHaveValue(STARTER_CODE);
+    // It was about the node added.
+    expect(screen.queryByText(/追加しました/)).toBeNull();
+  });
+
+  it('says which name a file got when its own was taken', async () => {
+    withFiles();
+    await press('ファイルから追加');
+
+    await press('ファイルから追加');
+
+    expect(entries()).toEqual(['my_node', 'my_stopper', 'my_stopper_2']);
+    expect(screen.getByText(/my_stopper\.py を my_stopper_2 として追加しました/)).toBeInTheDocument();
+  });
+
+  it('says why a file could not be saved or added, and nothing when that was canceled', async () => {
+    const { files } = withFiles({ ok: false, error: 'UTF-8 のテキストではありません' });
+    await press('ファイルから追加');
+    expect(screen.getByRole('alert')).toHaveTextContent('追加できません: UTF-8 のテキストではありません');
+    expect(entries()).toEqual(['my_node']);
+
+    files.save.mockResolvedValueOnce({ ok: false, error: 'EACCES' });
+    await press('ファイルに保存');
+    expect(screen.getByRole('alert')).toHaveTextContent('保存できません: EACCES');
+
+    files.save.mockRejectedValueOnce(new Error('gone'));
+    await press('ファイルに保存');
+    expect(screen.getByRole('alert')).toHaveTextContent('保存できません: gone');
+
+    files.open.mockResolvedValueOnce({ ok: false, canceled: true });
+    await press('ファイルから追加');
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('keeps what was typed while the dialog was open', async () => {
+    const { files } = withFiles();
+    let answer!: (opened: FileOpenResult) => void;
+    files.open.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)));
+    await press('ファイルから追加');
+    expect(button('ファイルから追加')).toBeDisabled();
+    fireEvent.change(code(), { target: { value: 'print("typed")\n' } });
+
+    await act(async () => answer({ ok: true, path: '/robot/other.py', text: 'x' }));
+
+    expect(entries()).toEqual(['my_node', 'other']);
+    fireEvent.click(entry('my_node'));
+    expect(code()).toHaveValue('print("typed")\n');
+  });
+
+  it('does not add beyond the limit, and says so', () => {
+    withFiles();
+    for (let i = 1; i < MAX_SCRIPTS; i++) addFrom('talker');
+
+    expect(button('ファイルから追加')).toBeDisabled();
+    expect(screen.getByText(/ノードは 10 個まで/)).toBeInTheDocument();
+  });
+
+  it('can save a node that runs or that a trial uses, as that changes nothing', () => {
+    withFiles();
+    fireEvent.click(button('実行'));
+    expect(button('ファイルに保存')).toBeEnabled();
+  });
+
+  it('has no files outside the app', () => {
+    render(<NodeEditorPanel api={undefined} connected />);
+    expect(screen.queryByRole('button', { name: 'ファイルに保存' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'ファイルから追加' })).toBeNull();
   });
 });

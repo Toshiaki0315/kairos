@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import type { NodeFileApi } from '../../electron/ipc';
+import { errorMessage } from '../emulator/errors';
 import { CodeEditor } from './CodeEditor';
-import { addScript, codeMark, MAX_SCRIPTS, nameProblem, removeScript, updateScript } from './nodeScripts';
+import { addFile, addScript, codeMark, MAX_SCRIPTS, nameProblem, removeScript, updateScript } from './nodeScripts';
 import { NODE_TEMPLATES, templateById } from './nodeTemplates';
 import { IDLE, type NodeScripts } from './useNodeScripts';
 
@@ -8,20 +10,39 @@ export interface NodeEditorPanelProps {
   /** The nodes written here and what they are doing; trials use them too. */
   nodes: NodeScripts;
   connected: boolean;
+  /** Saves and reads Python files; without it there are no buttons for that. */
+  files?: NodeFileApi;
 }
+
+const LIMIT = `ノードは ${MAX_SCRIPTS} 個までです。足すには、どれかを削除してください。`;
+
+/** What became of a file. */
+interface FileNote {
+  text: string;
+  failed: boolean;
+}
+
+const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
 
 /**
  * An editor for Python nodes of the learner's own. The nodes run in the ROS 2 container next to
  * the other nodes, so they appear in the graph and can talk to the devices over topics. Several
  * can run at once; what was written is kept between sessions.
  */
-export function NodeEditorPanel({ nodes, connected }: NodeEditorPanelProps) {
+export function NodeEditorPanel({ nodes, connected, files }: NodeEditorPanelProps) {
   const { scripts, runs, change } = nodes;
   const [selectedId, setSelectedId] = useState(() => scripts[0].id);
   // A name being typed that the script cannot take yet (invalid, or another script has it).
   const [nameDraft, setNameDraft] = useState<string | null>(null);
   const [confirmingRemove, setConfirmingRemove] = useState(false);
   const [templateId, setTemplateId] = useState(NODE_TEMPLATES[0].id);
+  const [fileNote, setFileNote] = useState<FileNote | null>(null);
+  const [isPicking, setIsPicking] = useState(false);
+  // As they are when a file was picked, not as they were when the dialog opened.
+  const latestScripts = useRef(scripts);
+  useEffect(() => {
+    latestScripts.current = scripts;
+  }, [scripts]);
   const outputElement = useRef<HTMLPreElement>(null);
   const followOutput = useRef(true);
 
@@ -30,6 +51,7 @@ export function NodeEditorPanel({ nodes, connected }: NodeEditorPanelProps) {
   const template = templateById(templateId);
 
   const isClaimed = nodes.claimedId === selected.id;
+  const isFull = scripts.length >= MAX_SCRIPTS;
   const isLocked = run.running || isClaimed;
 
   // Keep the newest output in view, unless the reader has scrolled up to look at something.
@@ -46,6 +68,7 @@ export function NodeEditorPanel({ nodes, connected }: NodeEditorPanelProps) {
     setSelectedId(id);
     setNameDraft(null);
     setConfirmingRemove(false);
+    setFileNote(null);
     followOutput.current = true;
   };
 
@@ -64,6 +87,41 @@ export function NodeEditorPanel({ nodes, connected }: NodeEditorPanelProps) {
     change(() => next);
     select(next[next.length - 1].id);
   };
+
+  /** Shows why `task` failed as `what`; a dialog that was canceled needs no word. */
+  const withFile = async (what: string, task: () => Promise<{ ok: boolean; error?: string }>) => {
+    setFileNote(null);
+    setIsPicking(true);
+    try {
+      const result = await task();
+      if (!result.ok && result.error !== undefined) setFileNote({ text: `${what}: ${result.error}`, failed: true });
+    } catch (e) {
+      setFileNote({ text: `${what}: ${errorMessage(e)}`, failed: true });
+    }
+    setIsPicking(false);
+  };
+
+  const saveFile = (to: NodeFileApi) =>
+    withFile('保存できません', async () => {
+      const result = await to.save(selected.name, selected.code);
+      if (result.ok) setFileNote({ text: `保存しました: ${fileName(result.path)}`, failed: false });
+      return result;
+    });
+
+  const openFile = (from: NodeFileApi) =>
+    withFile('追加できません', async () => {
+      const result = await from.open();
+      if (!result.ok) return result;
+      const next = addFile(latestScripts.current, result.path, result.text);
+      if (next.length === latestScripts.current.length) return { ok: false, error: LIMIT };
+      const added = next[next.length - 1];
+      change(() => next);
+      select(added.id);
+      const file = fileName(result.path);
+      const as = file === `${added.name}.py` ? '' : ` ${added.name} として`;
+      setFileNote({ text: `${file} を${as}追加しました。ほかの人が書いたコードは、中身を確かめてから実行してください。`, failed: false });
+      return result;
+    });
 
   const remove = () => {
     if (!confirmingRemove) {
@@ -120,11 +178,16 @@ export function NodeEditorPanel({ nodes, connected }: NodeEditorPanelProps) {
             ))}
           </select>
         </label>
-        <button type="button" disabled={scripts.length >= MAX_SCRIPTS} onClick={add}>
+        <button type="button" disabled={isFull} onClick={add}>
           ひな形から追加
         </button>
+        {files && (
+          <button type="button" disabled={isFull || isPicking} onClick={() => void openFile(files)}>
+            ファイルから追加
+          </button>
+        )}
       </div>
-      <p className="node-editor-about">{template.description}</p>
+      <p className="node-editor-about">{isFull ? LIMIT : template.description}</p>
       <div className="node-editor-bar">
         <label>
           名前
@@ -149,6 +212,11 @@ export function NodeEditorPanel({ nodes, connected }: NodeEditorPanelProps) {
         <button type="button" onClick={() => nodes.clearOutput(selected.id)}>
           出力をクリア
         </button>
+        {files && (
+          <button type="button" disabled={isPicking} onClick={() => void saveFile(files)}>
+            ファイルに保存
+          </button>
+        )}
         <button
           type="button"
           className={confirmingRemove ? 'danger' : undefined}
@@ -160,6 +228,11 @@ export function NodeEditorPanel({ nodes, connected }: NodeEditorPanelProps) {
         <span title="コードが違えば、この印も変わる。繰り返し試験の結果に、どのコードのものかを残す">コード {codeMark(selected.code)}</span>
         {problem && <span className="node-editor-problem">{problem}</span>}
       </div>
+      {fileNote && (
+        <p role={fileNote.failed ? 'alert' : undefined} className={fileNote.failed ? 'error-message' : 'console-notice'}>
+          {fileNote.text}
+        </p>
+      )}
       {isClaimed && <p className="console-notice">繰り返し試験で使っています。終わるまで、動かしたり変えたりできません。</p>}
       {!nodes.isAvailable ? (
         <p className="console-notice">ノードの実行は KaiRos アプリの中でだけ使えます。</p>

@@ -11,6 +11,8 @@ export const IpcChannels = {
   nodeRun: 'node:run',
   nodeStop: 'node:stop',
   nodeOutput: 'node:output',
+  nodeSave: 'node:save',
+  nodeOpen: 'node:open',
   launchReadFile: 'launch:read-file',
   launchLifecycle: 'launch:lifecycle',
   launchFollow: 'launch:follow',
@@ -55,6 +57,14 @@ export interface NodeRunnerApi {
   onOutput(listener: (name: string, chunk: string) => void): () => void;
 }
 
+/** Keeps the code of nodes as Python files. */
+export interface NodeFileApi {
+  /** Asks where, offering `<name>.py`, then writes `code` there. */
+  save(name: string, code: string): Promise<FileSaveResult>;
+  /** Asks for a Python file, then reads it. */
+  open(): Promise<FileOpenResult>;
+}
+
 /** How many of the last log lines LaunchApi.follow() starts from; the launch tab keeps no more than this. */
 export const LAUNCH_TAIL_LINES = 1000;
 
@@ -79,11 +89,13 @@ export interface LaunchApi {
 export type FileSaveResult = { ok: true; path: string } | { ok: false; canceled: true } | { ok: false; error: string };
 export type SetupSaveResult = FileSaveResult;
 
-/** The text of the setup file the user opened, or that they canceled, or why it failed. */
-export type SetupOpenResult =
+/** The text of the file the user opened, or that they canceled, or why it failed. */
+export type FileOpenResult =
   | { ok: true; path: string; text: string }
   | { ok: false; canceled: true }
   | { ok: false; error: string };
+
+export type SetupOpenResult = FileOpenResult;
 
 /** What the file menu asks the window to do with setups. */
 export type SetupMenuCommand =
@@ -155,6 +167,7 @@ export interface KairosApi {
   };
   console: ConsoleApi;
   nodes: NodeRunnerApi;
+  nodeFiles: NodeFileApi;
   launch: LaunchApi;
   setup: SetupFileApi;
   trial: TrialFileApi;

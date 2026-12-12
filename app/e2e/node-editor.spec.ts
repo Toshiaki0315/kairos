@@ -1,3 +1,7 @@
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+import { templateById } from '../src/workbench/nodeTemplates';
 import { expect, test } from './fixtures';
 
 // The node editor tab: Python written in the app runs as a real node in the ROS 2 container.
@@ -160,4 +164,49 @@ test('a node that fails shows its traceback and exit code', async ({ kairos }) =
   await expect(output).toContainText('ValueError: boom');
   await expect(output).toContainText('/tmp/kairos_nodes/my_node.py", line 2');
   await expect(output).toContainText('[終了コード 1]');
+});
+
+test('a node is saved as a Python file, comes back from it next to the others, and runs', async ({ kairos, electronApp }) => {
+  const dir = await mkdtemp(path.join(os.tmpdir(), 'kairos-node-'));
+  const file = path.join(dir, 'my_node.py');
+  /** Answers the dialogs with `picked`, and tells what was offered. */
+  const pick = (picked: string) =>
+    electronApp.evaluate(({ dialog }, to) => {
+      const offered = globalThis as { offeredPath?: string };
+      dialog.showSaveDialog = (async (...args: unknown[]) => {
+        offered.offeredPath = (args.at(-1) as { defaultPath: string }).defaultPath;
+        return { canceled: false, filePath: to };
+      }) as typeof dialog.showSaveDialog;
+      dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [to] })) as typeof dialog.showOpenDialog;
+    }, picked);
+  try {
+    await pick(file);
+    const panel = await kairos.openTab('ノード作成');
+    const nodes = panel.getByRole('list', { name: 'ノード一覧' }).getByRole('button');
+    await panel.getByRole('button', { name: 'ファイルに保存' }).click();
+    await expect(panel.getByText('保存しました: my_node.py')).toBeVisible();
+    expect(await readFile(file, 'utf8')).toBe(templateById('talker').code);
+    expect(await electronApp.evaluate(() => (globalThis as { offeredPath?: string }).offeredPath)).toMatch(/[\\/]my_node\.py$/);
+
+    // Changed elsewhere, with the line ends of Windows.
+    await writeFile(file, templateById('talker').code.replace('送信: ', 'ファイルから: ').replaceAll('\n', '\r\n'));
+    await panel.getByRole('button', { name: 'ファイルから追加' }).click();
+    await expect(panel.getByText(/my_node\.py を my_node_2 として追加しました/)).toBeVisible();
+    await expect(nodes).toHaveText(['my_node', 'my_node_2']);
+    await expect(panel.getByRole('textbox', { name: 'コード' })).toContainText('ファイルから: ');
+    const output = panel.getByRole('log', { name: 'ノードの出力' });
+    await expect(output).toHaveText('');
+    await panel.getByRole('button', { name: '実行', exact: true }).click();
+    await expect(output).toContainText('ファイルから: 2.0', { timeout: 15_000 });
+    await panel.getByRole('button', { name: '停止', exact: true }).click();
+    await expect(output).toContainText('[停止しました]');
+
+    // Shift_JIS, as old editors write it.
+    await writeFile(file, Buffer.from([0x23, 0x20, 0x8e, 0x7e, 0x82, 0xdc, 0x82, 0xe9]));
+    await panel.getByRole('button', { name: 'ファイルから追加' }).click();
+    await expect(panel.getByRole('alert')).toHaveText('追加できません: UTF-8 のテキストではありません');
+    await expect(nodes).toHaveText(['my_node', 'my_node_2']);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
 });

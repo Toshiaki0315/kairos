@@ -1,4 +1,4 @@
-import { NODE_NAME_PATTERN, NODE_TEMPLATES, type NodeTemplate } from './nodeTemplates';
+import { DEFAULT_NODE_NAME, MAX_NAME_LENGTH, NODE_NAME_PATTERN, NODE_TEMPLATES, type NodeTemplate } from './nodeTemplates';
 
 /** A node written in the app: what the editor shows and what is saved between sessions. */
 export interface NodeScript {
@@ -24,9 +24,10 @@ const newId = (scripts: readonly NodeScript[]) => {
 function uniqueName(scripts: readonly NodeScript[], wanted: string): string {
   const taken = new Set(scripts.map((s) => s.name));
   if (!taken.has(wanted)) return wanted;
+  const numbered = (n: number) => `${wanted.slice(0, MAX_NAME_LENGTH - `_${n}`.length)}_${n}`;
   let n = 2;
-  while (taken.has(`${wanted}_${n}`)) n++;
-  return `${wanted}_${n}`;
+  while (taken.has(numbered(n))) n++;
+  return numbered(n);
 }
 
 export function defaultScripts(): NodeScript[] {
@@ -40,6 +41,23 @@ export function addScript(scripts: readonly NodeScript[], template: NodeTemplate
   // The template uses its name for the ROS node and for its topics: a copy gets its own.
   const code = name === template.name ? template.code : template.code.replaceAll(template.name, name);
   return [...scripts, { id: newId(scripts), name, code }];
+}
+
+/** A name a node can have, as near as possible to that of the file. */
+function nameOfFile(path: string): string {
+  const stem = (path.split(/[\\/]/).at(-1) ?? '').replace(/\.py$/i, '');
+  const name = stem.toLowerCase().replace(/[^a-z0-9_]+/g, '_').replace(/^_+/, '');
+  if (name === '') return DEFAULT_NODE_NAME;
+  return (/^[a-z]/.test(name) ? name : `node_${name}`).slice(0, MAX_NAME_LENGTH);
+}
+
+/**
+ * Adds a script with the code of a file. Only its line ends are changed: whoever wrote it gave
+ * the node and its topics the names they have.
+ */
+export function addFile(scripts: readonly NodeScript[], path: string, code: string): NodeScript[] {
+  if (scripts.length >= MAX_SCRIPTS) return [...scripts];
+  return [...scripts, { id: newId(scripts), name: uniqueName(scripts, nameOfFile(path)), code: code.replace(/\r\n?/g, '\n') }];
 }
 
 export function updateScript(

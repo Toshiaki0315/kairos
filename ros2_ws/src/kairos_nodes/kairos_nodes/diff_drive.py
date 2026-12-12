@@ -1,4 +1,5 @@
 """Virtual differential drive base: two wheels, a Twist to drive it, and odometry that drifts."""
+import copy
 import math
 
 from geometry_msgs.msg import TransformStamped, Twist
@@ -16,6 +17,7 @@ from kairos_nodes.topics import (
     reject_invalid_topic,
     TOPIC_PARAMETER,
 )
+from kairos_nodes.world import World
 
 DIFF_DRIVE_NAMESPACE = '/diff_drives'
 DEFAULT_DIFF_DRIVE_NAME = 'rover'
@@ -44,7 +46,7 @@ def _diagonal(values):
     return covariance
 
 
-class _Pose:
+class Pose:
     """A pose on the floor, moved along by how far each wheel's contact with it went."""
 
     def __init__(self):
@@ -66,6 +68,15 @@ class _Pose:
         self.yaw = math.atan2(math.sin(self.yaw + turn), math.cos(self.yaw + turn))
 
 
+def travelled(before: Pose, after: Pose):
+    """Return how far ahead (m) and how much to the left (rad) a short move took a base."""
+    turn = math.atan2(math.sin(after.yaw - before.yaw), math.cos(after.yaw - before.yaw))
+    heading = before.yaw + turn / 2.0
+    chord = (after.x - before.x) * math.cos(heading) + (after.y - before.y) * math.sin(heading)
+    # The arc is a little longer than the straight line between its ends.
+    return (chord if abs(turn) < 1e-9 else chord * (turn / 2.0) / math.sin(turn / 2.0)), turn
+
+
 class VirtualDiffDriveNode(Node):
     """Node /diff_drives/<name>: a two-wheeled base driven by /diff_drives/<name>/cmd_vel.
 
@@ -75,16 +86,20 @@ class VirtualDiffDriveNode(Node):
 
     - ~/odom (nav_msgs/Odometry): where it thinks it is, from how far the wheels turned, in the
       frame <name>_odom, for <name>_base_link; and the same as a frame on /tf.
-    - ~/ground_truth (nav_msgs/Odometry): where it really is. With `slip` above 0 the right
-      wheel slips by that fraction, so the odometry drifts away from it.
+    - ~/ground_truth (nav_msgs/Odometry): where it really is and how fast it really goes. With
+      `slip` above 0 the right wheel slips by that fraction, so the odometry drifts away from it.
     - ~/joint_states (sensor_msgs/JointState): the wheels' angles and speeds.
+
+    While there is a room (see world_node.py), its walls and pillars hold the base where it
+    touches them. Its wheels go on turning, so the odometry goes on too.
 
     The service ~/reset (std_srvs/Trigger) puts it back at the origin. Setting `topic` moves the
     input.
     """
 
-    def __init__(self, name: str = DEFAULT_DIFF_DRIVE_NAME, **kwargs):
+    def __init__(self, name: str = DEFAULT_DIFF_DRIVE_NAME, world: World = None, **kwargs):
         super().__init__(name, namespace=DIFF_DRIVE_NAMESPACE, **kwargs)
+        self._world = world if world is not None else World()
         self._odom_frame = f'{name}_odom'
         self._base_frame = f'{name}_base_link'
         self._joints = [f'{name}_left_wheel_joint', f'{name}_right_wheel_joint']
@@ -120,8 +135,9 @@ class VirtualDiffDriveNode(Node):
         self.create_timer(1.0 / PUBLISH_RATE_HZ, self._step)
 
     def _reset(self):
-        self._estimate = _Pose()
-        self._real = _Pose()
+        self._estimate = Pose()
+        self._real = Pose()
+        self._world.add_body(self.get_name(), self._real)
         self._wheel_angles = [0.0, 0.0]
 
     def _rewire(self, topic: str):
@@ -148,7 +164,8 @@ class VirtualDiffDriveNode(Node):
         now = self.get_clock().now()
         dt = 1.0 / PUBLISH_RATE_HZ
         if self._last_tick is not None:
-            dt = (now - self._last_tick).nanoseconds / 1e9
+            # Never 0 or less, even if the system clock is set back in between.
+            dt = max(1e-6, (now - self._last_tick).nanoseconds / 1e9)
         self._last_tick = now
         if self._last_command is None or (
             (now - self._last_command).nanoseconds / 1e9 > CMD_VEL_TIMEOUT
@@ -167,12 +184,14 @@ class VirtualDiffDriveNode(Node):
         # The wheels count every turn; on the floor the right one loses some to slipping.
         self._estimate.advance(left, right)
         slip = float(self.get_parameter('slip').value)
-        self._real.advance(left, right * (1.0 - slip))
+        before = copy.copy(self._real)
+        self._world.drive(self._real, left, right * (1.0 - slip))
+        distance, turn = travelled(before, self._real)
 
         stamp = now.to_msg()
-        odom = self._odometry(self._estimate, stamp)
+        odom = self._odometry(self._estimate, self._linear, self._angular, stamp)
         self._odom.publish(odom)
-        self._truth.publish(self._odometry(self._real, stamp))
+        self._truth.publish(self._odometry(self._real, distance / dt, turn / dt, stamp))
         joints = JointState()
         joints.header.stamp = stamp
         joints.name = list(self._joints)
@@ -187,7 +206,7 @@ class VirtualDiffDriveNode(Node):
         frame.transform.rotation = odom.pose.pose.orientation
         self._tf_broadcaster.sendTransform(frame)
 
-    def _odometry(self, pose: _Pose, stamp) -> Odometry:
+    def _odometry(self, pose: Pose, linear: float, angular: float, stamp) -> Odometry:
         msg = Odometry()
         msg.header.stamp = stamp
         msg.header.frame_id = self._odom_frame
@@ -197,10 +216,14 @@ class VirtualDiffDriveNode(Node):
         msg.pose.pose.orientation.z = math.sin(pose.yaw / 2.0)
         msg.pose.pose.orientation.w = math.cos(pose.yaw / 2.0)
         msg.pose.covariance = _diagonal(POSE_COVARIANCE_DIAGONAL)
-        msg.twist.twist.linear.x = self._linear
-        msg.twist.twist.angular.z = self._angular
+        msg.twist.twist.linear.x = linear
+        msg.twist.twist.angular.z = angular
         msg.twist.covariance = _diagonal(TWIST_COVARIANCE_DIAGONAL)
         return msg
+
+    def destroy_node(self):
+        self._world.remove_body(self.get_name())
+        return super().destroy_node()
 
 
 def main(args=None):

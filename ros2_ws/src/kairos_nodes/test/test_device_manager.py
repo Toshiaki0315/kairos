@@ -8,6 +8,7 @@ from std_msgs.msg import Float32
 
 from kairos_interfaces.srv import AddDevice, ListDevices, RemoveDevice
 from kairos_nodes.device_manager import DEVICE_FACTORIES, DeviceManagerNode
+from kairos_nodes.devices import FIXED_NAMES
 
 
 class Harness:
@@ -269,6 +270,33 @@ def test_servos_and_buzzers_are_added_listed_hosted_and_removed(harness):
     assert list(response.servos) == [] and list(response.buzzers) == []
 
 
+def test_the_world_is_there_only_while_it_is_added(harness):
+    def worlds():
+        return list(harness.call(harness.list, ListDevices.Request()).worlds)
+
+    assert worlds() == []
+    assert harness.add_device('world', 'world').success
+    assert worlds() == ['world']
+    assert '/world' in harness.hosted_names()
+
+    assert harness.remove_device('world', 'world').success
+    assert worlds() == []
+    assert '/world' not in harness.hosted_names()
+
+
+def test_a_hosted_base_drives_in_the_world_that_is_added(harness):
+    gaps = []
+    harness.client.create_subscription(
+        Float32, '/world/rover/clearance', lambda m: gaps.append(m.data), 10
+    )
+    assert harness.add_device('diff_drive', 'rover').success
+    assert harness.add_device('world', 'world').success
+
+    # From the middle of the room, the pillar (1.5 m ahead, 0.25 m in radius) is nearest.
+    assert harness.spin_until(lambda: len(gaps) > 0)
+    assert abs(gaps[-1] - (1.5 - 0.25 - 0.18)) < 1e-6
+
+
 def test_removed_device_stops(harness):
     response = harness.remove_device('sensor', 'front')
 
@@ -285,7 +313,7 @@ def test_removed_device_leaves_no_service_behind(harness, kind):
     # Jazzy's rclpy never takes a node's ~/get_type_description service off the graph, so each
     # removed device used to leave one behind. Re-creating a device under the same name piled
     # them up, and a new process then took seconds to get the first message from that device.
-    name = 'safety_controller' if kind == 'controller' else 'gone'
+    name = FIXED_NAMES.get(kind, 'gone')
     assert harness.add_device(kind, name).success
     node_name = next(n for n in harness.hosted_names() if n.endswith(f'/{name}'))
 
@@ -353,3 +381,29 @@ def test_safety_controller_can_be_killed_and_restarted(with_controller):
     assert with_controller.add_device('controller', 'safety_controller').success
     assert with_controller.controllers() == ['safety_controller']
     assert not with_controller.add_device('controller', 'safety_controller').success
+
+
+def test_the_safety_controller_stops_a_base_by_what_the_sensor_on_it_sees(ros):
+    h = Harness(ros, sensors=('other',), motors=('main',), controller=True)
+    gaps = []
+    h.client.create_subscription(
+        Float32, '/world/rover/clearance', lambda m: gaps.append(m.data), 10
+    )
+    try:
+        assert h.remove_device('sensor', 'other').success
+        assert h.add_device('world', 'world').success
+        assert h.add_device('diff_drive', 'rover').success
+        assert h.add_device('ultrasonic', 'front').success
+        sensor = h.hosted('/ultrasonics/front')
+        assert sensor.set_parameters([Parameter('mount', value='rover')])[0].successful
+
+        # Nobody moves a slider: the base drives up to the pillar 1.07 m ahead, and the
+        # controller sees it come within 20 cm.
+        assert h.spin_until(lambda: gaps and gaps[-1] < 0.2, timeout=10.0)
+        h.spin_until(lambda: False, timeout=1.0)
+        stopped = gaps[-1]
+        h.spin_until(lambda: False, timeout=0.5)
+        assert gaps[-1] == stopped, 'it is still moving'
+        assert min(gaps) > 0.0, 'it touched the pillar'
+    finally:
+        h.shutdown()

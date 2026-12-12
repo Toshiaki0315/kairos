@@ -18,6 +18,7 @@ from kairos_nodes.diff_drive import (
     WHEEL_RADIUS_M,
     WHEEL_SEPARATION_M,
 )
+from kairos_nodes.world import BODY_RADIUS, Pillar, World
 
 
 def yaw(pose):
@@ -258,3 +259,67 @@ def test_base_listens_to_another_topic_when_rewired(ros):
     probe.drive(0.2, 0.0)
 
     assert spin_until(nodes, lambda: probe.last().pose.pose.position.x > 0.05, timeout=3.0)
+
+
+def test_base_is_held_by_a_pillar_while_its_wheels_go_on_turning(ros):
+    world = World()
+    world.build([Pillar(0.5, 0.0, 0.2)])
+    base = ros.add(VirtualDiffDriveNode('rover', world=world))
+    probe = ros.add(Probe())
+    nodes = [base, probe]
+    wait_for_subscriber(nodes, probe)
+    touches = 0.5 - 0.2 - BODY_RADIUS
+
+    probe.drive(0.5, 0.0)
+    assert spin_until(nodes, lambda: probe.last().pose.pose.position.x > 0.4, timeout=3.0)
+
+    truth = probe.truth[-1]
+    assert math.isclose(truth.pose.pose.position.x, touches, abs_tol=1e-3)
+    # The odometry only counts the wheels, so it has the base going on at full speed.
+    assert probe.last().twist.twist.linear.x == 0.5
+    assert math.isclose(truth.twist.twist.linear.x, 0.0, abs_tol=1e-3)
+
+    probe.drive(-0.5, 0.0)
+    assert spin_until(
+        nodes, lambda: probe.truth[-1].pose.pose.position.x < touches - 0.05, timeout=3.0
+    )
+    assert math.isclose(probe.truth[-1].twist.twist.linear.x, -0.5, rel_tol=1e-3)
+
+
+def test_base_is_in_the_world_from_its_start_to_its_end(ros):
+    world = World()
+    base = ros.add(VirtualDiffDriveNode('rover', world=world))
+    probe = ros.add(Probe())
+    nodes = [base, probe]
+    wait_for_subscriber(nodes, probe)
+    assert world.body('rover').x == 0.0
+
+    probe.drive(0.5, 0.0)
+    assert spin_until(nodes, lambda: world.body('rover').x > 0.1, timeout=3.0)
+    probe.stop_sending()
+    assert spin_until(nodes, lambda: probe.last().twist.twist.linear.x == 0.0, timeout=2.0)
+    assert probe.reset.wait_for_service(timeout_sec=2.0)
+    future = probe.reset.call_async(Trigger.Request())
+    assert spin_until(nodes, future.done)
+    # After a reset the world has the base at the start too, not at where it was left.
+    assert world.body('rover').x == 0.0
+
+    ros.destroy(base)
+    assert world.body('rover') is None
+
+
+def test_the_true_speed_is_that_of_the_base_and_not_of_its_slipping_wheels(ros):
+    base = ros.add(VirtualDiffDriveNode('rover', parameter_overrides=[
+        Parameter('slip', value=0.2),
+    ]))
+    probe = ros.add(Probe())
+    nodes = [base, probe]
+    wait_for_subscriber(nodes, probe)
+
+    probe.drive(0.5, 0.0)
+
+    assert spin_until(nodes, lambda: probe.last().pose.pose.position.x > 0.2, timeout=3.0)
+    assert probe.last().twist.twist.linear.x == 0.5
+    # Left 0.5 m/s and right 0.4 m/s: 0.45 m/s ahead, turning right at 0.1 / 0.3 rad/s.
+    assert math.isclose(probe.truth[-1].twist.twist.linear.x, 0.45, rel_tol=1e-3)
+    assert math.isclose(probe.truth[-1].twist.twist.angular.z, -1.0 / 3.0, rel_tol=1e-3)

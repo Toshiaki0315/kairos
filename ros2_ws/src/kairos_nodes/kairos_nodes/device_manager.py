@@ -28,6 +28,8 @@ from kairos_nodes.switch import VirtualSwitchNode
 from kairos_nodes.thermometer import VirtualThermometerNode
 from kairos_nodes.ultrasonic import VirtualUltrasonicNode
 from kairos_nodes.virtual_motor import VirtualMotorNode
+from kairos_nodes.world import World
+from kairos_nodes.world_node import WorldNode
 
 DEVICE_FACTORIES = {
     'sensor': DistanceSensorNode,
@@ -50,7 +52,10 @@ DEVICE_FACTORIES = {
     'diff_drive': VirtualDiffDriveNode,
     # The controller has a fixed name, checked by check_add.
     'controller': lambda _name, **kwargs: SafetyControllerNode(**kwargs),
+    'world': WorldNode,
 }
+# The devices that share the world: what stands in it, moves in it and measures it.
+IN_THE_WORLD = ('world', 'diff_drive', 'ultrasonic', 'lidar')
 
 # Jazzy's rclpy never takes a node's ~/get_type_description service off the graph when the node
 # is destroyed. Each removed device left one behind, and re-creating a device under the same
@@ -90,6 +95,7 @@ class DeviceManagerNode(Node):
         self._add_node = add_node
         self._remove_node = remove_node
         self._devices = {kind: {} for kind in DEVICE_FACTORIES}
+        self._world = World()
 
         self.declare_parameter(
             'initial_sensors', ['front'], ParameterDescriptor(description='Sensors at startup')
@@ -120,7 +126,8 @@ class DeviceManagerNode(Node):
         error = check_add(kind, name, self._devices.get(kind, {}))
         if error:
             return error
-        node = DEVICE_FACTORIES[kind](name, parameter_overrides=DEVICE_PARAMETERS)
+        shared = {'world': self._world} if kind in IN_THE_WORLD else {}
+        node = DEVICE_FACTORIES[kind](name, parameter_overrides=DEVICE_PARAMETERS, **shared)
         self._devices[kind][name] = node
         self._add_node(node)
         self.get_logger().info(f'{kind} added: {node.get_fully_qualified_name()}')
@@ -170,6 +177,7 @@ class DeviceManagerNode(Node):
         response.linear_actuators = sorted(self._devices['linear_actuator'])
         response.diff_drives = sorted(self._devices['diff_drive'])
         response.controllers = sorted(self._devices['controller'])
+        response.worlds = sorted(self._devices['world'])
         return response
 
     def destroy_node(self):

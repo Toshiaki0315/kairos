@@ -30,4 +30,9 @@ describe('docker-compose.yml', () => {
     expect(ports).toContain('127.0.0.1:9090:9090');
     for (const port of ports) expect(port).toMatch(/^127\.0\.0\.1:/);
   });
+
+  it('keeps the recordings in a volume, which outlives the container that is removed at each stop', () => {
+    expect(compose).toMatch(/^ {4}volumes:\n(?: {6}#.*\n)* {6}- bags:\/bags$/m);
+    expect(compose).toMatch(/^volumes:\n {2}bags:/m);
+  });
 });

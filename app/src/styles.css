@@ -14,6 +14,7 @@
   --red-soft: rgba(248, 81, 73, 0.15);
   --orange: #f0a43a;
   --orange-soft: rgba(240, 164, 58, 0.16);
+  --cyan: #56d4dd;
   --purple: #b083f0;
   --purple-soft: rgba(176, 131, 240, 0.16);
   --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -275,6 +276,9 @@ path.diff-truth { fill: none; stroke: var(--muted); stroke-dasharray: 2 1.5; vec
 .world-cone { fill: var(--purple-soft); stroke: var(--purple); stroke-width: 1; }
 .world-scan.old, .world-cone.old { opacity: 0.25; }
 .world-base, .world-heading, .world-odom, .world-scan, .world-cone, .world-trail { pointer-events: none; }
+.world-replay { pointer-events: none; }
+.world-replay * { fill: none; stroke: var(--cyan); stroke-width: 2; }
+.world-replay .then { stroke-width: 1.5; stroke-dasharray: 4 4; }
 .world-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; font-size: 12px; color: var(--muted); margin: 6px 0 0; }
 .world-legend > span { display: inline-flex; align-items: center; gap: 5px; }
 .world-key { display: inline-block; width: 11px; height: 11px; border-radius: 50%; }
@@ -282,6 +286,7 @@ path.diff-truth { fill: none; stroke: var(--muted); stroke-dasharray: 2 1.5; vec
 .world-key.odom { border: 1.5px dashed var(--text); }
 .world-key.beams { background: var(--green); width: 6px; height: 6px; }
 .world-key.cone { background: var(--purple-soft); border: 1px solid var(--purple); border-radius: 2px; }
+.world-key.replay { border: 2px solid var(--cyan); }
 .world-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
 .world-results { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .world-results th, .world-results td { text-align: right; padding: 4px 6px; border-bottom: 1px solid var(--border); white-space: nowrap; }
@@ -306,6 +311,10 @@ path.diff-truth { fill: none; stroke: var(--muted); stroke-dasharray: 2 1.5; vec
 .trial-runs { max-height: 220px; max-width: 480px; overflow-y: auto; margin: 8px 0; }
 .trial .failed td:nth-child(2) { color: var(--red); font-weight: bold; }
 .trial-before { margin-top: 12px; }
+.recording .trial-settings { margin: 8px 0; }
+.recording .recording-run { margin: 4px 0; }
+.recording .shown th { color: var(--cyan); }
+.recording-actions button + button { margin-left: 6px; }
 .sweep-chart { max-width: 640px; margin: 10px 0; }
 .sweep-chart .chart-plot { height: 140px; cursor: default; }
 /* Above the drawing, where it hides no neighbour. */

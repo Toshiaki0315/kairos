@@ -10,3 +10,9 @@ services:
     ports:
       # rosbridge has no authentication: publish it on this Mac only, not on every interface.
       - "127.0.0.1:9090:9090"
+    volumes:
+      # The recordings (ros2 bag): the container itself is removed at each stop.
+      - bags:/bags
+
+volumes:
+  bags:

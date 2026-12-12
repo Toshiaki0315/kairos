@@ -2,6 +2,7 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, type IpcMainInvokeEvent, typ
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { Bags } from './bag/Bags';
 import { ContainerConsole } from './console/ContainerConsole';
 import { ContainerManager } from './container/ContainerManager';
 import { listenForDevRestart } from './devRestart';
@@ -11,7 +12,7 @@ import { SAMPLES } from '../src/emulator/samples';
 import { NodeCommandRunner } from './container/NodeCommandRunner';
 import { resolveComposePath } from './composePath';
 import { PythonNodeManager } from './nodes/PythonNodeManager';
-import { IpcChannels, type ConsoleOutcome, type IpcResult, type LaunchFileResult, type LaunchLinesResult, type SetupMenuCommand } from './ipc';
+import { IpcChannels, type ConsoleOutcome, type IpcResult, type LaunchFileResult, type LaunchLinesResult, type RecordingsResult, type SetupMenuCommand } from './ipc';
 import { createQuitHandler, describeColimaStop, shouldKeepBackend, shutdownBackend } from './quitFlow';
 import { RecentSetups } from './setup/RecentSetups';
 import { SetupFiles } from './setup/SetupFiles';
@@ -57,6 +58,20 @@ const pythonNodes = new PythonNodeManager(
       env: () => containerManager.commandEnv(),
     }),
 );
+
+const bags = new Bags({
+  console: new ContainerConsole({
+    streamer: commandRunner,
+    runner: commandRunner,
+    composePath,
+    env: () => containerManager.commandEnv(),
+  }),
+  runner: commandRunner,
+  composePath,
+  env: () => containerManager.commandEnv(),
+});
+/** A recording has to be closed before its container goes; a failure must not keep that from stopping. */
+const endBag = () => bags.stop().catch(() => undefined);
 
 const launchLog = new LaunchLog({
   streamer: commandRunner,
@@ -119,7 +134,12 @@ function handle(channel: string, listener: (event: IpcMainInvokeEvent, ...args: 
 function registerIpcHandlers(): void {
   handle(IpcChannels.containerGetState, () => containerManager.getState());
   handle(IpcChannels.containerStart, () => toIpcResult(() => containerManager.start()));
-  handle(IpcChannels.containerStop, () => toIpcResult(() => containerManager.stop()));
+  handle(IpcChannels.containerStop, () => 
+    toIpcResult(async () => {
+      await endBag();
+      await containerManager.stop();
+    }),
+  );
   handle(IpcChannels.consoleRun, async (event, commandLine: unknown): Promise<ConsoleOutcome> => {
     try {
       const { exitCode } = await containerConsole.run(String(commandLine), (chunk) => {
@@ -171,6 +191,23 @@ function registerIpcHandlers(): void {
   handle(IpcChannels.trialSave, (_event, csv: unknown) =>
     typeof csv === 'string' ? trialFiles.save(csv) : { ok: false, error: 'csv must be a string' },
   );
+  handle(IpcChannels.bagList, async (): Promise<RecordingsResult> => {
+    try {
+      return { ok: true, recordings: await bags.list() };
+    } catch (error) {
+      return { ok: false, error: messageOf(error) };
+    }
+  });
+  handle(IpcChannels.bagRecord, (event, note: unknown) =>
+    toIpcResult(() =>
+      bags.record(String(note), () => {
+        if (!event.sender.isDestroyed()) event.sender.send(IpcChannels.bagStarted);
+      }),
+    ),
+  );
+  handle(IpcChannels.bagPlay, (_event, id: unknown) => toIpcResult(() => bags.play(String(id))));
+  handle(IpcChannels.bagStop, () => endBag());
+  handle(IpcChannels.bagRemove, (_event, id: unknown) => toIpcResult(() => bags.remove(String(id))));
   handle(IpcChannels.setupOpen, () => setupFiles.open());
   handle(IpcChannels.setupOpenDropped, (_event, file: unknown) =>
     typeof file === 'string' ? setupFiles.openDropped(file) : { ok: false, error: 'path must be a string' },
@@ -186,6 +223,7 @@ async function endConsoleCommands(): Promise<void> {
   await Promise.all([
     containerConsole.stop().then(() => containerConsole.stop()),
     pythonNodes.stopAll().then(() => pythonNodes.stopAll()),
+    endBag(),
   ]);
 }
 
@@ -280,12 +318,14 @@ if (!app.isPackaged && process.env.VITE_DEV_SERVER_URL) {
 app.on(
   'before-quit',
   createQuitHandler({
-    shutdown: () =>
-      shutdownBackend({
+    shutdown: async () => {
+      await endBag();
+      await shutdownBackend({
         manager: containerManager,
         confirmStopColima,
         keepBackend: shouldKeepBackend({ env: process.env, devRestarting }),
-      }),
+      });
+    },
     quit: () => app.quit(),
   }),
 );

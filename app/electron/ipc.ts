@@ -22,6 +22,12 @@ export const IpcChannels = {
   setupOpenDropped: 'setup:open-dropped',
   setupMenu: 'setup:menu',
   trialSave: 'trial:save',
+  bagList: 'bag:list',
+  bagRecord: 'bag:record',
+  bagStarted: 'bag:started',
+  bagPlay: 'bag:play',
+  bagStop: 'bag:stop',
+  bagRemove: 'bag:remove',
 } as const;
 
 /** Result of an invoke call; errors are serialized as messages so the renderer can display them. */
@@ -92,6 +98,39 @@ export interface TrialFileApi {
   save(csv: string): Promise<FileSaveResult>;
 }
 
+/** What goes before the name of each topic when a recording is replayed. */
+export const REPLAY_PREFIX = '/replay';
+
+/** A recording of the driving world (`ros2 bag`), kept in the ROS 2 container's volume. */
+export interface Recording {
+  /** "run-" and when it was started: run-20261213-090503. */
+  id: string;
+  /** How long it is; null for one that was cut off before it was closed. */
+  seconds: number | null;
+  bytes: number;
+  /** The topics with at least one message. */
+  topics: string[];
+  /** What the window gave when the recording was started. */
+  note: string;
+}
+
+export type RecordingsResult = { ok: true; recordings: Recording[] } | { ok: false; error: string };
+
+/** Records what the topics carry, and replays it under REPLAY_PREFIX; one of the two at a time. */
+export interface BagApi {
+  /** The newest first. */
+  list(): Promise<RecordingsResult>;
+  /** Resolves when the recording has ended. */
+  record(note: string): Promise<IpcResult>;
+  /** Calls `listener` when a recording really began, some time after it was asked for. */
+  onStarted(listener: () => void): () => void;
+  /** Resolves when the replay has ended. */
+  play(id: string): Promise<IpcResult>;
+  /** Ends either of them, and resolves when it did. */
+  stop(): Promise<void>;
+  remove(id: string): Promise<IpcResult>;
+}
+
 /** Saves and opens setup files (the devices running and their parameters) where the user picks. */
 export interface SetupFileApi {
   /** Asks where to save, then writes `text` there. */
@@ -119,4 +158,5 @@ export interface KairosApi {
   launch: LaunchApi;
   setup: SetupFileApi;
   trial: TrialFileApi;
+  bags: BagApi;
 }

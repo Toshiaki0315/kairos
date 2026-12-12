@@ -41,6 +41,7 @@ export interface CommandRunner {
   4. 状態を `'running'` に更新。
 - `stop(): Promise<void>`
   - `docker compose -f <composePath> down` を実行（Colima本体は他の作業に影響しないようデフォルトでは停止しない）。60 秒でタイムアウトする。
+  - `-v` は付けない。走行の記録（名前付きボリューム `bags`）は残る。記録の途中なら、先に記録を閉じてから止める（[RECORDING_SPEC.md](RECORDING_SPEC.md)）。
 - `didStartColima(): boolean`
   - 今回のアプリ起動中に `start()` が `colima start` を実行して成功していれば `true`。CLI や前回のセッションで起動済みだった Colima は対象外。`stopColima()` が成功すると `false` に戻る。
 - `stopColima(): Promise<void>`

@@ -16,7 +16,7 @@ import {
 import { TrialSection } from './TrialSection';
 import { useMountedSensors } from './useMountedSensors';
 import { useRuns } from './useRuns';
-import { useTrials } from './useTrials';
+import { useTrials, type Tested } from './useTrials';
 import { useWorldPillars } from './useWorldPillars';
 import { WorldMap } from './WorldMap';
 
@@ -31,6 +31,8 @@ export interface WorldPanelProps {
   onDevicesChanged?: () => void;
   /** Saves the results of a trial; defaults to the one the KaiRos app provides. */
   trialFiles?: TrialFileApi;
+  /** Told of each trial and sweep when it has ended. */
+  onTested?: (test: Tested) => void;
 }
 
 interface NumberFieldProps {
@@ -71,7 +73,7 @@ const inCm = (gap: number | null) => (gap === null ? '—' : `${(gap * 100).toFi
  * The driving world: a room with pillars that the diff drives run in and the sensors on them
  * measure. Shows it from above, with how near each base came to a wall or a pillar.
  */
-export function WorldPanel({ client, connected, active, nodes, onDevicesChanged, trialFiles = window.kairos?.trial }: WorldPanelProps) {
+export function WorldPanel({ client, connected, active, nodes, onDevicesChanged, trialFiles = window.kairos?.trial, onTested }: WorldPanelProps) {
   const [error, setError] = useState<string | null>(null);
   const onError = useCallback((message: string) => setError(message), []);
   const running = nodes !== null && hasWorld(nodes);
@@ -81,7 +83,7 @@ export function WorldPanel({ client, connected, active, nodes, onDevicesChanged,
   const pillars = knownPillars ?? [];
   const sensors = useMountedSensors(client, ultrasonics, lidars, reading);
   const [runs, restartRuns] = useRuns(client, bases, running);
-  const trials = useTrials(client, connected, nodes, running ? bases : [], restartRuns);
+  const trials = useTrials(client, connected, nodes, running ? bases : [], restartRuns, onTested);
   // Moving a pillar or a base during a trial would spoil the run.
   const canChange = connected && !trials.isRunning;
 

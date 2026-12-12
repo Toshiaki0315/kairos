@@ -1,10 +1,11 @@
 import { deviceNode, devicesFromGraph, hasSafetyController, SAFETY_CONTROLLER_DEVICE, WORLD_NODE } from '../ros/devices';
 import type { RosClient } from '../ros/types';
-import type { Condition } from './trial';
+import type { Condition, SensorFacts, TrialFacts } from './trial';
 
 export interface TrialConditions {
   /** To go with the results, and to notice when something is set differently. */
   conditions: Condition[];
+  facts: TrialFacts;
   /** How long (s) the sensors on the base can be silent at a time; a base that waits has not stopped. */
   silence: number;
 }
@@ -21,9 +22,9 @@ export async function readConditions(client: RosClient, nodes: readonly string[]
     return typeof value === 'number' ? value : 0;
   };
 
-  const controller = async (): Promise<Condition[]> => {
+  const controller = async (): Promise<{ conditions: Condition[]; threshold: number | null }> => {
     const node = `/${SAFETY_CONTROLLER_DEVICE}`;
-    const none: Condition[] = [['安全制御', 'なし']];
+    const none = { conditions: [['安全制御', 'なし']] satisfies Condition[], threshold: null };
     if (!hasSafetyController([...nodes])) return none;
     try {
       const [enabled, threshold, timeout, stopsOnSilence] = await Promise.all([
@@ -34,20 +35,12 @@ export async function readConditions(client: RosClient, nodes: readonly string[]
       ]);
       if (enabled === false) return none;
       const silence: Condition[] = stopsOnSilence === true ? [['1 つでも途切れたら', '止める']] : [];
-      return [
-        ['停止距離', `${threshold} cm`],
-        ['有効時間', `${timeout} 秒`],
-        ...silence,
-      ];
+      return { conditions: [['停止距離', `${threshold} cm`], ['有効時間', `${timeout} 秒`], ...silence], threshold };
     } catch {
       return none;
     }
   };
-  const limit = async (): Promise<Condition> => {
-    const value = await number(deviceNode('diff_drive', base), 'max_acceleration');
-    return ['加速の限界', value > 0 ? `${value} m/s²` : 'なし'];
-  };
-  const sensor = async (kind: 'ultrasonic' | 'lidar', name: string): Promise<{ condition: Condition; silence: number } | null> => {
+  const sensor = async (kind: 'ultrasonic' | 'lidar', name: string): Promise<{ condition: Condition; facts: SensorFacts } | null> => {
     const node = deviceNode(kind, name);
     if ((await client.getParameter(node, 'mount')) !== base) return null;
     const [delay, noise, dropout, duration, reading] = await Promise.all([
@@ -64,23 +57,25 @@ export async function readConditions(client: RosClient, nodes: readonly string[]
       const gap = duration > 0 ? `${duration} 秒ずつ` : '1 回分ずつ';
       traits.push(`欠測 ${Math.round(dropout * 100)}%（${gap}、${isSilent ? '届かない' : '何もないと読む'}）`);
     }
-    return { condition: [name, traits.join('・')], silence: dropout > 0 && isSilent ? duration : 0 };
+    return { condition: [name, traits.join('・')], facts: { kind, name, delay, dropout, dropoutDuration: duration, isSilent } };
   };
   const pillars = async (): Promise<Condition> => {
     const value = await client.getParameter(WORLD_NODE, 'pillars');
     return ['柱', Array.isArray(value) && value.length > 0 ? value.map((text) => `(${text})`).join(' ') : 'なし'];
   };
 
-  const [control, acceleration, posts, ...found] = await Promise.all([
+  const [control, maxAcceleration, posts, ...found] = await Promise.all([
     controller(),
-    limit(),
+    number(deviceNode('diff_drive', base), 'max_acceleration'),
     pillars(),
     ...ultrasonics.map((name) => sensor('ultrasonic', name).catch(() => null)),
     ...lidars.map((name) => sensor('lidar', name).catch(() => null)),
   ]);
   const sensors = found.filter((one) => one !== null);
+  const limit: Condition = ['加速の限界', maxAcceleration > 0 ? `${maxAcceleration} m/s²` : 'なし'];
   return {
-    conditions: [...control, acceleration, ...sensors.map(({ condition }) => condition), posts],
-    silence: Math.max(0, ...sensors.map(({ silence }) => silence)),
+    conditions: [...control.conditions, limit, ...sensors.map(({ condition }) => condition), posts],
+    facts: { threshold: control.threshold, maxAcceleration, sensors: sensors.map(({ facts }) => facts) },
+    silence: Math.max(0, ...sensors.map(({ facts }) => (facts.dropout > 0 && facts.isSilent ? facts.dropoutDuration : 0))),
   };
 }

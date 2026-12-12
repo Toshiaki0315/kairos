@@ -555,3 +555,61 @@ test('a motor given 2 s goes on after the controller stops, then stops by itself
   await expect(kairos.motorMotion('main')).toHaveText('信号なし');
   await expect(kairos.mission).toContainText('達成！');
 });
+
+test('the driving test sample solves the missions of the driving world, each by what it asks for', async ({ kairos }) => {
+  test.setTimeout(300_000);
+  await kairos.openMissions();
+  await kairos.selectMission('ぶつからない停止距離を見つける');
+  await kairos.button('サンプル「走行テスト」を開く').click();
+  await kairos.button('入れ替えて開く').click();
+  await expect(kairos.page.getByRole('status').first()).toContainText('サンプル「走行テスト」を読み込みました', { timeout: 30_000 });
+  const panel = await kairos.openTab('走行環境');
+  const trial = panel.getByRole('region', { name: '繰り返し試験' });
+  const begin = trial.getByRole('button', { name: '試験を始める' });
+
+  await kairos.setRange('しきい値', 60);
+  await trial.getByLabel('回数').fill('10');
+  await begin.click();
+  await expect(trial.getByRole('status')).toContainText('10 回中 10 回合格', { timeout: 120_000 });
+  await expect(kairos.mission).toContainText('達成！');
+
+  await kairos.selectMission('合格の割合が変わる境目を見る');
+  await expect(kairos.mission).toContainText('挑戦中');
+  await trial.getByRole('combobox', { name: '変えるもの' }).selectOption({ label: '停止距離' });
+  await trial.getByLabel('から（cm）').fill('20');
+  await trial.getByLabel('まで（cm）').fill('60');
+  await trial.getByLabel('きざみ（cm）').fill('40');
+  await trial.getByLabel('回数').fill('3');
+  await begin.click();
+  await expect(kairos.mission).toContainText('達成！', { timeout: 90_000 });
+
+  await kairos.selectMission('1 つでも途切れたら止める');
+  await kairos.addDevice('ultrasonic', 'rear');
+  await kairos.label('超音波距離センサー rear を載せる先').selectOption('rover');
+  await kairos.setRange('超音波距離センサー rear の取り付ける向き', 180);
+  await kairos.setRange('超音波距離センサー front の欠測', 100);
+  await kairos.button('最初の位置に戻す').click();
+  await expect(panel.getByRole('row', { name: /^rover/ })).toContainText('1 回', { timeout: 15_000 });
+  await expect(kairos.mission).toContainText('挑戦中');
+  await kairos.controller.getByRole('checkbox', { name: '1 つでも途切れたら止める' }).click();
+  await expect(kairos.mission).toContainText('達成！');
+});
+
+test('a short sensor timeout completes the mission with the sensor that keeps going silent', async ({ kairos, electronApp }) => {
+  test.setTimeout(300_000);
+  await kairos.openMissions();
+  await kairos.selectMission('途切れるセンサーでも止まる');
+  await chooseMenuItem(electronApp, 'sample-drive');
+  await expect(kairos.page.getByRole('status').first()).toContainText('サンプル「走行テスト」を読み込みました', { timeout: 30_000 });
+  await kairos.setRange('しきい値', 60);
+  await kairos.setRange('センサー値の有効時間', 0.3);
+  await kairos.setRange('超音波距離センサー front の欠測', 30);
+  await kairos.setRange('超音波距離センサー front の途切れる長さ', 1);
+  const trial = (await kairos.openTab('走行環境')).getByRole('region', { name: '繰り返し試験' });
+  await trial.getByLabel('回数').fill('10');
+  await trial.getByLabel('制限時間（秒）').fill('60');
+  await trial.getByRole('button', { name: '試験を始める' }).click();
+
+  await expect(trial.getByRole('status')).toContainText('10 回中 10 回合格', { timeout: 240_000 });
+  await expect(kairos.mission).toContainText('達成！');
+});

@@ -16,9 +16,10 @@ function setup(nodes = NODES) {
   client.params.set('/diff_drives/rover:max_acceleration', 0.5);
   const starts = vi.fn((_request: Record<string, unknown>) => ({ success: true, message: 'started' }));
   client.services.set('/world/start_run', starts);
+  const onTested = vi.fn();
   const save = vi.fn(async (_csv: string) => ({ ok: true as const, path: '/docs/lab.csv' }));
   const panel = (shown: string[] | null, connected = true) => (
-    <WorldPanel client={client} connected={connected} active nodes={shown} trialFiles={{ save }} />
+    <WorldPanel client={client} connected={connected} active nodes={shown} trialFiles={{ save }} onTested={onTested} />
   );
   const { rerender } = render(panel(nodes));
   /** Plays one run: the base drives until `stop`, and stands there until the run is over. */
@@ -33,7 +34,7 @@ function setup(nodes = NODES) {
       });
     }
   };
-  return { client, starts, save, drive, update: (shown: string[] | null, connected = true) => rerender(panel(shown, connected)) };
+  return { client, onTested, starts, save, drive, update: (shown: string[] | null, connected = true) => rerender(panel(shown, connected)) };
 }
 
 const section = () => within(screen.getByRole('region', { name: '繰り返し試験' }));
@@ -82,6 +83,24 @@ describe('the trial section of WorldPanel', () => {
     expect(rows.map((row) => within(row).getAllByRole('cell')[0].textContent)).toEqual(['合格', '衝突', 'すき間不足']);
     expect(starts).toHaveBeenCalledTimes(3);
     expect(section().queryByText(/95%/)).toBeNull();
+  });
+
+  it('tells of each test once, when it ended', async () => {
+    const { drive, onTested } = setup();
+    set('回数', '1');
+    await begin();
+    expect(onTested).not.toHaveBeenCalled();
+    await drive(0.9);
+    await settle();
+    expect(onTested).toHaveBeenCalledTimes(1);
+    expect(onTested.mock.calls[0][0]).toMatchObject({ state: 'done', runs: [{ verdict: 'pass' }], facts: { threshold: 42 } });
+
+    fireEvent.change(section().getByRole('combobox', { name: '変えるもの' }), { target: { value: 'threshold' } });
+    await begin();
+    fireEvent.click(button('中止'));
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(onTested).toHaveBeenCalledTimes(2);
+    expect(onTested.mock.calls[1][0]).toMatchObject({ state: 'stopped', parameter: 'threshold' });
   });
 
   it('says how little a full score proves', async () => {

@@ -5,6 +5,7 @@ import { TrialRunner } from './TrialRunner';
 
 const TRUTH = '/diff_drives/rover/ground_truth';
 const GAP = '/world/rover/clearance';
+const FACTS = { threshold: 20, maxAcceleration: 0.5, sensors: [] };
 const pose = (x: number) => ({ pose: { pose: { position: { x, y: 0, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 1 } } } });
 
 function setup(count = 3, read = async (): Promise<Condition[]> => [['停止距離', '20 cm']], silence = 0) {
@@ -16,7 +17,7 @@ function setup(count = 3, read = async (): Promise<Condition[]> => [['停止距�
   const runner = new TrialRunner(client, {
     id: 4,
     settings: { base: 'rover', count, minGap: 0, timeLimit: 20 },
-    readConditions: async () => ({ conditions: await read(), silence }),
+    readConditions: async () => ({ conditions: await read(), facts: FACTS, silence }),
     onChange: (trial) => seen.push(trial),
     onRunStart,
   });
@@ -139,7 +140,7 @@ describe('TrialRunner', () => {
     const { runner, last, drive } = setup();
     void runner.run();
     await drive(0.9);
-    expect(last().conditions).toEqual([['停止距離', '20 cm']]);
+    expect(last()).toMatchObject({ conditions: [['停止距離', '20 cm']], facts: FACTS });
     runner.stop('もういい');
 
     const slow = setup(3, () => new Promise(() => {}));

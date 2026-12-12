@@ -12,6 +12,7 @@ import { ServiceCaller } from './ServiceCaller';
 import { TfPanel } from './TfPanel';
 import { TimelinePanel } from './TimelinePanel';
 import { TopicInjector, type InjectorPreset } from './TopicInjector';
+import type { Tested } from './useTrials';
 import { WorldPanel } from './WorldPanel';
 
 type Tab =
@@ -59,6 +60,8 @@ export interface WorkbenchProps {
   historyOf?: (topic: string) => HistorySample[];
   /** Told of each service call that was answered in the service tab. */
   onServiceCalled?: (call: ServiceCall) => void;
+  /** Told of each trial and sweep in the driving world when it has ended. */
+  onTested?: (test: Tested) => void;
   /** Called after the driving world was started or ended, so the graph can be re-read right away. */
   onDevicesChanged?: () => void;
   /** Runs commands in the ROS 2 container; defaults to the one the KaiRos app provides. */
@@ -83,6 +86,7 @@ export function Workbench({
   now,
   historyOf,
   onServiceCalled,
+  onTested,
   onDevicesChanged,
   consoleApi = window.kairos?.console,
   nodeRunnerApi = window.kairos?.nodes,
@@ -119,7 +123,7 @@ export function Workbench({
         <Inspector topic={selectedTopic} stats={stats} now={now} historyOf={historyOf} onSendTo={sendTo} />
       </div>
       <div role="tabpanel" id="workbench-panel-world" aria-labelledby="workbench-tab-world" hidden={tab !== 'world'}>
-        <WorldPanel client={client} connected={connected} active={tab === 'world'} nodes={nodeNames} onDevicesChanged={onDevicesChanged} />
+        <WorldPanel client={client} connected={connected} active={tab === 'world'} nodes={nodeNames} onDevicesChanged={onDevicesChanged} onTested={onTested} />
       </div>
       <div role="tabpanel" id="workbench-panel-injector" aria-labelledby="workbench-tab-injector" hidden={tab !== 'injector'}>
         <TopicInjector client={client} connected={connected} topics={topics} preset={preset} />

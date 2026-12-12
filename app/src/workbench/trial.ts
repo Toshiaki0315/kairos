@@ -35,6 +35,28 @@ export interface TrialRun {
 /** What was set when the trial began: what it is called and its value, e.g. 停止距離, 20 cm. */
 export type Condition = [string, string];
 
+export interface SensorFacts {
+  kind: 'ultrasonic' | 'lidar';
+  name: string;
+  /** In s. */
+  delay: number;
+  /** The share of the readings that get lost, and how long (s) at a time. */
+  dropout: number;
+  dropoutDuration: number;
+  /** Whether nothing comes instead of a lost reading, rather than one of nothing there. */
+  isSilent: boolean;
+}
+
+/** What was set, as numbers: for the missions, which ask for some of it. */
+export interface TrialFacts {
+  /** The stop distance in cm; null without a controller that uses it. */
+  threshold: number | null;
+  /** In m/s²; 0 for no limit. */
+  maxAcceleration: number;
+  /** The sensors on the base. */
+  sensors: SensorFacts[];
+}
+
 /** The names of what is set differently in `now` than in `then`. */
 export function changedConditions(then: readonly Condition[], now: readonly Condition[]): string[] {
   const [before, after] = [new Map(then), new Map(now)];
@@ -46,6 +68,8 @@ export interface Trial {
   startedAt: Date;
   settings: TrialSettings;
   conditions: Condition[];
+  /** null until they were read. */
+  facts: TrialFacts | null;
   runs: TrialRun[];
   state: 'running' | 'done' | 'stopped';
   /** Why it was stopped. */

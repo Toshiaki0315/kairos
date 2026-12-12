@@ -3,6 +3,8 @@ import type { RosGraph } from '../ros/rosGraph';
 import { SAMPLES } from '../emulator/samples';
 import { deviceGraph } from '../test/rosGraphFixtures';
 import type { ParameterValue, ServiceCall } from '../ros/types';
+import type { Sweep } from '../workbench/sweep';
+import type { SensorFacts, Trial, TrialFacts, Verdict } from '../workbench/trial';
 import {
   EMERGENCY_STOP_TOPIC,
   MISSION_GROUPS,
@@ -34,6 +36,7 @@ function snapshot(
     staticFrames: new Map(),
     parameters: new Map(Object.entries(parameters)),
     serviceCalls,
+    tests: [],
     now: NOW,
   };
 }
@@ -80,7 +83,7 @@ function withDevices(graph: RosGraph, ...wiring: Wiring[]): RosGraph {
 const on = (data: boolean) => ({ data });
 
 describe('missions', () => {
-  it('are twenty-three, each with a goal, what it teaches and at least one hint', () => {
+  it('are twenty-seven, each with a goal, what it teaches and at least one hint', () => {
     expect(MISSIONS.map((m) => m.id)).toEqual([
       'add-sensor',
       'obstacle-stop',
@@ -105,6 +108,10 @@ describe('missions', () => {
       'sonar-stop',
       'quiet-sensor',
       'motor-timeout',
+      'run-passes',
+      'sweep-edge',
+      'dropout-stop',
+      'one-sensor-silent',
     ]);
     for (const mission of MISSIONS) {
       expect(mission.title).not.toBe('');
@@ -119,6 +126,10 @@ describe('missions', () => {
       ['car-early-brake', 'car'],
       ['amr-red-mark', 'amr'],
       ['drone-throttle', 'drone'],
+      ['run-passes', 'drive'],
+      ['sweep-edge', 'drive'],
+      ['dropout-stop', 'drive'],
+      ['one-sensor-silent', 'drive'],
     ]);
     for (const mission of MISSIONS.filter((m) => m.sample)) {
       expect(SAMPLES.map((s) => s.id)).toContain(mission.sample);
@@ -552,11 +563,12 @@ describe('missions', () => {
     ]);
   });
 
-  it('reads the safety controller\'s threshold and sensor_timeout while the controller runs, and each motor\'s cmd_timeout', () => {
+  it('reads the safety controller\'s threshold, sensor_timeout and stop_on_silence while the controller runs, and each motor\'s cmd_timeout', () => {
     const graph = deviceGraph(['front'], ['main']);
     expect(watchedParameters(graph)).toEqual([
       { node: '/safety_controller', name: 'threshold' },
       { node: '/safety_controller', name: 'sensor_timeout' },
+      { node: '/safety_controller', name: 'stop_on_silence' },
       { node: '/motors/main', name: 'cmd_timeout' },
     ]);
     expect(watchedParameters(withoutController(graph))).toEqual([{ node: '/motors/main', name: 'cmd_timeout' }]);
@@ -864,17 +876,158 @@ describe('service missions', () => {
   });
 });
 
+describe('missions in the driving world', () => {
+  const front: SensorFacts = { kind: 'ultrasonic', name: 'front', delay: 0.2, dropout: 0, dropoutDuration: 0, isSilent: true };
+  const lossy: SensorFacts = { ...front, dropout: 0.3, dropoutDuration: 1 };
+  const facts = (changes: Partial<TrialFacts> = {}): TrialFacts => ({ threshold: 60, maxAcceleration: 0.5, sensors: [front], ...changes });
+  const runs = (verdict: Verdict, count: number) => Array.from({ length: count }, () => ({ verdict, lowest: 0.1, seconds: 3 }));
+  const trial = (changes: Partial<Trial> = {}): Trial => ({
+    id: 1,
+    startedAt: new Date(0),
+    settings: { base: 'rover', count: 10, minGap: 0, timeLimit: 20 },
+    conditions: [],
+    facts: facts(),
+    runs: runs('pass', 10),
+    state: 'done',
+    reason: null,
+    ...changes,
+  });
+  const after = (...tests: (Trial | Sweep)[]): MissionSnapshot => ({ ...snapshot(deviceGraph([], [])), tests });
+
+  describe('run-passes', () => {
+    const done = (changes?: Partial<Trial>) => complete('run-passes', after(trial(changes)));
+
+    it('is complete once ten runs or more all passed', () => {
+      expect(done()).toBe(true);
+      expect(complete('run-passes', after())).toBe(false);
+      expect(done({ runs: runs('pass', 9) })).toBe(false);
+      expect(done({ runs: [...runs('pass', 10), ...runs('hit', 1)] })).toBe(false);
+      expect(done({ state: 'stopped' })).toBe(false);
+    });
+
+    it('needs the delay and the acceleration limit of the sample, as without them any distance would do', () => {
+      expect(done({ facts: facts({ maxAcceleration: 0 }) })).toBe(false);
+      expect(done({ facts: facts({ maxAcceleration: 1 }) })).toBe(false);
+      expect(done({ facts: facts({ sensors: [{ ...front, delay: 0 }] }) })).toBe(false);
+      expect(done({ facts: null })).toBe(false);
+    });
+  });
+
+  describe('sweep-edge', () => {
+    const sweep = (verdicts: [Verdict, number][], changes: Partial<Sweep> = {}): Sweep => ({
+      startedAt: new Date(0),
+      settings: trial().settings,
+      parameter: 'threshold',
+      values: verdicts.map((_, i) => i),
+      steps: verdicts.map(([verdict, count], i) => ({ value: i, trial: trial({ runs: runs(verdict, count) }) })),
+      state: 'done',
+      reason: null,
+      ...changes,
+    });
+    const done = (...args: Parameters<typeof sweep>) => complete('sweep-edge', after(sweep(...args)));
+
+    it('is complete once some distance hit and another passed every time, each tried three times', () => {
+      expect(done([['hit', 3], ['pass', 3]])).toBe(true);
+      expect(done([['pass', 3], ['pass', 3]])).toBe(false);
+      expect(done([['hit', 3], ['hit', 3]])).toBe(false);
+      expect(done([['hit', 3], ['pass', 2]])).toBe(false);
+    });
+
+    it('counts neither one that was stopped, nor one of the timeout, nor a trial', () => {
+      expect(done([['hit', 3], ['pass', 3]], { state: 'stopped' })).toBe(false);
+      expect(done([['hit', 3], ['pass', 3]], { parameter: 'sensor_timeout' })).toBe(false);
+      expect(complete('sweep-edge', after(trial()))).toBe(false);
+    });
+  });
+
+  describe('dropout-stop', () => {
+    const done = (changes: Partial<TrialFacts>, more: Partial<Trial> = {}) =>
+      complete('dropout-stop', after(trial({ facts: facts(changes), ...more })));
+
+    it('is complete once ten runs pass though 30% is lost for a second at a time', () => {
+      expect(done({ sensors: [lossy] })).toBe(true);
+      expect(done({ sensors: [lossy] }, { runs: [...runs('pass', 9), ...runs('hit', 1)] })).toBe(false);
+    });
+
+    it('needs the stop distance left at 60 cm or less, and the readings lost as asked', () => {
+      expect(done({ sensors: [lossy], threshold: 95 })).toBe(false);
+      expect(done({ sensors: [lossy], threshold: null })).toBe(false);
+      expect(done({ sensors: [front] })).toBe(false);
+      expect(done({ sensors: [{ ...lossy, dropout: 0.1 }] })).toBe(false);
+      expect(done({ sensors: [{ ...lossy, dropoutDuration: 0.5 }] })).toBe(false);
+      expect(done({ sensors: [{ ...lossy, isSilent: false }] })).toBe(false);
+    });
+
+    it('does not count a LiDAR, which the controller does not read, nor a second sensor that loses nothing', () => {
+      expect(done({ sensors: [front, { ...lossy, kind: 'lidar', name: 'top' }] })).toBe(false);
+      expect(done({ sensors: [lossy, { ...front, name: 'spare' }] })).toBe(false);
+      expect(done({ sensors: [lossy, { ...front, kind: 'lidar', name: 'top' }] })).toBe(true);
+    });
+  });
+
+  describe('one-sensor-silent', () => {
+    const FRONT = '/ultrasonics/front/range';
+    const REAR = '/ultrasonics/rear/range';
+    const CMD = '/diff_drives/rover/cmd_vel';
+    const bare = deviceGraph([], []);
+    const graph = withDevices(
+      { ...bare, nodes: bare.nodes.map((n) => (n.name === '/safety_controller' ? { ...n, publishing: [CMD], subscribing: [FRONT, REAR] } : n)) },
+      { name: '/ultrasonics/front', publishing: [FRONT] },
+      { name: '/ultrasonics/rear', publishing: [REAR] },
+      { name: '/diff_drives/rover', subscribing: [CMD] },
+    );
+    const range = (metres: number | null) => ({ range: metres });
+    const seen = { [FRONT]: stale(range(0.8)), [REAR]: fresh(range(2.9)), [CMD]: fresh(twist(0)) };
+    const stops = { '/safety_controller:stop_on_silence': true, '/safety_controller:threshold': 60 };
+    const done = (latest: Record<string, Sample> = {}, parameters: Record<string, ParameterValue> = {}) =>
+      complete('one-sensor-silent', snapshot(graph, { ...seen, ...latest }, { ...stops, ...parameters }));
+
+    it('is complete once a silent sensor stops the base though the other one sees far', () => {
+      expect(done()).toBe(true);
+      expect(done({ [REAR]: fresh(range(null)) })).toBe(true);
+    });
+
+    it('needs the controller to stop for it, and nothing else to have stopped the base', () => {
+      expect(done({}, { '/safety_controller:stop_on_silence': false })).toBe(false);
+      expect(done({ [CMD]: fresh(twist(0.5)) })).toBe(false);
+      expect(done({ [FRONT]: fresh(range(0.8)) })).toBe(false);
+      expect(done({ [REAR]: fresh(range(0.4)) })).toBe(false);
+      expect(done({ [REAR]: stale(range(2.9)) })).toBe(false);
+      expect(done({ [EMERGENCY_STOP_TOPIC]: fresh({ data: true }) })).toBe(false);
+    });
+
+    it('goes by what is set when the sensor was silent before the missions looked, but not by one just added', () => {
+      const unheard = { ...seen };
+      delete (unheard as Partial<typeof seen>)[FRONT];
+      const look = (dropout: number) =>
+        complete('one-sensor-silent', snapshot(graph, unheard, { ...stops, '/ultrasonics/front:dropout': dropout }));
+      expect(look(1)).toBe(true);
+      expect(look(0)).toBe(false);
+    });
+
+    it('reads what that takes', () => {
+      expect(watchedParameters(graph)).toEqual(
+        expect.arrayContaining([
+          { node: '/safety_controller', name: 'stop_on_silence' },
+          { node: '/ultrasonics/front', name: 'dropout' },
+        ]),
+      );
+    });
+  });
+});
+
 describe('MISSION_GROUPS', () => {
   it('puts every mission in one group, in the order of MISSIONS', () => {
     expect(MISSION_GROUPS.flatMap((g) => g.missions)).toEqual(MISSIONS.map((m) => m.id));
   });
 
-  it('follows the chapters of the slide deck\'s mission list', () => {
+  it('follows the chapters of the slide deck\'s mission list, and has one more for the driving world', () => {
     expect(MISSION_GROUPS.map((g) => [g.title, g.missions.length])).toEqual([
       ['トピックの基本', 5],
       ['デバイスを組み合わせる', 5],
       ['ワークベンチを使う', 7],
       ['サンプルと応用', 6],
+      ['走行環境で試す', 4],
     ]);
   });
 });

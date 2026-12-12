@@ -19,6 +19,7 @@ import { FIT_VIEW_OPTIONS, GRAPH_ARIA_LABELS, GraphZoomControls, MIN_ZOOM } from
 import { addPacket, prunePackets, type Packet } from './packets';
 import { TopicMonitor } from './TopicMonitor';
 import { useRefitOnResize } from './useRefitOnResize';
+import type { Tested } from '../workbench/useTrials';
 import { Workbench } from '../workbench/Workbench';
 
 const nodeTypes: NodeTypes = { rosNode: RosNodeCard, topic: TopicNodeCard };
@@ -46,6 +47,8 @@ export interface VisualizerPaneProps {
   onRewired?: () => void;
   /** Told of each service call that was answered in the workbench. */
   onServiceCalled?: (call: ServiceCall) => void;
+  /** Told of each trial and sweep in the driving world when it has ended. */
+  onTested?: (test: Tested) => void;
 }
 
 export function VisualizerPane({
@@ -54,6 +57,7 @@ export function VisualizerPane({
   connected = graph !== null,
   onRewired,
   onServiceCalled,
+  onTested,
 }: VisualizerPaneProps) {
   const model = useMemo(() => (graph ? buildGraph(graph) : EMPTY_MODEL), [graph]);
   const modelRef = useRef(model);
@@ -227,6 +231,7 @@ export function VisualizerPane({
         now={now}
         historyOf={(topic) => monitor.getHistory(topic, now)}
         onServiceCalled={onServiceCalled}
+        onTested={onTested}
         onDevicesChanged={onRewired}
       />
     </div>

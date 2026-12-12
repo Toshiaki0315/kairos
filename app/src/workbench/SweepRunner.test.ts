@@ -24,7 +24,7 @@ function setup(values = [20, 40, 60], count = 2) {
   });
   const seen: Sweep[] = [];
   const runner = new SweepRunner(client, {
-    settings: { base: 'rover', count, minGap: 0, timeLimit: 20 },
+    settings: { base: 'rover', count, minGap: 0, timeLimit: 20, goal: 'stop' },
     parameter: 'threshold',
     values,
     readConditions: () => readConditions(client, 'rover'),

@@ -60,36 +60,36 @@ describe('readConditions', () => {
   it('names what drives the base when that is not the safety controller, whose values then do not count', async () => {
     const fake = client({ '/safety_controller:threshold': 42, '/world:pillars': [] }, { ...DEVICES, '/my_stopper': [INPUT], '/safety_controller': ['/motors/main/cmd_vel'] });
 
-    const { conditions, facts, problem } = await readConditions(fake, 'rover');
+    const { conditions, facts, drivers } = await readConditions(fake, 'rover');
 
     expect(conditions[0]).toEqual(['制御', '/my_stopper']);
     expect(conditions.map(([name]) => name)).not.toContain('停止距離');
     expect(facts.threshold).toBeNull();
-    expect(problem).toBeNull();
+    expect(drivers).toEqual(['/my_stopper']);
   });
 
-  it('says what is wrong when nobody or more than one drives it, also from this window', async () => {
+  it('tells when nobody or more than one drives it, also from this window', async () => {
     const read = (nodes: Record<string, string[]>) => readConditions(client({ '/world:pillars': [] }, { ...DEVICES, ...nodes }), 'rover');
 
-    expect((await read({})).problem).toMatch(/指令を送るノードがありません/);
+    expect((await read({})).drivers).toEqual([]);
     expect((await read({})).conditions[0]).toEqual(['制御', 'なし']);
     const mixed = await read({ '/safety_controller': [INPUT], '/rosbridge_websocket': [INPUT] });
-    expect(mixed.problem).toMatch(/指令が混ざります（この画面のスライダーか「トピック送信」・安全制御）/);
+    expect(mixed.drivers).toEqual(['/rosbridge_websocket', '/safety_controller']);
     expect(mixed.conditions[0]).toEqual(['制御', 'この画面のスライダーか「トピック送信」・安全制御']);
   });
 
   it('takes a base driven from the command line for one that is driven', async () => {
     const fake = client({ '/world:pillars': [] }, { ...DEVICES, '/_ros2cli_4711': [INPUT] });
 
-    expect(await readConditions(fake, 'rover')).toMatchObject({ problem: null, conditions: expect.arrayContaining([['制御', 'ros2 コマンド']]) });
+    expect(await readConditions(fake, 'rover')).toMatchObject({ drivers: ['/_ros2cli_4711'], conditions: expect.arrayContaining([['制御', 'ros2 コマンド']]) });
   });
 
   it('looks at the topic the base listens to now', async () => {
     const fake = client({ '/diff_drives/rover:topic': '/teleop', '/world:pillars': [] }, { ...DEVICES, '/safety_controller': [INPUT], '/my_stopper': ['/teleop'] });
 
-    expect(await readConditions(fake, 'rover')).toMatchObject({ input: '/teleop', problem: null });
+    expect(await readConditions(fake, 'rover')).toMatchObject({ input: '/teleop', drivers: ['/my_stopper'] });
     fake.params.set('/diff_drives/rover:topic', '~/cmd_vel');
-    expect(await readConditions(fake, 'rover')).toMatchObject({ input: INPUT, problem: null });
+    expect(await readConditions(fake, 'rover')).toMatchObject({ input: INPUT, drivers: ['/safety_controller'] });
   });
 
   it('tells that one silent sensor stops the base, only when it does', async () => {

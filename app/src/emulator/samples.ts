@@ -13,6 +13,14 @@ export interface Sample {
 // Only type imports above: the main process reads the ids and titles for its menu too.
 const setup = (devices: SetupDevice[]): Setup => ({ format: 'kairos-setup', version: 1, devices });
 
+/** A base with a delayed sensor and a limited acceleration, in the room with a pillar ahead. */
+const ROVER_IN_ROOM: SetupDevice[] = [
+  { kind: 'ultrasonic', name: 'front', parameters: { mount: 'rover', delay: 0.2 } },
+  { kind: 'lidar', name: 'top', parameters: { mount: 'rover' } },
+  { kind: 'diff_drive', name: 'rover', parameters: { max_acceleration: 0.5 } },
+  { kind: 'world', name: 'world', parameters: { pillars: ['1.5, 0.0, 0.25'] } },
+];
+
 export const SAMPLES: readonly Sample[] = [
   {
     id: 'arm',
@@ -101,12 +109,13 @@ export const SAMPLES: readonly Sample[] = [
     title: '走行テスト',
     description:
       '柱のある部屋を、センサーの遅れ（0.2 秒）と加速の限界（0.5 m/s²）のある車体が走ります。下の「走行環境」タブで見てみましょう。安全制御の停止距離が 20 cm のままでは、止まりきれずに柱にぶつかります。停止距離を上げて「最初の位置に戻す」を押し、ぶつからない値を探してみましょう。見つけたら、「繰り返し試験」で、何回走らせてもぶつからないかを確かめましょう。',
-    setup: setup([
-      { kind: 'ultrasonic', name: 'front', parameters: { mount: 'rover', delay: 0.2 } },
-      { kind: 'lidar', name: 'top', parameters: { mount: 'rover' } },
-      { kind: 'diff_drive', name: 'rover', parameters: { max_acceleration: 0.5 } },
-      { kind: 'world', name: 'world', parameters: { pillars: ['1.5, 0.0, 0.25'] } },
-      { kind: 'controller', name: 'safety_controller', parameters: { threshold: 20 } },
-    ]),
+    setup: setup([...ROVER_IN_ROOM, { kind: 'controller', name: 'safety_controller', parameters: { threshold: 20 } }]),
+  },
+  {
+    id: 'own-control',
+    title: '自分の制御を試す',
+    description:
+      '「走行テスト」と同じ部屋と車体で、安全制御がないので、開いただけでは走りません。下の「ノード作成」タブで、ひな形「近づいたら止まる」を追加しましょう。次に「走行環境」タブの「繰り返し試験」で「動かすもの」に my_stopper を選び、回数を 10 にして始めると、書いたとおりに走ります。コードの STOP_M を小さくして、どこからぶつかるかも試してみましょう。',
+    setup: setup(ROVER_IN_ROOM),
   },
 ];

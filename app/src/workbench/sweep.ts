@@ -92,10 +92,10 @@ export function sweepCsv(sweep: Sweep): string {
     ...commonConditions(sweep),
     ...csvReason(sweep.reason),
     [],
-    [column, '回数', VERDICT_LABELS.pass, VERDICT_LABELS.hit, VERDICT_LABELS.near, VERDICT_LABELS.endless, VERDICT_LABELS.cut, '最小のすき間 (cm)'],
+    [column, '回数', VERDICT_LABELS.pass, VERDICT_LABELS.hit, VERDICT_LABELS.near, VERDICT_LABELS.endless, VERDICT_LABELS.halted, VERDICT_LABELS.cut, '最小のすき間 (cm)'],
     ...sweep.steps.map(({ value, trial }) => {
       const { passed, total, failures, lowest } = summarize(trial);
-      return [value, total, passed, failures.hit, failures.near, failures.endless, failures.cut, lowest === null ? '' : (lowest[0] * 100).toFixed(1)];
+      return [value, total, passed, failures.hit, failures.near, failures.endless, failures.halted, failures.cut, lowest === null ? '' : (lowest[0] * 100).toFixed(1)];
     }),
     [],
     [column, ...RUN_COLUMNS],

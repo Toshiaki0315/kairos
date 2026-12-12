@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
 import type { Condition, Trial } from './trial';
-import { TrialRunner } from './TrialRunner';
+import { TrialRunner, type NodeEnd, type TrialNode } from './TrialRunner';
 
 const TRUTH = '/diff_drives/rover/ground_truth';
 const GAP = '/world/rover/clearance';
@@ -9,7 +9,7 @@ const INPUT = '/diff_drives/rover/cmd_vel';
 const FACTS = { threshold: 20, maxAcceleration: 0.5, sensors: [] };
 const pose = (x: number) => ({ pose: { pose: { position: { x, y: 0, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 1 } } } });
 
-function setup(count = 3, read = async (): Promise<Condition[]> => [['停止距離', '20 cm']], silence = 0, problem: () => string | null = () => null) {
+function setup(count = 3, read = async (): Promise<Condition[]> => [['停止距離', '20 cm']], silence = 0, drivers: () => string[] = () => ['/safety_controller'], node?: TrialNode) {
   const client = new FakeRosClient();
   const starts = vi.fn(() => ({ success: true, message: 'started' }));
   client.services.set('/world/start_run', starts as () => { success: boolean; message: string });
@@ -17,8 +17,9 @@ function setup(count = 3, read = async (): Promise<Condition[]> => [['停止距�
   const onRunStart = vi.fn();
   const runner = new TrialRunner(client, {
     id: 4,
-    settings: { base: 'rover', count, minGap: 0, timeLimit: 20 },
-    readConditions: async () => ({ conditions: await read(), facts: FACTS, silence, input: INPUT, problem: problem() }),
+    settings: { base: 'rover', count, minGap: 0, timeLimit: 20, goal: 'stop' },
+    readConditions: async () => ({ conditions: await read(), facts: FACTS, silence, input: INPUT, drivers: drivers() }),
+    node,
     onChange: (trial) => seen.push(trial),
     onRunStart,
   });
@@ -184,22 +185,22 @@ describe('TrialRunner', () => {
   });
 
   it('does not start while the commands of two nodes get mixed, or nobody sends any', async () => {
-    const { runner, starts, last } = setup(3, undefined, 0, () => 'rover への指令が混ざります（A・B）');
+    const { runner, starts, last } = setup(3, undefined, 0, () => ['/a', '/b']);
 
     const ended = runner.run();
     await vi.advanceTimersByTimeAsync(400);
     await ended;
 
-    expect(last()).toMatchObject({ state: 'stopped', runs: [], reason: 'rover への指令が混ざります（A・B）' });
+    expect(last()).toMatchObject({ state: 'stopped', runs: [], reason: expect.stringContaining('rover への指令が混ざります（/a・/b）') });
     expect(starts).not.toHaveBeenCalled();
   });
 
   it('stops when another node begins to send on the way, and leaves that run out', async () => {
-    let problem: string | null = null;
-    const { runner, drive, last } = setup(3, undefined, 0, () => problem);
+    let drivers = ['/a'];
+    const { runner, drive, last } = setup(3, undefined, 0, () => drivers);
     const ended = runner.run();
     await drive(0.9);
-    problem = 'rover への指令が混ざります（A・B）';
+    drivers = ['/a', '/b'];
     await drive(0.9);
     await ended;
 
@@ -210,11 +211,11 @@ describe('TrialRunner', () => {
   });
 
   it('counts a run in which the node that drives the base went away as failed, and then stops', async () => {
-    let problem: string | null = null;
-    const { runner, drive, last, starts } = setup(3, undefined, 0, () => problem);
+    let drivers = ['/a'];
+    const { runner, drive, last, starts } = setup(3, undefined, 0, () => drivers);
     const ended = runner.run();
     await drive(0.9);
-    problem = 'rover に指令を送るノードがありません';
+    drivers = [];
     await drive(0.4, 5);
     await ended;
 
@@ -255,5 +256,187 @@ describe('TrialRunner', () => {
     expect(last()).toMatchObject({ state: 'stopped', runs: [] });
     expect(last().reason).toMatch(/動き出しません/);
     expect(starts).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('TrialRunner with a node that it starts for each run', () => {
+  beforeEach(() => void vi.useFakeTimers());
+  afterEach(() => void vi.useRealTimers());
+
+  /** A node that runs until it is stopped or the test ends it, and the order of what was done. */
+  function withNode(count: number, others: () => string[] = () => []) {
+    const done: string[] = [];
+    let finish: ((end: NodeEnd) => void) | null = null;
+    const node: TrialNode = {
+      name: 'my_stopper',
+      label: 'my_stopper（コード 3fa9c1）',
+      start: vi.fn(() => {
+        done.push('start');
+        return new Promise<NodeEnd>((resolve) => (finish = resolve));
+      }),
+      stop: vi.fn(async () => {
+        if (finish === null) return false;
+        done.push('stop');
+        end({ outcome: { ok: true, exitCode: null }, lastLine: '' });
+        return true;
+      }),
+    };
+    const end = (how: NodeEnd) => {
+      const resolve = finish;
+      finish = null;
+      resolve?.(how);
+    };
+    const test = setup(count, undefined, 0, () => [...others(), ...(finish === null ? [] : ['/stopper_of_mine'])], node);
+    test.starts.mockImplementation(() => {
+      done.push('start_run');
+      return { success: true, message: 'started' };
+    });
+    /** Breaks down, as a node does that raises an error. */
+    const crash = () => end({ outcome: { ok: true, exitCode: 1 }, lastLine: 'ValueError: boom' });
+    return { ...test, node, done, crash, end, isRunning: () => finish !== null };
+  }
+
+  it('starts it only after the base is back at the start, anew for each run, and leaves it stopped', async () => {
+    const { runner, drive, last, done, isRunning } = withNode(2);
+    const ended = runner.run();
+    await drive(0.9);
+    await drive(0.9);
+    await ended;
+
+    expect(last()).toMatchObject({ state: 'done', reason: null });
+    expect(last().runs.map((run) => run.verdict)).toEqual(['pass', 'pass']);
+    expect(done).toEqual(['start_run', 'start', 'stop', 'start_run', 'start', 'stop']);
+    expect(isRunning()).toBe(false);
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('names it among the conditions, whatever the node calls itself', async () => {
+    const { runner, drive, last } = withNode(1);
+    const ended = runner.run();
+    await drive(0.9);
+    await ended;
+
+    expect(last().conditions).toEqual([['制御', 'my_stopper（コード 3fa9c1）'], ['停止距離', '20 cm']]);
+  });
+
+  it('stops one that already runs, and waits until the graph has forgotten it', async () => {
+    const seen = ['/stopper_of_mine'];
+    const { runner, node, last, starts, drive } = withNode(1, () => seen);
+    void node.start();
+    const ended = runner.run();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(node.stop).toHaveBeenCalled();
+    expect(last()).toMatchObject({ state: 'running' });
+    expect(starts).not.toHaveBeenCalled();
+
+    seen.pop();
+    await drive(0.9);
+    await drive(0.9);
+    await ended;
+    expect(last()).toMatchObject({ state: 'done' });
+  });
+
+  it('does not start while another node drives the base, and says which', async () => {
+    const { runner, last, starts, node } = withNode(1, () => ['/safety_controller']);
+
+    const ended = runner.run();
+    await vi.advanceTimersByTimeAsync(400);
+    await ended;
+
+    expect(last().state).toBe('stopped');
+    expect(last().reason).toContain('rover への指令が混ざります（my_stopper・安全制御）');
+    expect(starts).not.toHaveBeenCalled();
+    expect(node.start).not.toHaveBeenCalled();
+  });
+
+  it('stops when another node begins to send on the way, and leaves that run out', async () => {
+    const others: string[] = [];
+    const { runner, drive, last, isRunning } = withNode(3, () => others);
+    const ended = runner.run();
+    await drive(0.9);
+    others.push('/safety_controller');
+    await drive(0.9);
+    await ended;
+
+    expect(last().reason).toContain('指令が混ざります');
+    expect(last().reason).toContain('数えていません');
+    expect(last().runs).toHaveLength(1);
+    expect(isRunning()).toBe(false);
+  });
+
+  it('fails a run in which it broke down, says how, and goes on with the next', async () => {
+    const { runner, client, drive, last, crash } = withNode(2);
+    const ended = runner.run();
+    await vi.advanceTimersByTimeAsync(400);
+    for (let x = 0; x < 0.4; x += 0.05) {
+      client.emit(INPUT, {});
+      client.emit(GAP, { data: 1.07 - x });
+      client.emit(TRUTH, pose(x));
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    crash();
+    for (let t = 0; t < 22; t++) {
+      client.emit(GAP, { data: 0.7 });
+      client.emit(TRUTH, pose(0.35));
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(last().runs).toMatchObject([{ verdict: 'cut', note: '終了コード 1: ValueError: boom' }]);
+
+    await drive(0.9);
+    await ended;
+
+    expect(last()).toMatchObject({ state: 'done', runs: [{ verdict: 'cut' }, { verdict: 'pass' }] });
+    expect(last().runs[1].note).toBeUndefined();
+  });
+
+  it('stops the trial when it ends before the base has set off, as it would each time', async () => {
+    const { runner, last, crash } = withNode(20);
+    const ended = runner.run();
+    await vi.advanceTimersByTimeAsync(600);
+
+    crash();
+    await ended;
+
+    expect(last()).toMatchObject({ state: 'stopped', runs: [] });
+    expect(last().reason).toBe('my_stopper が、車体が走り出す前に終わりました（終了コード 1: ValueError: boom）');
+  });
+
+  it('stops the trial when it cannot be started', async () => {
+    const { runner, last, end } = withNode(20);
+    const ended = runner.run();
+    await vi.advanceTimersByTimeAsync(400);
+
+    end({ outcome: { ok: false, error: 'The code is too long.' }, lastLine: '' });
+    await ended;
+
+    expect(last().reason).toContain('The code is too long.');
+  });
+
+  it('is stopped with the trial, and the trial is over only then', async () => {
+    const { runner, drive, node, isRunning } = withNode(3);
+    const ended = runner.run();
+    await drive(0.9);
+    expect(isRunning()).toBe(true);
+
+    runner.stop('中止しました');
+    await ended;
+
+    expect(node.stop).toHaveBeenCalled();
+    expect(isRunning()).toBe(false);
+  });
+
+  it('waits for its first command before the time counts', async () => {
+    const { runner, client, drive, last } = withNode(1);
+    const ended = runner.run();
+    for (let t = 0; t < 70; t++) {
+      client.emit(GAP, { data: 1.07 });
+      client.emit(TRUTH, pose(0));
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(last().state).toBe('running');
+    await drive(0.9);
+    await ended;
+
+    expect(last().runs[0].seconds).toBeLessThan(3);
   });
 });

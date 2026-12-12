@@ -63,6 +63,13 @@ export function nameProblem(scripts: readonly NodeScript[], id: string, name: st
   return null;
 }
 
+/** Six digits that tell one version of some code from another (FNV-1a, folded to 24 bits). */
+export function codeMark(code: string): string {
+  let hash = 0x811c9dc5;
+  for (const byte of new TextEncoder().encode(code)) hash = Math.imul(hash ^ byte, 0x01000193) >>> 0;
+  return ((hash >>> 24) ^ (hash & 0xffffff)).toString(16).padStart(6, '0');
+}
+
 export function serializeScripts(scripts: readonly NodeScript[]): string {
   return JSON.stringify(scripts.map(({ id, name, code }) => ({ id, name, code })));
 }

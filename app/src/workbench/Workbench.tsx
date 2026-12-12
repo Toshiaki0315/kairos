@@ -12,6 +12,7 @@ import { ServiceCaller } from './ServiceCaller';
 import { TfPanel } from './TfPanel';
 import { TimelinePanel } from './TimelinePanel';
 import { TopicInjector, type InjectorPreset } from './TopicInjector';
+import { useNodeScripts } from './useNodeScripts';
 import type { Tested } from './useTrials';
 import { WorldPanel } from './WorldPanel';
 
@@ -94,6 +95,7 @@ export function Workbench({
 }: WorkbenchProps) {
   const [tab, setTab] = useState<Tab>('inspector');
   const [preset, setPreset] = useState<InjectorPreset | null>(null);
+  const ownNodes = useNodeScripts(nodeRunnerApi);
 
   const sendTo = (topic: { name: string; type: string }) => {
     setPreset((prev) => ({ topic: topic.name, type: topic.type, seq: (prev?.seq ?? 0) + 1 }));
@@ -123,7 +125,7 @@ export function Workbench({
         <Inspector topic={selectedTopic} stats={stats} now={now} historyOf={historyOf} onSendTo={sendTo} />
       </div>
       <div role="tabpanel" id="workbench-panel-world" aria-labelledby="workbench-tab-world" hidden={tab !== 'world'}>
-        <WorldPanel client={client} connected={connected} active={tab === 'world'} nodes={nodeNames} onDevicesChanged={onDevicesChanged} onTested={onTested} />
+        <WorldPanel client={client} connected={connected} active={tab === 'world'} nodes={nodeNames} onDevicesChanged={onDevicesChanged} ownNodes={ownNodes} onTested={onTested} />
       </div>
       <div role="tabpanel" id="workbench-panel-injector" aria-labelledby="workbench-tab-injector" hidden={tab !== 'injector'}>
         <TopicInjector client={client} connected={connected} topics={topics} preset={preset} />
@@ -155,7 +157,7 @@ export function Workbench({
         <ConsolePanel api={consoleApi} connected={connected} />
       </div>
       <div role="tabpanel" id="workbench-panel-nodes" aria-labelledby="workbench-tab-nodes" hidden={tab !== 'nodes'}>
-        <NodeEditorPanel api={nodeRunnerApi} connected={connected} />
+        <NodeEditorPanel nodes={ownNodes} connected={connected} />
       </div>
     </section>
   );

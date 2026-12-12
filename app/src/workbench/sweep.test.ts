@@ -5,10 +5,10 @@ import type { Trial, Verdict } from './trial';
 const trial = (verdicts: Verdict[], lowest = 0.05): Trial => ({
   id: 1,
   startedAt: new Date(2026, 11, 12, 9, 5, 7),
-  settings: { base: 'rover', count: 3, minGap: 0, timeLimit: 20 },
+  settings: { base: 'rover', count: 3, minGap: 0, timeLimit: 20, goal: 'stop' },
   conditions: [['停止距離', '20 cm'], ['加速の限界', '0.5 m/s²']],
   facts: null,
-  runs: verdicts.map((verdict) => ({ verdict, lowest: verdict === 'hit' ? 0 : lowest, seconds: verdict === 'endless' ? null : 3.25 })),
+  runs: verdicts.map((verdict) => ({ verdict, lowest: verdict === 'hit' ? 0 : lowest, seconds: verdict === 'endless' ? null : 3.25, distance: 1 })),
   state: 'done',
   reason: null,
 });
@@ -52,7 +52,7 @@ describe('sweepCsv', () => {
   it('has what was set, a line per value, and a line per run', () => {
     const sweep: Sweep = {
       startedAt: new Date(2026, 11, 12, 9, 5, 7),
-      settings: { base: 'rover', count: 3, minGap: 0.02, timeLimit: 20 },
+      settings: { base: 'rover', count: 3, minGap: 0.02, timeLimit: 20, goal: 'stop' },
       parameter: 'threshold',
       values: [20, 60, 80],
       steps: [
@@ -73,11 +73,11 @@ describe('sweepCsv', () => {
     expect(lines).toContain('中止の理由,中止しました');
     // The swept value is in the lines below, not among what stayed the same.
     expect(lines).not.toContain('停止距離,20 cm');
-    expect(lines).toContain('停止距離 (cm),回数,合格,衝突,すき間不足,止まらない,指令が途切れた,最小のすき間 (cm)');
-    expect(lines).toContain('20,3,0,1,0,1,1,0.0');
-    expect(lines).toContain('60,3,2,0,1,0,0,7.0');
-    expect(lines).toContain('停止距離 (cm),回,結果,最小のすき間 (cm),止まるまで (秒)');
-    expect(lines).toContain('20,3,止まらない,5.0,');
-    expect(lines).toContain('60,1,合格,7.0,3.3');
+    expect(lines).toContain('停止距離 (cm),回数,合格,衝突,すき間不足,止まらない,止まった,指令が途切れた,最小のすき間 (cm)');
+    expect(lines).toContain('20,3,0,1,0,1,0,1,0.0');
+    expect(lines).toContain('60,3,2,0,1,0,0,0,7.0');
+    expect(lines).toContain('停止距離 (cm),回,結果,最小のすき間 (cm),止まるまで (秒),走った距離 (m),備考');
+    expect(lines).toContain('20,3,止まらない,5.0,,1.00,');
+    expect(lines).toContain('60,1,合格,7.0,3.3,1.00,');
   });
 });

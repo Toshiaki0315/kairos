@@ -5,6 +5,7 @@ import { SweepRunner } from './SweepRunner';
 import type { Trial, TrialSettings } from './trial';
 import { readConditions } from './trialConditions';
 import { TrialRunner } from './TrialRunner';
+import type { ClaimedNode } from './useNodeScripts';
 
 /** The trial shown, and those before it that it can be compared with. */
 const KEPT = 5;
@@ -17,7 +18,8 @@ export interface Trials {
   trials: Trial[];
   /** Whether one is going on, or about to. */
   isRunning: boolean;
-  start: (settings: TrialSettings) => Promise<void>;
+  /** With `node`, that one drives the base and is started anew for each run; otherwise what runs already. */
+  start: (settings: TrialSettings, node?: ClaimedNode) => Promise<void>;
   /** The last one that tried several values. */
   sweep: Sweep | null;
   /** Tries each value as often as `settings` say. */
@@ -64,8 +66,11 @@ export function useTrials(
   };
   const canStart = base === null && nodes !== null;
 
-  const start = async (settings: TrialSettings) => {
-    if (!canStart) return;
+  const start = async (settings: TrialSettings, node?: ClaimedNode) => {
+    if (!canStart) {
+      node?.release();
+      return;
+    }
     lastId.current += 1;
     const id = lastId.current;
     await carryOut<Trial>(
@@ -75,11 +80,13 @@ export function useTrials(
         new TrialRunner(client, {
           id,
           settings,
+          node,
           readConditions: () => readConditions(client, settings.base),
           onRunStart,
           onChange,
         }),
     );
+    node?.release();
   };
 
   const startSweep = async (settings: TrialSettings, parameter: SweepParameter, values: number[]) => {

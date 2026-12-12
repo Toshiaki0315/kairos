@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { failureBound, RunJudge, summarize, trialCsv, type Trial, type TrialRun, type TrialSettings } from './trial';
 
-const SETTINGS: TrialSettings = { base: 'rover', count: 3, minGap: 0.05, timeLimit: 20 };
+const SETTINGS: TrialSettings = { base: 'rover', count: 3, minGap: 0.05, timeLimit: 20, goal: 'stop' };
 const at = (x: number, y = 0, yaw = 0) => ({ x, y, yaw });
 
 /** Plays a run at 10 messages a second: the gap is 1.07 m less the way driven. Commands come until `silentFrom` (ms). */
@@ -38,7 +38,7 @@ describe('RunJudge', () => {
   it('fails a run at once when the base touches something', () => {
     const result = play(new RunJudge({ ...SETTINGS, minGap: 0 }, 0), [...ramp(1.1), ...still(1.1, 3)]);
 
-    expect(result!.run).toEqual({ verdict: 'hit', lowest: 0, seconds: 2.3 });
+    expect(result!.run).toEqual({ verdict: 'hit', lowest: 0, seconds: 2.3, distance: expect.closeTo(0.95) });
   });
 
   it('takes a gap of 0 for a hit even when no gap at all is asked for, and just above it for a pass', () => {
@@ -55,7 +55,7 @@ describe('RunJudge', () => {
       result = turning.gap(0.4, now) ?? turning.pose(at(Math.min(0.5, now / 2000), 0, now / 1000), now) ?? turning.tick(now);
     }
 
-    expect(result!.run).toEqual({ verdict: 'endless', lowest: 0.4, seconds: null });
+    expect(result!.run).toEqual({ verdict: 'endless', lowest: 0.4, seconds: null, distance: expect.closeTo(0.35) });
   });
 
   it('does not count a pause shorter than 2 s as the end', () => {
@@ -97,6 +97,91 @@ describe('RunJudge', () => {
     expect(play(new RunJudge(SETTINGS, 0, 1.5), drive, 2500)!.run!.verdict).toBe('cut');
   });
 
+  describe('when the base is to keep going', () => {
+    const GO: TrialSettings = { ...SETTINGS, timeLimit: 10, goal: 'go' };
+    /** Round in a circle of 0.5 m, 0.05 m each time. */
+    const circle = (judge: RunJudge, gap: number, silentFrom = Infinity) => {
+      for (let now = 100; ; now += 100) {
+        if (now < silentFrom) judge.command(now);
+        const angle = now / 1000;
+        const result = judge.gap(gap, now) ?? judge.pose(at(0.5 * Math.cos(angle), 0.5 * Math.sin(angle), angle), now) ?? judge.tick(now);
+        if (result) return { ...result, at: now };
+      }
+    };
+
+    it('passes a run that is still going when the time is up, and says how far it went', () => {
+      const result = circle(new RunJudge(GO, 0), 0.4);
+
+      expect(result).toMatchObject({ at: 10_000, run: { verdict: 'pass', seconds: null } });
+      // From 0.3 s on; what came before can be from the run before.
+      expect(result.run!.distance).toBeCloseTo(4.8, 0);
+    });
+
+    it('fails one that came too near on the way, or touched something', () => {
+      expect(circle(new RunJudge(GO, 0), 0.03).run!.verdict).toBe('near');
+      expect(circle(new RunJudge(GO, 0), 0)).toMatchObject({ at: 300, run: { verdict: 'hit' } });
+    });
+
+    it('fails one that stood for 2 s, whether told to or because no command came', () => {
+      const drive = [...ramp(0.5), ...still(0.5, 3)];
+
+      expect(play(new RunJudge(GO, 0), drive)!.run).toMatchObject({ verdict: 'halted', seconds: 1.1 });
+      expect(play(new RunJudge(GO, 0), drive, 1000)!.run).toMatchObject({ verdict: 'cut' });
+    });
+
+    it('does not pass one whose commands stopped just before the time was up', () => {
+      expect(circle(new RunJudge(GO, 0), 0.4, 8900).run!.verdict).toBe('cut');
+      expect(circle(new RunJudge(GO, 0), 0.4, 9200).run!.verdict).toBe('pass');
+    });
+  });
+
+  describe('when the node that drives the base is started with the run', () => {
+    const started = (settings = SETTINGS) => new RunJudge(settings, 0, 0, true);
+
+    it('counts the time from the first command, as the start of the node says nothing about it', () => {
+      const judge = started({ ...SETTINGS, timeLimit: 5 });
+      for (let now = 100; now <= 3000; now += 100) {
+        expect(judge.gap(1.07, now) ?? judge.pose(at(0), now) ?? judge.tick(now)).toBeNull();
+      }
+      judge.command(3000);
+      let result = null;
+      let now = 3000;
+      for (const x of [...ramp(0.9), ...still(0.9, 3)]) {
+        now += 100;
+        judge.command(now);
+        result ??= judge.gap(1.07 - x, now) ?? judge.pose(at(x), now) ?? judge.tick(now);
+      }
+
+      expect(result!.run).toMatchObject({ verdict: 'pass', seconds: 1.9 });
+    });
+
+    it('does not take the last commands of the run before for the first one', () => {
+      const judge = started();
+      judge.command(200);
+      expect(judge.tick(14_900)).toBeNull();
+    });
+
+    it('waits 15 s for the first command, and then ends the trial', () => {
+      const judge = started();
+
+      expect(judge.tick(14_900)).toBeNull();
+      expect(judge.tick(15_000)!.problem).toMatch(/rover への指令が.*15 秒.*届きません/);
+    });
+
+    it('fails a run that touches something even before the first command', () => {
+      expect(started().gap(0, 400)).toMatchObject({ run: { verdict: 'hit', seconds: 0 } });
+    });
+
+    it('gives the base 5 s from the first command to set off', () => {
+      const judge = started();
+      judge.command(4000);
+
+      expect(judge.tick(8900)).toBeNull();
+      expect(judge.hasSetOff).toBe(false);
+      expect(judge.tick(9000)!.problem).toMatch(/動き出しません/);
+    });
+  });
+
   it('ends the whole trial when the base does not set off, as the next runs would not either', () => {
     const result = play(new RunJudge(SETTINGS, 0), still(0.01, 8));
 
@@ -126,7 +211,7 @@ describe('RunJudge', () => {
   });
 });
 
-const run = (verdict: TrialRun['verdict'], lowest: number, seconds: number | null = 3): TrialRun => ({ verdict, lowest, seconds });
+const run = (verdict: TrialRun['verdict'], lowest: number, seconds: number | null = 3): TrialRun => ({ verdict, lowest, seconds, distance: 1.234 });
 const trial = (runs: TrialRun[], more: Partial<Trial> = {}): Trial => ({
   id: 1,
   startedAt: new Date(2026, 11, 12, 9, 5, 7),
@@ -143,11 +228,11 @@ describe('summarize', () => {
   it('counts the passes, the kinds of failure, and the span of the smallest gaps', () => {
     const runs = [run('pass', 0.07), run('hit', 0), run('hit', 0), run('near', 0.02), run('endless', 0.4, null), run('cut', 0.3)];
 
-    expect(summarize(trial(runs))).toEqual({ passed: 1, total: 6, failures: { hit: 2, near: 1, endless: 1, cut: 1 }, lowest: [0, 0.4] });
+    expect(summarize(trial(runs))).toEqual({ passed: 1, total: 6, failures: { hit: 2, near: 1, endless: 1, cut: 1, halted: 0 }, lowest: [0, 0.4], distance: [1.234, 1.234] });
   });
 
   it('has no span before the first run ended', () => {
-    expect(summarize(trial([]))).toEqual({ passed: 0, total: 0, failures: { hit: 0, near: 0, endless: 0, cut: 0 }, lowest: null });
+    expect(summarize(trial([]))).toEqual({ passed: 0, total: 0, failures: { hit: 0, near: 0, endless: 0, cut: 0, halted: 0 }, lowest: null, distance: null });
   });
 });
 
@@ -167,15 +252,23 @@ describe('trialCsv', () => {
       '車体,rover',
       '残すすき間 (cm),5',
       '制限時間 (秒),20',
+      '合格の条件,止まる',
       '停止距離,42 cm',
       '加速の限界,0.5 m/s²',
       '結果,2 回中 1 回合格',
       '中止の理由,"つながりが切れた, ""多分"""',
       '',
-      '回,結果,最小のすき間 (cm),止まるまで (秒)',
-      '1,合格,7.1,2.4',
-      '2,止まらない,40.0,',
+      '回,結果,最小のすき間 (cm),止まるまで (秒),走った距離 (m),備考',
+      '1,合格,7.1,2.4,1.23,',
+      '2,止まらない,40.0,,1.23,',
       '',
     ]);
+  });
+
+  it('says what the base was to do, and how the node of a run ended', () => {
+    const csv = trialCsv(trial([{ ...run('cut', 0.3), note: '終了コード 1' }], { settings: { ...SETTINGS, goal: 'go' } }));
+
+    expect(csv).toContain('合格の条件,走り続ける\r\n');
+    expect(csv).toContain('1,指令が途切れた,30.0,3.0,1.23,終了コード 1\r\n');
   });
 });

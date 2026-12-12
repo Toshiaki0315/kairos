@@ -1,15 +1,24 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { NodeRunnerApi } from '../../electron/ipc';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
 import { serveGraph } from '../ros/testing/serveGraph';
-import { WorldPanel } from './WorldPanel';
+import { codeMark } from './nodeScripts';
+import { STARTER_CODE } from './nodeTemplates';
+import { fakeNodeRunner } from './testing/fakeNodeRunner';
+import { useNodeScripts } from './useNodeScripts';
+import { WorldPanel, type WorldPanelProps } from './WorldPanel';
+
+function PanelWithNodes({ api, ...props }: WorldPanelProps & { api?: NodeRunnerApi }) {
+  return <WorldPanel {...props} ownNodes={useNodeScripts(api)} />;
+}
 
 const NODES = ['/device_manager', '/diff_drives/rover', '/safety_controller', '/world'];
 const INPUT = '/diff_drives/rover/cmd_vel';
 const pose = (x: number) => ({ pose: { pose: { position: { x, y: 0, z: 0 }, orientation: { x: 0, y: 0, z: 0, w: 1 } } } });
 
-function setup(nodes = NODES) {
+function setup(nodes = NODES, api?: NodeRunnerApi) {
   const client = new FakeRosClient();
   client.state = 'connected';
   serveGraph(client, { '/diff_drives/rover': [], '/safety_controller': [INPUT], '/world': [] });
@@ -22,7 +31,7 @@ function setup(nodes = NODES) {
   const onTested = vi.fn();
   const save = vi.fn(async (_csv: string) => ({ ok: true as const, path: '/docs/lab.csv' }));
   const panel = (shown: string[] | null, connected = true) => (
-    <WorldPanel client={client} connected={connected} active nodes={shown} trialFiles={{ save }} onTested={onTested} />
+    <PanelWithNodes api={api} client={client} connected={connected} active nodes={shown} trialFiles={{ save }} onTested={onTested} />
   );
   const { rerender } = render(panel(nodes));
   /** Plays one run: the base drives until `stop`, and stands there until the run is over. */
@@ -54,6 +63,7 @@ const begin = async () => {
 };
 
 describe('the trial section of WorldPanel', () => {
+  beforeEach(() => localStorage.clear());
   beforeEach(() => void vi.useFakeTimers({ shouldAdvanceTime: true }));
   afterEach(() => void vi.useRealTimers());
 
@@ -338,5 +348,104 @@ describe('the trial section of WorldPanel', () => {
     expect(within(section().getByRole('table', { name: '値ごとの結果' })).getAllByRole('row')).toHaveLength(2);
     expect(client.params.get('/safety_controller:threshold')).toBe(42);
     expect(button('試験を始める')).toBeEnabled();
+  });
+
+  const choose = (what: string, value: string) => fireEvent.change(section().getByRole('combobox', { name: what }), { target: { value } });
+
+  describe('with a node of one\'s own', () => {
+    /** Only the base and the node, which is in the graph while it runs. */
+    function withNode() {
+      const runner = fakeNodeRunner();
+      const test = setup(['/diff_drives/rover', '/world'], runner.api);
+      const devices = { '/diff_drives/rover': [], '/world': [] };
+      serveGraph(test.client, devices);
+      const run = vi.mocked(runner.api.run).getMockImplementation()!;
+      vi.mocked(runner.api.run).mockImplementation((name, code) => {
+        serveGraph(test.client, { ...devices, '/mine': [INPUT] });
+        return run(name, code);
+      });
+      vi.mocked(runner.api.stop).mockImplementation(async (name) => {
+        serveGraph(test.client, devices);
+        await runner.finish(name, { ok: true, exitCode: null });
+      });
+      return { ...test, ...runner };
+    }
+
+    it('can be picked by its name, and drives each run anew', async () => {
+      const { api, drive, onTested } = withNode();
+      const what = section().getByRole('combobox', { name: '動かすもの' });
+      expect(within(what).getAllByRole('option').map((option) => option.textContent)).toEqual(['いま動いている制御', 'my_node']);
+      choose('動かすもの', '1');
+      set('回数', '2');
+
+      await begin();
+      expect(what).toBeDisabled();
+      await drive(0.9);
+      await drive(0.9);
+      await settle();
+
+      expect(section().getByRole('status')).toHaveTextContent('2 回中 2 回合格');
+      expect(vi.mocked(api.run).mock.calls).toEqual([['my_node', STARTER_CODE], ['my_node', STARTER_CODE]]);
+      expect(api.stop).toHaveBeenCalledTimes(2);
+      expect(section().getByText(new RegExp(`制御 my_node（コード ${codeMark(STARTER_CODE)}）`))).toBeInTheDocument();
+      expect(onTested).toHaveBeenCalledTimes(1);
+      expect(button('試験を始める')).toBeEnabled();
+    });
+
+    it('says how it ended when it broke down before the base moved', async () => {
+      const { emit, finish } = withNode();
+      choose('動かすもの', '1');
+      await begin();
+
+      emit('my_node', 'SyntaxError: invalid syntax\n');
+      await finish('my_node', { ok: true, exitCode: 1 });
+      await settle();
+
+      expect(section().getByRole('status')).toHaveTextContent('my_node が、車体が走り出す前に終わりました（終了コード 1: SyntaxError: invalid syntax）');
+      expect(button('試験を始める')).toBeEnabled();
+    });
+
+    it('does not offer to vary what only the safety controller goes by', () => {
+      withNode();
+      vary('threshold');
+      expect(field('から（cm）')).toBeInTheDocument();
+
+      choose('動かすもの', '1');
+
+      expect(section().queryByRole('combobox', { name: '変えるもの' })).toBeNull();
+      expect(section().queryByRole('spinbutton', { name: 'から（cm）' })).toBeNull();
+      expect(button('試験を始める')).toBeEnabled();
+    });
+  });
+
+  it('has only what runs already to try outside the app', () => {
+    setup();
+
+    expect(section().queryByRole('combobox', { name: '動かすもの' })).toBeNull();
+  });
+
+  it('can ask the base to keep going instead, and then tells how far it went', async () => {
+    const { client, starts, save } = setup();
+    expect(section().getByRole('combobox', { name: '合格の条件' })).toHaveValue('stop');
+    choose('合格の条件', 'go');
+    set('回数', '1');
+    set('制限時間（秒）', '5');
+    await begin();
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    for (let t = 0; t < 60 && starts.mock.calls.length === 1; t++) {
+      await act(async () => {
+        client.emit(INPUT, {});
+        client.emit('/world/rover/clearance', { data: 0.4 });
+        client.emit('/diff_drives/rover/ground_truth', pose((t % 20 < 10 ? t % 10 : 10 - (t % 10)) * 0.05));
+        await vi.advanceTimersByTimeAsync(100);
+      });
+    }
+
+    expect(section().getByRole('status')).toHaveTextContent('1 回中 1 回合格');
+    expect(section().getByRole('status')).toHaveTextContent(/走った距離 2\.\d〜2\.\d m/);
+    expect(within(section().getByRole('table', { name: '回ごとの結果' })).getByRole('row', { name: /^1/ })).toHaveTextContent(/合格40\.0 cm—2\.\d m/);
+    fireEvent.click(button('CSV で保存'));
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    expect(save.mock.calls[0][0]).toContain('合格の条件,走り続ける');
   });
 });

@@ -1,7 +1,20 @@
 import { useState } from 'react';
 import type { TrialFileApi } from '../../electron/ipc';
 import { errorMessage } from '../emulator/errors';
-import { failureBound, summarize, timeOfDay, trialCsv, VERDICT_LABELS, type Trial, type TrialSettings } from './trial';
+import { SweepResult } from './SweepResult';
+import { SWEEPS, sweepCsv, sweepValues, type SweepParameter } from './sweep';
+import {
+  conditionsText,
+  failureBound,
+  failuresText,
+  inCm,
+  summarize,
+  timeOfDay,
+  trialCsv,
+  VERDICT_LABELS,
+  type Trial,
+  type TrialSettings,
+} from './trial';
 import type { Trials } from './useTrials';
 
 export interface TrialSectionProps {
@@ -19,19 +32,33 @@ const FIELDS = [
 ] as const;
 type Drafts = Record<(typeof FIELDS)[number]['key'], string>;
 
-const inCm = (metres: number) => (metres * 100).toFixed(1);
+/** How the values to try are given, as typed. */
+interface SweepDraft {
+  from: string;
+  to: string;
+  step: string;
+}
+const SWEEP_FIELDS = [
+  ['from', 'から'],
+  ['to', 'まで'],
+  ['step', 'きざみ'],
+] as const;
+const SWEEP_DRAFTS: Record<SweepParameter, SweepDraft> = {
+  threshold: { from: '20', to: '70', step: '10' },
+  sensor_timeout: { from: '0.2', to: '1', step: '0.2' },
+};
+/** About how long (s) a run takes, with the wait until the base has surely stopped. */
+const RUN_S = 6;
+
+/** A field that was cleared is no number, rather than 0. */
+const numberOf = (text: string) => (text.trim() === '' ? Number.NaN : Number(text));
 const span = ({ lowest }: ReturnType<typeof summarize>) => (lowest === null ? '—' : `${inCm(lowest[0])}〜${inCm(lowest[1])} cm`);
-const conditionsOf = (trial: Trial) =>
-  trial.conditions
-    .filter(([name]) => name !== '柱')
-    .map(([name, value]) => `${name} ${value}`)
-    .join('・');
 
 /** What came of a trial, or how far it is. */
 function Result({ trial }: { trial: Trial }) {
   const summary = summarize(trial);
-  const { passed, total, failures } = summary;
-  const kinds = (['hit', 'near', 'endless'] as const).filter((kind) => failures[kind] > 0).map((kind) => `${VERDICT_LABELS[kind]} ${failures[kind]} 回`);
+  const { passed, total } = summary;
+  const failures = failuresText(summary);
   return (
     <div role="status" className="trial-result">
       {trial.state === 'running' && (
@@ -46,7 +73,7 @@ function Result({ trial }: { trial: Trial }) {
             {total} 回中 {passed} 回合格
           </p>
           <p>
-            {kinds.length > 0 && `${kinds.join('・')}。`}最小のすき間 {span(summary)}
+            {failures && `${failures}。`}最小のすき間 {span(summary)}
           </p>
         </>
       )}
@@ -58,8 +85,10 @@ function Result({ trial }: { trial: Trial }) {
  * Repeats the run in the driving world and counts how often the base stops without hitting
  * anything. Each run starts a little differently; see docs/TRIAL_SPEC.md for why.
  */
-export function TrialSection({ trials: { trials, isRunning, start, stop }, bases, connected, files }: TrialSectionProps) {
+export function TrialSection({ trials: { trials, sweep, isRunning, start, startSweep, stop }, bases, connected, files }: TrialSectionProps) {
   const [drafts, setDrafts] = useState<Drafts>({ count: '20', gapCm: '0', timeLimit: '20' });
+  const [parameter, setParameter] = useState<SweepParameter | null>(null);
+  const [sweepDrafts, setSweepDrafts] = useState(SWEEP_DRAFTS);
   const [picked, setPicked] = useState<string | null>(null);
   const [saved, setSaved] = useState<{ text: string; failed: boolean } | null>(null);
   const [trial, ...before] = trials;
@@ -68,6 +97,10 @@ export function TrialSection({ trials: { trials, isRunning, start, stop }, bases
     const value = Number(drafts[key]);
     return drafts[key].trim() !== '' && value >= min && value <= max && (key !== 'count' || Number.isInteger(value));
   });
+  const draft = parameter === null ? null : sweepDrafts[parameter];
+  const values = parameter === null || draft === null ? null : sweepValues(parameter, numberOf(draft.from), numberOf(draft.to), numberOf(draft.step));
+  const runs = (values?.length ?? 0) * Number(drafts.count);
+  const shownSweep = parameter !== null && sweep?.parameter === parameter ? sweep : null;
   const passedAll = trial?.state === 'done' && trial.runs.every((run) => run.verdict === 'pass');
 
   const begin = () => {
@@ -78,19 +111,35 @@ export function TrialSection({ trials: { trials, isRunning, start, stop }, bases
       minGap: Number(drafts.gapCm) / 100,
       timeLimit: Number(drafts.timeLimit),
     };
-    void start(settings);
+    if (parameter === null) void start(settings);
+    else if (values !== null) void startSweep(settings, parameter, values);
   };
-  const save = async () => {
+  const save = async (csv: string) => {
     if (!files) return;
     setSaved(null);
     try {
-      const result = await files.save(trialCsv(trial));
+      const result = await files.save(csv);
       if (result.ok) setSaved({ text: `保存しました: ${result.path.split(/[\\/]/).pop()}`, failed: false });
       else if ('error' in result) setSaved({ text: `保存できません: ${result.error}`, failed: true });
     } catch (e) {
       setSaved({ text: `保存できません: ${errorMessage(e)}`, failed: true });
     }
   };
+
+  const saving = (csv: () => string) => (
+    <>
+      {files && (
+        <button type="button" onClick={() => void save(csv())}>
+          CSV で保存
+        </button>
+      )}
+      {saved && (
+        <p role={saved.failed ? 'alert' : undefined} className={saved.failed ? 'error-message' : 'device-note'}>
+          {saved.text}
+        </p>
+      )}
+    </>
+  );
 
   return (
     <section className="trial" aria-label="繰り返し試験">
@@ -123,17 +172,71 @@ export function TrialSection({ trials: { trials, isRunning, start, stop }, bases
             />
           </label>
         ))}
+        <label>
+          変えるもの
+          <select
+            aria-label="変えるもの"
+            value={parameter ?? ''}
+            disabled={isRunning}
+            onChange={(e) => {
+              setSaved(null);
+              setParameter(e.target.value === '' ? null : (e.target.value as SweepParameter));
+            }}
+          >
+            <option value="">なし（いまの設定で試す）</option>
+            {Object.entries(SWEEPS).map(([key, { label }]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </label>
+        {parameter !== null &&
+          draft !== null &&
+          SWEEP_FIELDS.map(([key, name]) => {
+            const { unit, min, max, step } = SWEEPS[parameter];
+            const label = `${name}（${unit}）`;
+            return (
+              <label key={key}>
+                {label}
+                <input
+                  type="number"
+                  aria-label={label}
+                  min={key === 'step' ? step : min}
+                  max={max}
+                  step={step}
+                  value={draft[key]}
+                  disabled={isRunning}
+                  onChange={(e) => setSweepDrafts({ ...sweepDrafts, [parameter]: { ...draft, [key]: e.target.value } })}
+                />
+              </label>
+            );
+          })}
         {isRunning ? (
           <button type="button" onClick={stop}>
             中止
           </button>
         ) : (
-          <button type="button" disabled={!connected || base === undefined || !isValid} onClick={begin}>
+          <button type="button" disabled={!connected || base === undefined || !isValid || (parameter !== null && values === null)} onClick={begin}>
             試験を始める
           </button>
         )}
       </div>
-      {trial && (
+      {parameter !== null && !isRunning && (
+        <p className="device-note">
+          {values === null
+            ? `${SWEEPS[parameter].label}は ${SWEEPS[parameter].min}〜${SWEEPS[parameter].max} ${SWEEPS[parameter].unit}の間で、小さいほうから 2〜20 通りになるように決めてください。`
+            : isValid &&
+              `${values.length} 通り × ${drafts.count} 回 = ${runs} 回。およそ ${Math.max(1, Math.round((runs * RUN_S) / 60))} 分かかる。終わったら、いまの${SWEEPS[parameter].label}に戻す。`}
+        </p>
+      )}
+      {shownSweep && (
+        <>
+          <SweepResult sweep={shownSweep} />
+          {shownSweep.state !== 'running' && shownSweep.steps.length > 0 && saving(() => sweepCsv(shownSweep))}
+        </>
+      )}
+      {parameter === null && trial && (
         <>
           <Result trial={trial} />
           {passedAll && (
@@ -142,7 +245,7 @@ export function TrialSection({ trials: { trials, isRunning, start, stop }, bases
               の確かさ）。シミュレーションの中での割合で、実機のものではない。
             </p>
           )}
-          <p className="device-note">{conditionsOf(trial)}</p>
+          <p className="device-note">{conditionsText(trial.conditions)}</p>
           {trial.runs.length > 0 && (
             <div className="trial-runs">
               <table className="world-results" aria-label="回ごとの結果">
@@ -167,19 +270,10 @@ export function TrialSection({ trials: { trials, isRunning, start, stop }, bases
               </table>
             </div>
           )}
-          {files && trial.state !== 'running' && trial.runs.length > 0 && (
-            <button type="button" onClick={() => void save()}>
-              CSV で保存
-            </button>
-          )}
-          {saved && (
-            <p role={saved.failed ? 'alert' : undefined} className={saved.failed ? 'error-message' : 'device-note'}>
-              {saved.text}
-            </p>
-          )}
+          {trial.state !== 'running' && trial.runs.length > 0 && saving(() => trialCsv(trial))}
         </>
       )}
-      {before.length > 0 && (
+      {parameter === null && before.length > 0 && (
         <table className="world-results trial-before" aria-label="これまでの試験">
           <thead>
             <tr>
@@ -195,7 +289,7 @@ export function TrialSection({ trials: { trials, isRunning, start, stop }, bases
                 <tr key={old.id}>
                   <th scope="row">
                     {timeOfDay(old.startedAt)}
-                    <span className="trial-conditions">{conditionsOf(old)}</span>
+                    <span className="trial-conditions">{conditionsText(old.conditions)}</span>
                   </th>
                   <td>
                     {summary.passed} / {summary.total}

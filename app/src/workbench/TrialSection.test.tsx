@@ -58,7 +58,8 @@ describe('the trial section of WorldPanel', () => {
     expect(field('回数')).toHaveValue(20);
     expect(field('残すすき間（cm）')).toHaveValue(0);
     expect(field('制限時間（秒）')).toHaveValue(20);
-    expect(section().queryByRole('combobox')).toBeNull();
+    expect(section().queryByRole('combobox', { name: '車体' })).toBeNull();
+    expect(section().getByRole('combobox', { name: '変えるもの' })).toHaveValue('');
   });
 
   it('repeats the run, and says how many passed and why the others did not', async () => {
@@ -205,6 +206,111 @@ describe('the trial section of WorldPanel', () => {
     set('回数', '');
     expect(button('試験を始める')).toBeDisabled();
     set('回数', '100');
+    expect(button('試験を始める')).toBeEnabled();
+  });
+
+  const vary = (what: string) => fireEvent.change(section().getByRole('combobox', { name: '変えるもの' }), { target: { value: what } });
+
+  it('offers to vary what the controller goes by, and says how long that takes', () => {
+    setup();
+    expect(section().queryByRole('spinbutton', { name: 'から（cm）' })).toBeNull();
+
+    vary('threshold');
+    set('から（cm）', '20');
+    set('まで（cm）', '60');
+    set('きざみ（cm）', '10');
+    expect(section().getByText(/5 通り × 20 回 = 100 回。およそ 10 分/)).toBeInTheDocument();
+    expect(button('試験を始める')).toBeEnabled();
+    set('きざみ（cm）', '1');
+    expect(section().getByText(/2〜20 通り/)).toBeInTheDocument();
+    expect(button('試験を始める')).toBeDisabled();
+
+    vary('sensor_timeout');
+    expect(field('から（秒）')).toBeInTheDocument();
+    expect(button('試験を始める')).toBeEnabled();
+  });
+
+  it('tries one value after the other, and shows how many runs pass with each', async () => {
+    const { drive, client, save } = setup();
+    vary('threshold');
+    set('から（cm）', '20');
+    set('まで（cm）', '60');
+    set('きざみ（cm）', '40');
+    set('回数', '2');
+
+    await begin();
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(section().getByRole('status')).toHaveTextContent('停止距離 20 cm（1 / 2 通り目）・1 / 2 回目');
+    expect(screen.getByRole('button', { name: '最初の位置に戻す' })).toBeDisabled();
+    expect(section().getByRole('combobox', { name: '変えるもの' })).toBeDisabled();
+    await drive(1.1);
+    await drive(1.1);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    expect(section().getByRole('status')).toHaveTextContent('停止距離 60 cm（2 / 2 通り目）');
+    await drive(0.9);
+    await drive(0.9);
+    await settle();
+
+    const rows = within(section().getByRole('table', { name: '値ごとの結果' })).getAllByRole('row').slice(1);
+    expect(rows.map((row) => row.textContent)).toEqual([
+      expect.stringMatching(/^20 cm0 \/ 20〜66%衝突 2 回0\.0/),
+      expect.stringMatching(/^60 cm2 \/ 234〜100%—17\.0/),
+    ]);
+    expect(section().getByRole('status')).toHaveTextContent('すべて合格した値: 60 cm');
+    expect(section().getByRole('figure', { name: '停止距離と合格の割合' })).toBeInTheDocument();
+    expect(section().getByText(/有効時間 1 秒・加速の限界 0\.5 m\/s²/)).not.toHaveTextContent('停止距離');
+    expect(client.params.get('/safety_controller:threshold')).toBe(42);
+    expect(button('試験を始める')).toBeEnabled();
+
+    fireEvent.click(button('CSV で保存'));
+    await waitFor(() => expect(section().getByText('保存しました: lab.csv')).toBeInTheDocument());
+    expect(save.mock.calls[0][0]).toContain('変えたもの,停止距離 (cm)');
+
+    // Trials of one setting are kept apart from it.
+    vary('');
+    expect(section().queryByRole('table')).toBeNull();
+    vary('threshold');
+    expect(section().getByRole('table', { name: '値ごとの結果' })).toBeInTheDocument();
+  });
+
+  it('tells the values apart when pointed at in the chart', async () => {
+    const { drive } = setup();
+    vary('threshold');
+    set('から（cm）', '20');
+    set('まで（cm）', '60');
+    set('きざみ（cm）', '40');
+    set('回数', '1');
+    await begin();
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    await drive(1.1);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    await drive(0.9);
+    await settle();
+
+    const columns = section().getAllByTestId('sweep-column');
+    expect(columns).toHaveLength(2);
+    fireEvent.mouseEnter(columns[1]);
+    expect(section().getByTestId('chart-tooltip')).toHaveTextContent('60 cm');
+    expect(section().getByTestId('chart-tooltip')).toHaveTextContent('1 / 1');
+    fireEvent.mouseLeave(columns[1]);
+    expect(section().queryByTestId('chart-tooltip')).toBeNull();
+  });
+
+  it('can be stopped while it varies, says why, and keeps what it has', async () => {
+    const { drive, client } = setup();
+    vary('threshold');
+    set('回数', '1');
+    await begin();
+    await act(() => vi.advanceTimersByTimeAsync(400));
+    await drive(0.9);
+    await act(() => vi.advanceTimersByTimeAsync(400));
+
+    fireEvent.click(button('中止'));
+    await settle();
+
+    expect(section().getByRole('status')).toHaveTextContent('中止しました');
+    expect(within(section().getByRole('table', { name: '値ごとの結果' })).getAllByRole('row')).toHaveLength(2);
+    expect(client.params.get('/safety_controller:threshold')).toBe(42);
     expect(button('試験を始める')).toBeEnabled();
   });
 });

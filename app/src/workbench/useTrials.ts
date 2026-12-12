@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RosClient } from '../ros/types';
+import type { Sweep, SweepParameter } from './sweep';
+import { SweepRunner } from './SweepRunner';
 import type { Trial, TrialSettings } from './trial';
 import { readConditions } from './trialConditions';
 import { TrialRunner } from './TrialRunner';
@@ -13,6 +15,10 @@ export interface Trials {
   /** Whether one is going on, or about to. */
   isRunning: boolean;
   start: (settings: TrialSettings) => Promise<void>;
+  /** The last one that tried several values. */
+  sweep: Sweep | null;
+  /** Tries each value as often as `settings` say. */
+  startSweep: (settings: TrialSettings, parameter: SweepParameter, values: number[]) => Promise<void>;
   stop: () => void;
 }
 
@@ -29,8 +35,9 @@ export function useTrials(
   onRunStart: () => void,
 ): Trials {
   const [trials, setTrials] = useState<Trial[]>([]);
+  const [sweep, setSweep] = useState<Sweep | null>(null);
   const [base, setBase] = useState<string | null>(null);
-  const runner = useRef<TrialRunner | null>(null);
+  const runner = useRef<TrialRunner | SweepRunner | null>(null);
   const lastId = useRef(0);
   /** The newest graph there was, for a trial that began with an older one. */
   const known = useRef<readonly string[]>([]);
@@ -38,22 +45,44 @@ export function useTrials(
     if (nodes !== null) known.current = nodes;
   }, [nodes]);
 
-  const start = async (settings: TrialSettings) => {
-    if (base !== null || nodes === null) return;
-    lastId.current += 1;
-    const id = lastId.current;
-    const current = new TrialRunner(client, {
-      id,
-      settings,
-      readConditions: () => readConditions(client, known.current, settings.base),
-      onRunStart,
-      onChange: (trial) => setTrials((before) => [trial, ...before.filter((other) => other.id !== id)].slice(0, KEPT)),
-    });
-    runner.current = current;
+  const carryOut = async (settings: TrialSettings, next: TrialRunner | SweepRunner) => {
+    runner.current = next;
     setBase(settings.base);
-    await current.run();
+    await next.run();
     runner.current = null;
     setBase(null);
+  };
+  const canStart = base === null && nodes !== null;
+
+  const start = async (settings: TrialSettings) => {
+    if (!canStart) return;
+    lastId.current += 1;
+    const id = lastId.current;
+    await carryOut(
+      settings,
+      new TrialRunner(client, {
+        id,
+        settings,
+        readConditions: () => readConditions(client, known.current, settings.base),
+        onRunStart,
+        onChange: (trial) => setTrials((before) => [trial, ...before.filter((other) => other.id !== id)].slice(0, KEPT)),
+      }),
+    );
+  };
+
+  const startSweep = async (settings: TrialSettings, parameter: SweepParameter, values: number[]) => {
+    if (!canStart) return;
+    await carryOut(
+      settings,
+      new SweepRunner(client, {
+        settings,
+        parameter,
+        values,
+        readConditions: () => readConditions(client, known.current, settings.base),
+        onRunStart,
+        onChange: setSweep,
+      }),
+    );
   };
 
   const lost =
@@ -64,5 +93,5 @@ export function useTrials(
   useEffect(() => () => runner.current?.stop('閉じました'), [client]);
 
   const stop = useCallback(() => runner.current?.stop('中止しました'), []);
-  return { trials, isRunning: base !== null, start, stop };
+  return { trials, isRunning: base !== null, start, sweep, startSweep, stop };
 }

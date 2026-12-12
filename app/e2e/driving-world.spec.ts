@@ -227,3 +227,30 @@ test('a front sensor gone silent: the rear one alone lets the base hit the pilla
   await expect(result).toContainText('2 回中 2 回合格', { timeout: 60_000 });
   await expect(trial.getByText(/有効時間 1 秒・1 つでも途切れたら 止める/).first()).toBeVisible();
 });
+
+test('the stop distance is varied by itself: no run passes with 20 cm, all do with 60 cm, and the old one is back after that', async ({ kairos, electronApp }) => {
+  test.setTimeout(120_000);
+  await chooseMenuItem(electronApp, 'sample-drive');
+  await expect(kairos.page.getByRole('status').first()).toHaveText('サンプル「走行テスト」を読み込みました（デバイス 5 台）', { timeout: 30_000 });
+  await kairos.setRange('しきい値', 35);
+  const panel = await kairos.openTab('走行環境');
+  const trial = panel.getByRole('region', { name: '繰り返し試験' });
+  const result = trial.getByRole('status');
+
+  await trial.getByRole('combobox', { name: '変えるもの' }).selectOption({ label: '停止距離' });
+  await trial.getByLabel('から（cm）').fill('20');
+  await trial.getByLabel('まで（cm）').fill('60');
+  await trial.getByLabel('きざみ（cm）').fill('40');
+  await trial.getByLabel('回数').fill('2');
+  await trial.getByRole('button', { name: '試験を始める' }).click();
+  await expect(result).toContainText('停止距離 60 cm（2 / 2 通り目）', { timeout: 60_000 });
+  await expect(result).toContainText('すべて合格した値: 60 cm', { timeout: 60_000 });
+  const rows = trial.getByRole('table', { name: '値ごとの結果' }).getByRole('row');
+  await expect(rows.nth(1)).toContainText('0 / 2');
+  await expect(rows.nth(1)).toContainText('衝突 2 回');
+  await expect(rows.nth(2)).toContainText('2 / 2');
+
+  // The controller, not only its card, has the old stop distance again.
+  await kairos.page.reload();
+  await expect(kairos.controller.getByLabel('しきい値')).toHaveValue('35');
+});

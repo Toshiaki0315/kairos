@@ -123,6 +123,30 @@ describe('WorldPanel: the pillars', () => {
     await waitFor(() => expect(setPillars(client).at(-1)).toEqual(['0.50, 1.00, 0.25']));
   });
 
+  it('adds none before it knows which there are, as that would replace them', async () => {
+    const client = new FakeRosClient();
+    client.params.set('/world:pillars', ['1.5, 0.0, 0.25']);
+    const answers: (() => void)[] = [];
+    const read = client.getParameter.getMockImplementation()!;
+    client.getParameter.mockImplementation(async (node, name) => {
+      if (name === 'pillars') await new Promise<void>((resolve) => answers.push(resolve));
+      return read(node, name);
+    });
+    const { update } = setup(WITH_ROVER, client);
+    expect(button('柱を追加')).toBeDisabled();
+    await act(async () => answers.forEach((answer) => answer()));
+    expect(button('柱を追加')).toBeEnabled();
+
+    // A room started anew has its own pillars, whatever the last one had.
+    update(['/diff_drives/rover']);
+    update(WITH_ROVER);
+    expect(screen.queryAllByRole('button', { name: /^柱 \d+（/ })).toEqual([]);
+    expect(button('柱を追加')).toBeDisabled();
+    await act(async () => answers.forEach((answer) => answer()));
+    fireEvent.click(button('柱を追加'));
+    expect(pillars()).toHaveLength(2);
+  });
+
   it('adds up to eight and removes them, down to none', async () => {
     const { client } = setup();
     await waitFor(() => expect(pillars()).toHaveLength(1));

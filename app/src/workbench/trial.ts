@@ -35,6 +35,12 @@ export interface TrialRun {
 /** What was set when the trial began: what it is called and its value, e.g. 停止距離, 20 cm. */
 export type Condition = [string, string];
 
+/** The names of what is set differently in `now` than in `then`. */
+export function changedConditions(then: readonly Condition[], now: readonly Condition[]): string[] {
+  const [before, after] = [new Map(then), new Map(now)];
+  return [...new Set([...before.keys(), ...after.keys()])].filter((name) => before.get(name) !== after.get(name));
+}
+
 export interface Trial {
   id: number;
   startedAt: Date;
@@ -147,6 +153,22 @@ export function summarize({ runs }: Trial): TrialSummary {
   };
 }
 
+export const inCm = (metres: number) => (metres * 100).toFixed(1);
+
+/** Why runs failed and how many each, or nothing when none did. */
+export const failuresText = ({ failures }: TrialSummary) =>
+  (['hit', 'near', 'endless'] as const)
+    .filter((kind) => failures[kind] > 0)
+    .map((kind) => `${VERDICT_LABELS[kind]} ${failures[kind]} 回`)
+    .join('・');
+
+/** What was set, on one line. The pillars are in the map anyway. */
+export const conditionsText = (conditions: readonly Condition[]) =>
+  conditions
+    .filter(([name]) => name !== '柱')
+    .map(([name, value]) => `${name} ${value}`)
+    .join('・');
+
 /**
  * How large a part of the runs may still fail when `count` of them all passed: with more than
  * this, at least one would have failed 95 times out of 100.
@@ -164,21 +186,31 @@ const csvField = (value: string | number) => (/[",\r\n]/.test(String(value)) ? `
 /** At the front of a file it tells Excel that the Japanese text is UTF-8. */
 const BYTE_ORDER_MARK = String.fromCharCode(0xfeff);
 
+export type CsvLine = (string | number)[];
+export const toCsv = (lines: CsvLine[]) => `${BYTE_ORDER_MARK}${lines.map((line) => `${line.map(csvField).join(',')}\r\n`).join('')}`;
+
+/** What a CSV file begins with: when it was, and what was asked for. */
+export const csvHead = (startedAt: Date, settings: TrialSettings): CsvLine[] => [
+  ['開始', `${day(startedAt)} ${timeOfDay(startedAt)}`],
+  ['車体', settings.base],
+  ['残すすき間 (cm)', Math.round(settings.minGap * 1000) / 10],
+  ['制限時間 (秒)', settings.timeLimit],
+];
+export const csvReason = (reason: string | null): CsvLine[] => (reason === null ? [] : [['中止の理由', reason]]);
+export const RUN_COLUMNS = ['回', '結果', '最小のすき間 (cm)', '止まるまで (秒)'];
+export const csvRuns = (runs: readonly TrialRun[]): CsvLine[] =>
+  runs.map((run, i) => [i + 1, VERDICT_LABELS[run.verdict], (run.lowest * 100).toFixed(1), run.seconds?.toFixed(1) ?? '']);
+
 /** The trial as a CSV file: what was set, and then a line per run. */
 export function trialCsv(trial: Trial): string {
-  const { settings, runs } = trial;
   const { passed, total } = summarize(trial);
-  const lines: (string | number)[][] = [
-    ['開始', `${day(trial.startedAt)} ${timeOfDay(trial.startedAt)}`],
-    ['車体', settings.base],
-    ['残すすき間 (cm)', Math.round(settings.minGap * 1000) / 10],
-    ['制限時間 (秒)', settings.timeLimit],
+  return toCsv([
+    ...csvHead(trial.startedAt, trial.settings),
     ...trial.conditions,
     ['結果', `${total} 回中 ${passed} 回合格`],
-    ...(trial.reason === null ? [] : [['中止の理由', trial.reason]]),
+    ...csvReason(trial.reason),
     [],
-    ['回', '結果', '最小のすき間 (cm)', '止まるまで (秒)'],
-    ...runs.map((run, i) => [i + 1, VERDICT_LABELS[run.verdict], (run.lowest * 100).toFixed(1), run.seconds?.toFixed(1) ?? '']),
-  ];
-  return `${BYTE_ORDER_MARK}${lines.map((line) => `${line.map(csvField).join(',')}\r\n`).join('')}`;
+    RUN_COLUMNS,
+    ...csvRuns(trial.runs),
+  ]);
 }

@@ -27,17 +27,32 @@ function roomPoint(svg: SVGSVGElement, event: { clientX: number; clientY: number
   };
 }
 
-/** The newest message of a sensor; one of an older topic does not count. */
-function useLatest<T>(client: RosClient, topic: string, type: string): T | null {
-  const [latest, setLatest] = useState<{ topic: string; message: T } | null>(null);
-  useEffect(() => client.subscribe<T>(topic, type, (message) => setLatest({ topic, message })), [client, topic, type]);
-  return latest?.topic === topic ? latest.message : null;
+/** Sensors send ten times a second; one that was silent for this long (ms) has stopped for now. */
+const OLD_MS = 500;
+
+/** The newest message of a sensor, and whether it is old; one of an older topic does not count. */
+function useLatest<T>(client: RosClient, topic: string, type: string): { message: T; isOld: boolean } | null {
+  const [latest, setLatest] = useState<{ topic: string; message: T; isOld: boolean } | null>(null);
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const unsubscribe = client.subscribe<T>(topic, type, (message) => {
+      clearTimeout(timer);
+      setLatest({ topic, message, isOld: false });
+      timer = setTimeout(() => setLatest({ topic, message, isOld: true }), OLD_MS);
+    });
+    return () => {
+      clearTimeout(timer);
+      unsubscribe();
+    };
+  }, [client, topic, type]);
+  return latest?.topic === topic ? latest : null;
 }
 
 /** Where the beams of a LiDAR ended, seen from the base it is on: a dot each. */
 function ScanPoints({ client, sensor }: { client: RosClient; sensor: MountedSensor }) {
-  const scan = useLatest<LaserScanMessage>(client, sensor.topic, MessageTypes.laserScan);
-  if (!scan) return null;
+  const latest = useLatest<LaserScanMessage>(client, sensor.topic, MessageTypes.laserScan);
+  if (!latest) return null;
+  const scan = latest.message;
   const dots = scan.ranges.map((range, i) => {
     if (range === null) return '';
     const angle = scan.angle_min + i * scan.angle_increment;
@@ -45,7 +60,7 @@ function ScanPoints({ client, sensor }: { client: RosClient; sensor: MountedSens
     // A line of no length with round ends is a dot.
     return `M${along(range * Math.cos(angle))} ${along(-range * Math.sin(angle))}h0`;
   });
-  return <path className="world-scan" data-testid={`world-scan-${sensor.name}`} d={dots.join('')} />;
+  return <path className={`world-scan${latest.isOld ? ' old' : ''}`} data-testid={`world-scan-${sensor.name}`} d={dots.join('')} />;
 }
 
 /**
@@ -53,14 +68,15 @@ function ScanPoints({ client, sensor }: { client: RosClient; sensor: MountedSens
  * range there is none: too near and too far both reach the app as null.
  */
 function SonarCone({ client, sensor }: { client: RosClient; sensor: MountedSensor }) {
-  const message = useLatest<RangeMessage>(client, sensor.topic, MessageTypes.range);
-  if (!message || message.range === null) return null;
-  const reach = message.range;
+  const latest = useLatest<RangeMessage>(client, sensor.topic, MessageTypes.range);
+  if (!latest || latest.message.range === null) return null;
+  const { message } = latest;
+  const reach = latest.message.range;
   const half = message.field_of_view / 2;
   const [x, y] = [reach * Math.cos(half), reach * Math.sin(half)];
   return (
     <path
-      className="world-cone"
+      className={`world-cone${latest.isOld ? ' old' : ''}`}
       data-testid={`world-cone-${sensor.name}`}
       transform={`rotate(${0 - sensor.angle}) translate(${BODY_RADIUS} 0)`}
       d={`M0 0L${x} ${-y}A${reach} ${reach} 0 0 1 ${x} ${y}Z`}

@@ -65,6 +65,20 @@ describe('RunJudge', () => {
     expect(result!.run!.verdict).toBe('hit');
   });
 
+  it('waits longer when the sensors can be silent for a while, as the base goes on after that', () => {
+    const judge = new RunJudge({ ...SETTINGS, minGap: 0 }, 0, 1.5);
+
+    // Held back for 3 s in the middle of the room, which is no end yet.
+    const result = play(judge, [...ramp(0.5), ...still(0.5, 3), ...ramp(0.4).map((x) => 0.5 + x), ...still(0.9, 4)]);
+
+    expect(result!.run!.verdict).toBe('pass');
+    expect(result!.run!.lowest).toBeCloseTo(0.17);
+    // It may also take that much longer to set off.
+    const waiting = new RunJudge(SETTINGS, 0, 1.5);
+    expect(waiting.tick(6400)).toBeNull();
+    expect(waiting.tick(6500)!.problem).toMatch(/センサーの値が届いているか/);
+  });
+
   it('ends the whole trial when the base does not set off, as the next runs would not either', () => {
     const result = play(new RunJudge(SETTINGS, 0), still(0.01, 8));
 

@@ -15,6 +15,7 @@ describe('readConditions', () => {
     const fake = client({
       '/safety_controller:enabled': true,
       '/safety_controller:threshold': 42,
+      '/safety_controller:sensor_timeout': 0.3,
       '/diff_drives/rover:max_acceleration': 0.5,
       '/ultrasonics/front:mount': 'rover',
       '/ultrasonics/front:delay': 0.2,
@@ -27,8 +28,9 @@ describe('readConditions', () => {
       '/world:pillars': ['1.50, 0.00, 0.25'],
     });
 
-    expect(await readConditions(fake, NODES, 'rover')).toEqual([
+    expect((await readConditions(fake, NODES, 'rover')).conditions).toEqual([
       ['停止距離', '42 cm'],
+      ['有効時間', '0.3 秒'],
       ['加速の限界', '0.5 m/s²'],
       ['front', '遅れ 0.2 秒・ノイズ 2 cm'],
       ['top', '遅れなし・ノイズなし'],
@@ -40,12 +42,43 @@ describe('readConditions', () => {
     const fake = client({ '/safety_controller:enabled': false, '/diff_drives/rover:max_acceleration': 0, '/world:pillars': [] });
     const nodes = ['/diff_drives/rover', '/safety_controller', '/world'];
 
-    expect(await readConditions(fake, nodes, 'rover')).toEqual([
+    expect((await readConditions(fake, nodes, 'rover')).conditions).toEqual([
       ['安全制御', 'なし'],
       ['加速の限界', 'なし'],
       ['柱', 'なし'],
     ]);
-    expect((await readConditions(fake, ['/diff_drives/rover', '/world'], 'rover'))[0]).toEqual(['安全制御', 'なし']);
+    expect((await readConditions(fake, ['/diff_drives/rover', '/world'], 'rover')).conditions[0]).toEqual(['安全制御', 'なし']);
+  });
+
+  const dropout = (node: string, share: number, duration: number, reading: string, mount = 'rover') => ({
+    [`${node}:mount`]: mount,
+    [`${node}:dropout`]: share,
+    [`${node}:dropout_duration`]: duration,
+    [`${node}:dropout_reading`]: reading,
+  });
+
+  it('tells how much each sensor loses, in gaps of how long, and what comes instead', async () => {
+    const fake = client({
+      ...dropout('/ultrasonics/front', 0.3, 1, 'none'),
+      ...dropout('/lidars/top', 0.07, 0, 'clear'),
+      '/world:pillars': [],
+    });
+
+    const { conditions } = await readConditions(fake, NODES, 'rover');
+
+    expect(conditions).toContainEqual(['front', '遅れなし・ノイズなし・欠測 30%（1 秒ずつ、届かない）']);
+    expect(conditions).toContainEqual(['top', '遅れなし・ノイズなし・欠測 7%（1 回分ずつ、何もないと読む）']);
+  });
+
+  it('tells how long the sensors on the base can be silent at a time', async () => {
+    const silence = async (values: Record<string, number | string>) =>
+      (await readConditions(client({ ...values, '/world:pillars': [] }), NODES, 'rover')).silence;
+
+    expect(await silence({ ...dropout('/ultrasonics/front', 0.1, 0.5, 'none'), ...dropout('/lidars/top', 0.1, 2, 'none') })).toBe(2);
+    // Loses nothing, sends something all the same, or is on no base.
+    expect(await silence(dropout('/ultrasonics/front', 0, 2, 'none'))).toBe(0);
+    expect(await silence(dropout('/ultrasonics/front', 0.1, 2, 'clear'))).toBe(0);
+    expect(await silence(dropout('/ultrasonics/front', 0.1, 2, 'none', ''))).toBe(0);
   });
 
   it('takes a controller or sensor that does not answer for gone, as the graph still has it for a moment', async () => {
@@ -56,7 +89,7 @@ describe('readConditions', () => {
       return read(node, name);
     });
 
-    const conditions = await readConditions(fake, NODES, 'rover');
+    const { conditions } = await readConditions(fake, NODES, 'rover');
 
     expect(conditions.map(([name]) => name)).toEqual(['安全制御', '加速の限界', '柱']);
   });

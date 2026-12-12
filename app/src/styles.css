@@ -171,7 +171,7 @@ path.diff-truth { fill: none; stroke: var(--muted); stroke-dasharray: 2 1.5; vec
 .motor { display: flex; align-items: center; gap: 16px; }
 .motor-timeout { margin-top: 8px; }
 /* The sliders for what sets a real device apart: their labels take one line and start together. */
-.imperfection .slider-label { width: 5em; white-space: nowrap; }
+.imperfection .slider-label { width: 6em; white-space: nowrap; }
 .imperfection .value, .motor-timeout .value { width: 72px; white-space: nowrap; }
 .motor-timeout .slider-label { white-space: nowrap; }
 .motion { font-size: 18px; font-weight: bold; margin: 0; }
@@ -273,6 +273,7 @@ path.diff-truth { fill: none; stroke: var(--muted); stroke-dasharray: 2 1.5; vec
 .world-odom { fill: none; stroke: var(--text); stroke-width: 1.5; stroke-dasharray: 3 3; }
 .world-scan { fill: none; stroke: var(--green); stroke-width: 3; stroke-linecap: round; }
 .world-cone { fill: var(--purple-soft); stroke: var(--purple); stroke-width: 1; }
+.world-scan.old, .world-cone.old { opacity: 0.25; }
 .world-base, .world-heading, .world-odom, .world-scan, .world-cone, .world-trail { pointer-events: none; }
 .world-legend { display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; font-size: 12px; color: var(--muted); margin: 6px 0 0; }
 .world-legend > span { display: inline-flex; align-items: center; gap: 5px; }

@@ -51,7 +51,10 @@ export type RunEnd = { run: TrialRun; problem?: undefined } | { run?: undefined;
 
 /** What comes this soon (ms) after the start can still be from before it. */
 const SETTLE_MS = 300;
-/** A base that stood this long (ms) has stopped; with noise it can stand for a moment and go on. */
+/**
+ * A base that stood this long (ms) has stopped; with noise it can stand for a moment and go on.
+ * One whose sensor went silent stands until it is heard again, so the silence comes on top.
+ */
 const STOOD_MS = 2000;
 /** A base that has not set off by now (ms) is not going to. */
 const SET_OFF_MS = 5000;
@@ -79,6 +82,8 @@ export class RunJudge {
   constructor(
     private readonly settings: TrialSettings,
     private readonly startedAt: number,
+    /** How long (s) the sensors on the base can be silent at a time. */
+    private readonly silence = 0,
   ) {}
 
   /** /world said how near the base came to something. */
@@ -97,7 +102,7 @@ export class RunJudge {
       this.movedAt = now;
     }
     this.hasSetOff ||= movedBy(this.first, pose, SET_OFF_M, SET_OFF_RAD);
-    if (!this.hasSetOff || now - this.movedAt < STOOD_MS) return null;
+    if (!this.hasSetOff || now - this.movedAt < STOOD_MS + this.silence * 1000) return null;
     if (this.lowest === null) return { problem: `${this.settings.base} のすき間が届きません` };
     return this.end(this.lowest >= this.settings.minGap ? 'pass' : 'near', this.movedAt);
   }
@@ -105,9 +110,9 @@ export class RunJudge {
   /** Some time went by, whether anything was heard or not. */
   tick(now: number): RunEnd | null {
     const ran = now - this.startedAt;
-    if (!this.hasSetOff && ran >= SET_OFF_MS) {
+    if (!this.hasSetOff && ran >= SET_OFF_MS + this.silence * 1000) {
       return {
-        problem: `${this.settings.base} が動き出しません。安全制御が有効か、非常停止がかかっていないか、自分のノードが動いているかを確かめてください`,
+        problem: `${this.settings.base} が動き出しません。安全制御が有効か、非常停止がかかっていないか、センサーの値が届いているか、自分のノードが動いているかを確かめてください`,
       };
     }
     return ran >= this.settings.timeLimit * 1000 ? this.end('endless', null) : null;

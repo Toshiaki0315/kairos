@@ -1,5 +1,6 @@
 import type { RosClient } from '../ros/types';
 import { useNumberParameter } from './useNumberParameter';
+import { useStringParameter } from './useStringParameter';
 
 export interface ImperfectionSlidersProps {
   client: RosClient;
@@ -11,21 +12,22 @@ export interface ImperfectionSlidersProps {
   onError: (message: string) => void;
 }
 
-interface ParameterSliderProps extends ImperfectionSlidersProps {
+interface SliderProps {
+  device: string;
+  connected: boolean;
   label: string;
-  parameter: string;
   title: string;
   /** In what the slider shows. */
   max: number;
   step: number;
   /** How many of what the slider shows make one of what the node takes, e.g. 100 for cm and m. */
   scale?: number;
-  /** Says a value; 0, the default, switches the parameter off and has a word of its own. */
+  /** Says a value; 0, the default, has a word of its own. */
   describe: (value: number) => string;
 }
 
-function ParameterSlider({ client, node, device, connected, onError, label, parameter, title, max, step, scale = 1, describe }: ParameterSliderProps) {
-  const [value, setValue] = useNumberParameter(client, node, parameter, 0, connected, onError);
+/** A slider for a parameter that its owner reads and sets. */
+function Slider({ device, connected, label, title, max, step, scale = 1, describe, value, onChange }: SliderProps & { value: number; onChange: (value: number) => void }) {
   const shown = value * scale;
   return (
     <label className="slider-row imperfection">
@@ -39,15 +41,57 @@ function ParameterSlider({ client, node, device, connected, onError, label, para
         disabled={!connected}
         aria-label={`${device} の${label}`}
         title={title}
-        onChange={(e) => setValue(Number(e.target.value) / scale)}
+        onChange={(e) => onChange(Number(e.target.value) / scale)}
       />
       <span className="value">{describe(shown)}</span>
     </label>
   );
 }
 
-/** What sets a sensor apart from an ideal one: how late its readings come and how much they vary. */
+function ParameterSlider({ client, node, parameter, onError, ...slider }: SliderProps & ImperfectionSlidersProps & { parameter: string }) {
+  const [value, setValue] = useNumberParameter(client, node, parameter, 0, slider.connected, onError);
+  return <Slider {...slider} value={value} onChange={setValue} />;
+}
+
+type DropoutReading = 'none' | 'clear';
+const isDropoutReading = (value: unknown): value is DropoutReading => value === 'none' || value === 'clear';
+
+/** How long the gaps are and what comes instead of a lost reading; only of use when some get lost. */
+function DropoutDetails(props: ImperfectionSlidersProps) {
+  const { client, node, device, connected, onError } = props;
+  const [reading, setReading] = useStringParameter<DropoutReading>(client, node, 'dropout_reading', 'none', isDropoutReading, connected, onError);
+  return (
+    <>
+      <ParameterSlider
+        {...props}
+        label="途切れる長さ"
+        parameter="dropout_duration"
+        title="1 回に途切れる長さ（dropout_duration）。長くすると途切れる回数が減り、失われる割合は変わらない"
+        max={3}
+        step={0.1}
+        describe={(seconds) => (seconds === 0 ? '1 回分' : `${seconds.toFixed(1)} 秒`)}
+      />
+      <label className="slider-row imperfection">
+        <span className="slider-label">失われた値</span>
+        <select
+          value={reading}
+          disabled={!connected}
+          aria-label={`${device} の失われた値`}
+          title="失われた値の代わりに受け手が受け取るもの（dropout_reading）"
+          onChange={(e) => void setReading(e.target.value as DropoutReading)}
+        >
+          <option value="none">届かない</option>
+          <option value="clear">何もないと読む</option>
+        </select>
+      </label>
+    </>
+  );
+}
+
+/** What sets a sensor apart from an ideal one: how late its readings come, how much they vary, and how many get lost. */
 export function SensorImperfections(props: ImperfectionSlidersProps) {
+  const { client, node, device, connected, onError } = props;
+  const [dropout, setDropout] = useNumberParameter(client, node, 'dropout', 0, connected, onError);
   return (
     <>
       <ParameterSlider
@@ -69,6 +113,19 @@ export function SensorImperfections(props: ImperfectionSlidersProps) {
         scale={100}
         describe={(cm) => (cm === 0 ? 'なし' : `±${cm.toFixed(1)} cm`)}
       />
+      <Slider
+        device={device}
+        connected={connected}
+        label="欠測"
+        title="失われる値の割合（dropout）"
+        max={100}
+        step={1}
+        scale={100}
+        describe={(percent) => (percent === 0 ? 'なし' : `${Math.round(percent)}%`)}
+        value={dropout}
+        onChange={setDropout}
+      />
+      {dropout > 0 && <DropoutDetails {...props} />}
     </>
   );
 }

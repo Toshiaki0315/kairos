@@ -195,3 +195,35 @@ test('readings that get lost: a short sensor timeout stops the base in time, but
   await trial.getByRole('button', { name: '試験を始める' }).click();
   await expect(result).toContainText('rover が動き出しません', { timeout: 20_000 });
 });
+
+test('a front sensor gone silent: the rear one alone lets the base hit the pillar, unless one silent sensor is to stop it', async ({ kairos, electronApp }) => {
+  test.setTimeout(120_000);
+  await chooseMenuItem(electronApp, 'sample-drive');
+  await expect(kairos.page.getByRole('status').first()).toHaveText('サンプル「走行テスト」を読み込みました（デバイス 5 台）', { timeout: 30_000 });
+  await kairos.addDevice('ultrasonic', 'rear');
+  const rear = kairos.ultrasonic('rear');
+  await rear.getByRole('combobox', { name: '超音波距離センサー rear を載せる先' }).selectOption('rover');
+  await kairos.setRange('超音波距離センサー rear の取り付ける向き', 180);
+  await kairos.setRange('しきい値', 60);
+  await kairos.setRange('超音波距離センサー front の欠測', 100);
+
+  const panel = await kairos.openTab('走行環境');
+  const trial = panel.getByRole('region', { name: '繰り返し試験' });
+  const result = trial.getByRole('status');
+  await trial.getByLabel('回数').fill('2');
+  await trial.getByRole('button', { name: '試験を始める' }).click();
+  await expect(result).toContainText('衝突 2 回', { timeout: 60_000 });
+
+  const { controller } = kairos;
+  await controller.getByRole('checkbox', { name: '1 つでも途切れたら止める' }).click();
+  await expect(controller.getByRole('listitem', { name: '/ultrasonics/front/range' })).toContainText('（止める）');
+  await expect(controller.getByRole('listitem', { name: '/ultrasonics/rear/range' })).not.toContainText('（止める）');
+  await trial.getByRole('button', { name: '試験を始める' }).click();
+  await expect(result).toContainText('rover が動き出しません', { timeout: 20_000 });
+
+  // With the front sensor back, the base sets off and stops in time.
+  await kairos.setRange('超音波距離センサー front の欠測', 0);
+  await trial.getByRole('button', { name: '試験を始める' }).click();
+  await expect(result).toContainText('2 回中 2 回合格', { timeout: 60_000 });
+  await expect(trial.getByText(/有効時間 1 秒・1 つでも途切れたら 止める/).first()).toBeVisible();
+});

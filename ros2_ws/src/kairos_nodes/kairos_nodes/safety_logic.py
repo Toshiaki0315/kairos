@@ -20,11 +20,13 @@ def compute_linear_x(
     threshold: float = DEFAULT_THRESHOLD,
     cruise_speed: float = DEFAULT_CRUISE_SPEED,
     emergency_stop: bool = False,
+    any_silent: bool = False,
 ) -> float:
     """Return the forward speed for the latest readings (cm) of all sensors.
 
     An emergency stop always wins. Otherwise the nearest obstacle decides. With
-    no reading at all the path cannot be confirmed clear, so the motors stop.
+    no reading at all the path cannot be confirmed clear, so the motors stop. Nor can
+    it with a silent sensor, as nobody else may look its way: any_silent stops as well.
     When the controller is disabled the robot keeps cruising, so learners can
     see what happens without the safety stop.
     """
@@ -33,7 +35,7 @@ def compute_linear_x(
     if not enabled:
         return cruise_speed
     readings = list(distances)
-    if not readings or min(readings) <= threshold:
+    if any_silent or not readings or min(readings) <= threshold:
         return 0.0
     return cruise_speed
 
@@ -44,6 +46,18 @@ def fresh_readings(readings: Mapping[str, tuple], now: float, timeout: float) ->
     A sensor whose sender went quiet must not keep the path "clear" forever.
     """
     return [value for value, received_at in readings.values() if now - received_at <= timeout]
+
+
+def silent_sensors(
+    topics: Iterable[str], readings: Mapping[str, tuple], now: float, timeout: float
+) -> list:
+    """Return those of `topics` without a reading in the last `timeout` seconds, in order.
+
+    That includes a sensor that has not sent any yet.
+    """
+    return sorted(
+        topic for topic in topics if topic not in readings or now - readings[topic][1] > timeout
+    )
 
 
 def sensor_name_from_topic(topic: str) -> Optional[str]:

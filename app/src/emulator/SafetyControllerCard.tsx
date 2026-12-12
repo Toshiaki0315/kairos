@@ -17,6 +17,8 @@ function ageText(ageMs: number): string {
   return ageMs < JUST_ARRIVED_MS ? 'いま' : `${(ageMs / 1000).toFixed(1)} 秒前`;
 }
 const NO_INPUTS: SensorInput[] = [];
+/** The parameters the card sets, none of them changed here yet. */
+const UNTOUCHED = { enabled: false, threshold: false, sensor_timeout: false, stop_on_silence: false };
 
 /** A topic the controller reads a distance from. */
 export interface SensorInput {
@@ -76,11 +78,12 @@ export function SafetyControllerCard({
   const [enabled, setEnabled] = useState(true);
   const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
   const [sensorTimeout, setSensorTimeout] = useState(DEFAULT_SENSOR_TIMEOUT);
+  const [stopOnSilence, setStopOnSilence] = useState(false);
   const [wiring, setWiring] = useState<{ sensors: string; motors: string; loading?: boolean } | null>(null);
   const live = connected && running;
   // What the person has set since the controller was last asked for its parameters. The answer
   // is older than that, so it must not put the control back.
-  const touched = useRef({ enabled: false, threshold: false, sensor_timeout: false });
+  const touched = useRef({ ...UNTOUCHED });
 
   const thresholdSender = useMemo(
     () =>
@@ -104,9 +107,9 @@ export function SafetyControllerCard({
   useEffect(() => {
     if (!live) return;
     let cancelled = false;
-    touched.current = { enabled: false, threshold: false, sensor_timeout: false };
+    touched.current = { ...UNTOUCHED };
     const load = async <T extends ParameterValue>(
-      name: 'enabled' | 'threshold' | 'sensor_timeout',
+      name: keyof typeof UNTOUCHED,
       apply: (value: T) => void,
       isType: (v: unknown) => boolean,
     ) => {
@@ -117,6 +120,7 @@ export function SafetyControllerCard({
       load<boolean>('enabled', setEnabled, (v) => typeof v === 'boolean'),
       load<number>('threshold', setThreshold, (v) => typeof v === 'number'),
       load<number>('sensor_timeout', setSensorTimeout, (v) => typeof v === 'number'),
+      load<boolean>('stop_on_silence', setStopOnSilence, (v) => typeof v === 'boolean'),
     ]).catch((e: unknown) => {
       if (!cancelled) onError(errorMessage(e));
     });
@@ -156,13 +160,20 @@ export function SafetyControllerCard({
     return bestCm === null || bestCm === undefined || cm < bestCm ? input.name : best;
   }, undefined);
 
-  const onEnabledChange = (next: boolean) => {
-    touched.current.enabled = true;
-    setEnabled(next);
-    client.setParameter(SAFETY_CONTROLLER_NODE, 'enabled', next).catch((e: unknown) => {
-      setEnabled(!next);
+  const onSwitch = (name: 'enabled' | 'stop_on_silence', show: (value: boolean) => void, next: boolean) => {
+    touched.current[name] = true;
+    show(next);
+    client.setParameter(SAFETY_CONTROLLER_NODE, name, next).catch((e: unknown) => {
+      show(!next);
       onError(errorMessage(e));
     });
+  };
+
+  /** Why the controller does not go by this sensor now, if so. */
+  const silenceText = (reading: Reading | undefined): string | null => {
+    if (used(reading)) return null;
+    if (stopOnSilence) return reading ? '途切れている（止める）' : '届いていない（止める）';
+    return reading ? '古い（使っていない）' : null;
   };
 
   const openWiring = async () => {
@@ -213,7 +224,8 @@ export function SafetyControllerCard({
         <>
           <p className="logic">
             <code>
-              if 最も近い距離 &lt;= {threshold} → linear.x = 0.0 else 0.5
+              if 最も近い距離 &lt;= {threshold}
+              {stopOnSilence && ' or 途切れたセンサーがある'} → linear.x = 0.0 else 0.5
             </code>
           </p>
           <label className="slider-row">
@@ -261,9 +273,21 @@ export function SafetyControllerCard({
               checked={enabled}
               disabled={!live}
               aria-label="安全制御"
-              onChange={(e) => onEnabledChange(e.target.checked)}
+              onChange={(e) => onSwitch('enabled', setEnabled, e.target.checked)}
             />
             {enabled ? `有効（最も近いセンサーが ${threshold} cm 以下で全モーター停止）` : '無効（障害物を無視）'}
+          </label>
+          <label
+            className="toggle-row"
+            title="読んでいるセンサーの 1 つでも有効時間のあいだ値が届かなければ、ほかのセンサーが遠くても止める（stop_on_silence）"
+          >
+            <input
+              type="checkbox"
+              checked={stopOnSilence}
+              disabled={!live}
+              onChange={(e) => onSwitch('stop_on_silence', setStopOnSilence, e.target.checked)}
+            />
+            1 つでも途切れたら止める
           </label>
           {inputs.length === 0 ? (
             <p className="controller-inputs-empty">
@@ -283,8 +307,8 @@ export function SafetyControllerCard({
                         {ageText(now - readings.get(input.name)!.receivedAt)}
                       </span>
                     )}
-                    {readings.has(input.name) && !used(readings.get(input.name)) && (
-                      <span className="input-old">古い（使っていない）</span>
+                    {silenceText(readings.get(input.name)) !== null && (
+                      <span className="input-old">{silenceText(readings.get(input.name))}</span>
                     )}
                     {input.name === nearest && <span className="input-nearest">最も近い</span>}
                   </li>

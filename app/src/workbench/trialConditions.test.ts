@@ -50,6 +50,14 @@ describe('readConditions', () => {
     expect((await readConditions(fake, ['/diff_drives/rover', '/world'], 'rover')).conditions[0]).toEqual(['安全制御', 'なし']);
   });
 
+  it('tells that one silent sensor stops the base, only when it does', async () => {
+    const read = async (stops: boolean) =>
+      (await readConditions(client({ '/safety_controller:stop_on_silence': stops, '/world:pillars': [] }), NODES, 'rover')).conditions;
+
+    expect((await read(true))[2]).toEqual(['1 つでも途切れたら', '止める']);
+    expect((await read(false)).map(([name]) => name)).not.toContain('1 つでも途切れたら');
+  });
+
   const dropout = (node: string, share: number, duration: number, reading: string, mount = 'rover') => ({
     [`${node}:mount`]: mount,
     [`${node}:dropout`]: share,

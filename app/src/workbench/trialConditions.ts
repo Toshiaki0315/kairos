@@ -26,15 +26,18 @@ export async function readConditions(client: RosClient, nodes: readonly string[]
     const none: Condition[] = [['安全制御', 'なし']];
     if (!hasSafetyController([...nodes])) return none;
     try {
-      const [enabled, threshold, timeout] = await Promise.all([
+      const [enabled, threshold, timeout, stopsOnSilence] = await Promise.all([
         client.getParameter(node, 'enabled'),
         number(node, 'threshold'),
         number(node, 'sensor_timeout'),
+        client.getParameter(node, 'stop_on_silence'),
       ]);
       if (enabled === false) return none;
+      const silence: Condition[] = stopsOnSilence === true ? [['1 つでも途切れたら', '止める']] : [];
       return [
         ['停止距離', `${threshold} cm`],
         ['有効時間', `${timeout} 秒`],
+        ...silence,
       ];
     } catch {
       return none;

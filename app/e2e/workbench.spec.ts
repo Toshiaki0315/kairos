@@ -71,6 +71,30 @@ test('the inspector charts a distance kept beside the motor command it changes',
   await expect(panel.getByRole('figure')).toHaveCount(1);
 });
 
+test('in a small window the inspector keeps the topic name on one line beside the chart', async ({ electronApp, kairos }) => {
+  const resize = (size: number[]) =>
+    electronApp.evaluate(({ BrowserWindow }, [width, height]) => {
+      const window = BrowserWindow.getAllWindows()[0];
+      const before = window.getContentSize();
+      window.setContentSize(width, height);
+      return before;
+    }, size);
+  const before = await resize([1000, 627]);
+  try {
+    const panel = await kairos.openTab('インスペクタ');
+    await kairos.graph.getByText('/motors/main/cmd_vel', { exact: true }).click();
+    await expect(panel.getByRole('figure')).toBeVisible();
+    const lines = await panel.getByRole('heading', { name: '/motors/main/cmd_vel' }).evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getClientRects().length;
+    });
+    expect(lines).toBe(1);
+  } finally {
+    await resize(before);
+  }
+});
+
 test('a failed service call shows the reason', async ({ kairos }) => {
   const panel = await kairos.openTab('サービス呼び出し');
   await panel.getByRole('combobox', { name: 'サービス' }).selectOption('/device_manager/add_device');

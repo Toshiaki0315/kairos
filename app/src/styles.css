@@ -247,7 +247,7 @@ path.diff-truth { fill: none; stroke: var(--muted); stroke-dasharray: 2 1.5; vec
 .tabs [role='tab'][aria-selected='true'] { color: var(--text); border-bottom-color: var(--accent); }
 .workbench [role='tabpanel'] { flex: 1; min-height: 0; overflow: auto; padding: 12px; }
 .workbench [role='tabpanel'][hidden] { display: none; }
-.inspector-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.inspector-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 8px; }
 .inspector-header > div { min-width: 0; overflow-wrap: anywhere; }
 .inspector-header button { flex-shrink: 0; white-space: nowrap; }
 .inspector h3 { margin: 0; font-size: 15px; font-family: var(--mono); }

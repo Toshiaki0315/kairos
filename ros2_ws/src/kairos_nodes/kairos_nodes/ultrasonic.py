@@ -43,6 +43,11 @@ def measured_range(distance: float) -> float:
     return distance
 
 
+def see_nothing(message: Range):
+    """Make it what comes when no echo does, although something is there."""
+    message.range = math.inf
+
+
 class VirtualUltrasonicNode(Node):
     """Node /ultrasonics/<name>: publishes /ultrasonics/<name>/range (sensor_msgs/Range).
 
@@ -55,7 +60,8 @@ class VirtualUltrasonicNode(Node):
     does not count. It tells on /tf where it is, and sends nothing while there is no such base.
 
     On a base or not, `noise` (m) is the standard deviation of what it reads, and `delay` (s) how
-    long after measuring it sends; the time in the header is when it measured.
+    long after measuring it sends; the time in the header is when it measured. `dropout` is the
+    share of the readings that get lost, see SensorOutput.
     """
 
     def __init__(self, name: str = DEFAULT_ULTRASONIC_NAME, world: World = None, **kwargs):
@@ -72,7 +78,7 @@ class VirtualUltrasonicNode(Node):
             ),
         )
         self._mount = Mount(self, world, self._frame_id)
-        self._output = SensorOutput(self, Range)
+        self._output = SensorOutput(self, Range, PUBLISH_RATE_HZ, see_nothing)
         self.declare_parameter(
             'mount_angle',
             0.0,

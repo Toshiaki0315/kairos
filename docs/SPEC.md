@@ -183,6 +183,9 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | `/lidars/<name>` | `topic` | string | `~/scan` | 出力トピック |
 | `/ultrasonics/<name>`、`/lidars/<name>` | `delay` | double | `0.0` | 測ってから送るまでの時間（秒）。0〜1.0 の外は拒否する。`header.stamp` は測った時刻のまま。送る順番は変わらず、`topic` を変えると待っている値は捨てる |
 | `/ultrasonics/<name>`、`/lidars/<name>` | `noise` | double | `0.0` | 測った距離に足す正規分布の乱数の標準偏差（m）。0〜0.2 の外は拒否する。LiDAR は 1 本ごとに別の乱数。範囲の判定より前に足す |
+| `/ultrasonics/<name>`、`/lidars/<name>` | `dropout` | double | `0.0` | 失われる値の割合。0〜1 の外は拒否する。遅れの前に失われ、途切れの長さを変えても割合は変わらない。考え方と測定の結果は [DROPOUT_SPEC.md](DROPOUT_SPEC.md) |
+| `/ultrasonics/<name>`、`/lidars/<name>` | `dropout_duration` | double | `0.0` | 1 回に途切れる長さ（秒）。0 なら 1 回分ずつ。0〜3.0 の外は拒否する。途切れが続けて起きることもある |
+| `/ultrasonics/<name>`、`/lidars/<name>` | `dropout_reading` | string | `none` | 失われた値の代わり。`none` は何も送らない。`clear` は「何もない」（`+inf`。LiDAR は 360 本とも）を送る。ほかは拒否する |
 | `/gps/<name>` | `latitude` | double | `35.681236` | 緯度（度）。-90〜90 の外は拒否する |
 | `/gps/<name>` | `longitude` | double | `139.767125` | 経度（度）。-180〜180 の外は拒否する |
 | `/gps/<name>` | `altitude` | double | `40.0` | 高度（m）。-500〜9000 の外は拒否する |

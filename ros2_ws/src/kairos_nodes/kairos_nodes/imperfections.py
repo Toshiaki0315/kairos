@@ -1,4 +1,7 @@
-"""What sets real devices apart from ideal ones, kept free of rclpy: inertia, noise and delay."""
+"""What sets real devices apart from ideal ones, kept free of rclpy.
+
+Inertia, noise, delay, and readings that get lost.
+"""
 from collections import deque
 import math
 import random
@@ -26,6 +29,32 @@ def add_noise(distance: float, deviation: float, rng: random.Random) -> float:
     if deviation <= 0 or not math.isfinite(distance):
         return distance
     return max(0.0, rng.gauss(distance, deviation))
+
+
+class Dropout:
+    """Decides which readings get lost: a given share of them, in gaps of so many at a time.
+
+    Longer gaps come less often, so the share stays what it is. One gap can follow another at
+    once, so the longest silence has no limit.
+    """
+
+    def __init__(self, rng: random.Random):
+        self._random = rng
+        self._left = 0
+
+    def loses(self, share: float, readings: int) -> bool:
+        """Say whether the next reading gets lost; `share` is from 0 to 1."""
+        if share <= 0:
+            self._left = 0
+            return False
+        # A gap under way gets no longer than gaps are now.
+        self._left = min(self._left, readings)
+        if self._left == 0 and self._random.random() < share / (share + readings * (1 - share)):
+            self._left = readings
+        if self._left == 0:
+            return False
+        self._left -= 1
+        return True
 
 
 class DelayLine:

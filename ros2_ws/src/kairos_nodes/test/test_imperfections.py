@@ -3,7 +3,7 @@ import random
 
 import pytest
 
-from kairos_nodes.imperfections import add_noise, change_speed, DelayLine
+from kairos_nodes.imperfections import add_noise, change_speed, DelayLine, Dropout
 
 
 def test_a_speed_with_no_limit_is_the_wanted_one_at_once():
@@ -87,3 +87,49 @@ def test_a_delay_line_can_be_emptied():
     line.clear()
 
     assert line.is_empty and line.take(now=2.0) == []
+
+
+def gaps_of(dropout, share, readings, count=20000):
+    """Return how many of `count` readings got lost, and how long each gap was."""
+    lost = [dropout.loses(share, readings) for _ in range(count)]
+    gaps = []
+    for before, now in zip([False, *lost], lost):
+        if now and not before:
+            gaps.append(0)
+        if now:
+            gaps[-1] += 1
+    return sum(lost), gaps
+
+
+@pytest.mark.parametrize('share', [0.1, 0.3, 0.8])
+@pytest.mark.parametrize('readings', [1, 5, 20])
+def test_as_many_readings_get_lost_as_told_however_long_the_gaps_are(share, readings):
+    lost, gaps = gaps_of(Dropout(random.Random(1)), share, readings, count=600000)
+
+    assert math.isclose(lost / 600000, share, rel_tol=0.05)
+    # One gap can follow another at once, but none is shorter (the last may be cut off).
+    assert min(gaps[:-1]) == readings
+    assert all(gap % readings == 0 for gap in gaps[:-1])
+
+
+def test_nothing_gets_lost_at_0_and_everything_at_1():
+    assert gaps_of(Dropout(random.Random(1)), 0.0, 5) == (0, [])
+    assert gaps_of(Dropout(random.Random(1)), 1.0, 5) == (20000, [20000])
+
+
+def test_a_gap_ends_at_once_when_the_dropout_is_switched_off():
+    dropout = Dropout(random.Random(1))
+    assert dropout.loses(1.0, 20)
+
+    assert not dropout.loses(0.0, 20)
+    # It does not go on with the old gap when it is switched on again, either.
+    assert not any(dropout.loses(1e-9, 20) for _ in range(20))
+
+
+def test_a_gap_under_way_gets_no_longer_than_gaps_are_now():
+    dropout = Dropout(random.Random(1))
+    assert dropout.loses(1.0, 30)
+
+    assert dropout.loses(1e-9, 2)
+    assert dropout.loses(1e-9, 2)
+    assert not dropout.loses(1e-9, 2)

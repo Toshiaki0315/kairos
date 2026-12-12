@@ -91,6 +91,20 @@ const api: KairosApi = {
   trial: {
     save: (csv) => ipcRenderer.invoke(IpcChannels.trialSave, csv),
   },
+  bags: {
+    list: () => ipcRenderer.invoke(IpcChannels.bagList),
+    record: (note) => ipcRenderer.invoke(IpcChannels.bagRecord, note),
+    onStarted: (listener) => {
+      const handler = () => listener();
+      ipcRenderer.on(IpcChannels.bagStarted, handler);
+      return () => {
+        ipcRenderer.removeListener(IpcChannels.bagStarted, handler);
+      };
+    },
+    play: (id) => ipcRenderer.invoke(IpcChannels.bagPlay, id),
+    stop: () => ipcRenderer.invoke(IpcChannels.bagStop),
+    remove: (id) => ipcRenderer.invoke(IpcChannels.bagRemove, id),
+  },
 };
 
 contextBridge.exposeInMainWorld('kairos', api);

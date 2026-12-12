@@ -94,13 +94,15 @@ export interface WorldMapProps {
   sensors: MountedSensor[];
   /** Whether to draw what the sensors see. */
   showSensors: boolean;
+  /** A recorded run, drawn beside the one now: what its bases did, and the pillars there were. */
+  replay?: { runs: Record<string, Run>; pillars: Pillar[] };
 }
 
 /**
  * The room seen from above: the pillars, which can be dragged or moved with the arrow keys, and
  * each base where it really is, where its odometry has it, and the way it went.
  */
-export function WorldMap({ client, pillars, onMovePillar, disabled, bases, runs, sensors, showSensors }: WorldMapProps) {
+export function WorldMap({ client, pillars, onMovePillar, disabled, bases, runs, sensors, showSensors, replay }: WorldMapProps) {
   const svg = useRef<SVGSVGElement>(null);
   // Which pillar is held, and how far from its centre.
   const held = useRef<{ index: number; dx: number; dy: number } | null>(null);
@@ -199,6 +201,24 @@ export function WorldMap({ client, pillars, onMovePillar, disabled, bases, runs,
         />
       ))}
       {bases.map(base)}
+      {replay && (
+        <g className="world-replay">
+          {replay.pillars.map(({ x, y, radius }, i) => (
+            <circle key={i} className="then" data-testid={`world-replay-pillar-${i + 1}`} cx={x} cy={-y} r={radius} />
+          ))}
+          {Object.entries(replay.runs).map(([name, { truth, trail }]) => (
+            <g key={name}>
+              <path d={path(trail)} />
+              {truth && (
+                <g data-testid={`world-replay-${name}`} transform={placed(truth)}>
+                  <circle r={BODY_RADIUS} />
+                  <path d={`M0 0H${BODY_RADIUS}`} />
+                </g>
+              )}
+            </g>
+          ))}
+        </g>
+      )}
     </svg>
   );
 }

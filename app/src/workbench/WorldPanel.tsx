@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import type { TrialFileApi } from '../../electron/ipc';
+import { useCallback, useMemo, useState } from 'react';
+import { REPLAY_PREFIX, type BagApi, type TrialFileApi } from '../../electron/ipc';
 import { errorMessage } from '../emulator/errors';
 import { addDevice, deviceNode, devicesFromGraph, hasWorld, removeDevice, WORLD_DEVICE } from '../ros/devices';
 import type { RosClient } from '../ros/types';
@@ -13,8 +13,12 @@ import {
   ROOM_HALF_Y,
   type Pillar,
 } from './drivingWorld';
+import { noteText, parseNote, recordedBases } from './recording';
+import { RecordingSection } from './RecordingSection';
+import { readConditions } from './trialConditions';
 import { TrialSection } from './TrialSection';
 import { useMountedSensors } from './useMountedSensors';
+import { useRecordings } from './useRecordings';
 import { useRuns } from './useRuns';
 import { useTrials, type Tested } from './useTrials';
 import { useWorldPillars } from './useWorldPillars';
@@ -31,6 +35,8 @@ export interface WorldPanelProps {
   onDevicesChanged?: () => void;
   /** Saves the results of a trial; defaults to the one the KaiRos app provides. */
   trialFiles?: TrialFileApi;
+  /** Records and replays; defaults to the one the KaiRos app provides. */
+  bags?: BagApi;
   /** Told of each trial and sweep when it has ended. */
   onTested?: (test: Tested) => void;
 }
@@ -73,7 +79,7 @@ const inCm = (gap: number | null) => (gap === null ? '—' : `${(gap * 100).toFi
  * The driving world: a room with pillars that the diff drives run in and the sensors on them
  * measure. Shows it from above, with how near each base came to a wall or a pillar.
  */
-export function WorldPanel({ client, connected, active, nodes, onDevicesChanged, trialFiles = window.kairos?.trial, onTested }: WorldPanelProps) {
+export function WorldPanel({ client, connected, active, nodes, onDevicesChanged, trialFiles = window.kairos?.trial, bags = window.kairos?.bags, onTested }: WorldPanelProps) {
   const [error, setError] = useState<string | null>(null);
   const onError = useCallback((message: string) => setError(message), []);
   const running = nodes !== null && hasWorld(nodes);
@@ -83,6 +89,12 @@ export function WorldPanel({ client, connected, active, nodes, onDevicesChanged,
   const pillars = knownPillars ?? [];
   const sensors = useMountedSensors(client, ultrasonics, lidars, reading);
   const [runs, restartRuns] = useRuns(client, bases, running);
+  const [replayStarts, setReplayStarts] = useState(0);
+  const recordings = useRecordings(bags, connected, useCallback(() => setReplayStarts((count) => count + 1), []));
+  const { shown } = recordings;
+  const replayedBases = useMemo(() => recordedBases(shown?.topics ?? []), [shown]);
+  const [replayRuns] = useRuns(client, replayedBases, shown !== null, REPLAY_PREFIX, replayStarts);
+  const replay = useMemo(() => (shown ? { runs: replayRuns, pillars: parseNote(shown.note).pillars } : undefined), [shown, replayRuns]);
   const trials = useTrials(client, connected, nodes, running ? bases : [], restartRuns, onTested);
   // Moving a pillar or a base during a trial would spoil the run.
   const canChange = connected && !trials.isRunning;
@@ -110,6 +122,12 @@ export function WorldPanel({ client, connected, active, nodes, onDevicesChanged,
     run(async () => {
       await removeDevice(client, 'world', WORLD_DEVICE);
       onDevicesChanged?.();
+    });
+  const record = () =>
+    recordings.record(async () => {
+      // All bases go by the same controller; the limit of the acceleration is that of the first.
+      const { conditions } = await readConditions(client, nodes ?? [], bases[0]);
+      return noteText({ conditions, pillars });
     });
   const changePillar = (index: number, pillar: Pillar) => {
     setError(null);
@@ -151,6 +169,7 @@ export function WorldPanel({ client, connected, active, nodes, onDevicesChanged,
           runs={runs}
           sensors={sensors}
           showSensors={active}
+          replay={replay}
         />
         <p className="world-legend">
           <span>
@@ -165,6 +184,11 @@ export function WorldPanel({ client, connected, active, nodes, onDevicesChanged,
           <span>
             <span className="world-key cone" /> 超音波の広がり
           </span>
+          {replay && (
+            <span>
+              <span className="world-key replay" /> 記録した走行と、そのときの柱
+            </span>
+          )}
         </p>
       </div>
       <div className="world-side">
@@ -243,6 +267,15 @@ export function WorldPanel({ client, connected, active, nodes, onDevicesChanged,
         </fieldset>
       </div>
       <TrialSection trials={trials} bases={bases} connected={connected} files={trialFiles} />
+      {bags && (
+        <RecordingSection
+          recordings={recordings}
+          runs={replayRuns}
+          canRecord={connected && bases.length > 0 && knownPillars !== null}
+          connected={connected}
+          onRecord={() => void record()}
+        />
+      )}
     </div>
   );
 }

@@ -27,6 +27,7 @@ KaiRos を開発するときの手順と注意です。仕様は [SPEC.md](SPEC.
 - 送り手が一度しか送らないトピック（`/tf_static` など）は、`subscribe(..., { latched: true })` で購読する。rosbridge は、指定がないと購読を始めた時点の送り手に合わせて QoS を決めるので、あとから現れた送り手の一度きりのメッセージを取りこぼす。
 - rosbridge は `float` の inf・NaN を JSON の `null` にして送る。範囲外を ±inf で送る `Range` や、測位できていない `NavSatFix` の位置は、アプリでは `null` として扱う。
 - カードから送る publisher（`createPublisher`）は、state ではなく ref に持つ。effect の中で `setState` を呼ぶと、ESLint の React hooks のルールで止まる。
+- `ContainerConsole.stop()` は、2 回目の呼び出しで強制終了する。閉じるのに時間がかかるもの（`ros2 bag`）を止めるときは `Bags.stop()` のように、終わるのを待つ間の呼び出しを 1 つにまとめる。再読み込みや終了と重なると、記録が読めなくなる。
 
 ## 手元で確かめるとき
 

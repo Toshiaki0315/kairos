@@ -6,12 +6,14 @@ import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import Range
 
+from kairos_nodes.mount import Mount
 from kairos_nodes.topics import (
     full_topic_name,
     on_topic_changed,
     reject_invalid_topic,
     TOPIC_PARAMETER,
 )
+from kairos_nodes.world import BODY_RADIUS, World
 
 ULTRASONIC_NAMESPACE = '/ultrasonics'
 DEFAULT_ULTRASONIC_NAME = 'front'
@@ -24,6 +26,8 @@ MAX_DISTANCE_M = 5.0
 DEFAULT_DISTANCE_M = 1.0
 PUBLISH_RATE_HZ = 10.0
 DEFAULT_TOPIC = '~/range'
+# On a base it looks this way and that in its cone: every degree, and along both edges.
+CONE_RAD = [math.radians(degrees) for degrees in (-7.5, *range(-7, 8), 7.5)]
 
 
 def measured_range(distance: float) -> float:
@@ -44,9 +48,13 @@ class VirtualUltrasonicNode(Node):
     The `distance` parameter (0 to 5 m) is how far the obstacle is. Besides the range, each
     message says how it was measured: ultrasound, a 15° cone, from 0.02 to 4 m, in the frame
     <name>_ultrasonic. Setting `topic` moves the output.
+
+    With `mount` set to the name of a diff drive, it is on the edge of that base, looking
+    `mount_angle` degrees to the left of its front, and measures the room from there: `distance`
+    does not count. It tells on /tf where it is, and sends nothing while there is no such base.
     """
 
-    def __init__(self, name: str = DEFAULT_ULTRASONIC_NAME, **kwargs):
+    def __init__(self, name: str = DEFAULT_ULTRASONIC_NAME, world: World = None, **kwargs):
         super().__init__(name, namespace=ULTRASONIC_NAMESPACE, **kwargs)
         self._frame_id = f'{name}_ultrasonic'
         self.declare_parameter(
@@ -56,6 +64,17 @@ class VirtualUltrasonicNode(Node):
                 description='Simulated distance to the obstacle in m',
                 floating_point_range=[
                     FloatingPointRange(from_value=0.0, to_value=MAX_DISTANCE_M, step=0.0)
+                ],
+            ),
+        )
+        self._mount = Mount(self, world, self._frame_id)
+        self.declare_parameter(
+            'mount_angle',
+            0.0,
+            ParameterDescriptor(
+                description='Which way it looks on a base: degrees to the left of the front',
+                floating_point_range=[
+                    FloatingPointRange(from_value=-180.0, to_value=180.0, step=0.0)
                 ],
             ),
         )
@@ -75,15 +94,36 @@ class VirtualUltrasonicNode(Node):
             self.destroy_publisher(self._publisher)
         self._publisher = self.create_publisher(Range, full_topic_name(self, topic), 10)
 
+    def _distance_on_base(self, stamp):
+        """Return how far the nearest thing in its cone is, or None while there is no base."""
+        pose = self._mount.pose()
+        if pose is None:
+            return None
+        angle = math.radians(float(self.get_parameter('mount_angle').value))
+        self._mount.send_frame(
+            stamp, BODY_RADIUS * math.cos(angle), BODY_RADIUS * math.sin(angle), angle
+        )
+        ahead = pose.yaw + angle
+        x = pose.x + BODY_RADIUS * math.cos(ahead)
+        y = pose.y + BODY_RADIUS * math.sin(ahead)
+        return min(self._mount.world.ray(x, y, ahead + beam) for beam in CONE_RAD)
+
     def _publish(self):
+        stamp = self.get_clock().now().to_msg()
+        if self._mount.base:
+            distance = self._distance_on_base(stamp)
+            if distance is None:
+                return
+        else:
+            distance = float(self.get_parameter('distance').value)
         message = Range()
-        message.header.stamp = self.get_clock().now().to_msg()
+        message.header.stamp = stamp
         message.header.frame_id = self._frame_id
         message.radiation_type = Range.ULTRASOUND
         message.field_of_view = FIELD_OF_VIEW_RAD
         message.min_range = MIN_RANGE_M
         message.max_range = MAX_RANGE_M
-        message.range = measured_range(float(self.get_parameter('distance').value))
+        message.range = measured_range(distance)
         self._publisher.publish(message)
 
 

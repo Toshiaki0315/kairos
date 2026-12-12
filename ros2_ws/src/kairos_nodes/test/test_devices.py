@@ -58,6 +58,13 @@ def test_a_controller_must_be_named_safety_controller(name):
     assert 'safety_controller' in check_add('controller', name, existing=[])
 
 
+def test_the_world_is_called_world_and_there_is_one():
+    assert check_add('world', 'world', existing=[]) is None
+    assert 'world' in check_add('world', 'room', existing=[])
+    assert 'already' in check_add('world', 'world', existing=['world'])
+    assert check_remove('world', 'world', existing=['world']) is None
+
+
 def test_only_one_safety_controller_can_run():
     result = check_add('controller', 'safety_controller', existing=['safety_controller'])
     assert 'already' in result

@@ -17,7 +17,8 @@
 #       publishes /linear_actuators/<name>/joint_states and /tf),
 #       "diff_drive" (subscribes /diff_drives/<name>/cmd_vel,
 #       publishes /diff_drives/<name>/odom, ground_truth, joint_states and /tf)
-#       or "controller" (the name must be safety_controller)
+#       "controller" (the name must be safety_controller)
+#       or "world" (the room the diff drives run in; the name must be world)
 # name: lowercase letters, digits and "_", starting with a letter (max 16 chars)
 string kind
 string name

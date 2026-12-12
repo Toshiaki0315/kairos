@@ -273,6 +273,31 @@ async function openServoAction(kairos: Parameters<Parameters<typeof test>[2]>[0]
   return panel;
 }
 
+test('adding a sensor with a service call, then being refused the same name, completes the two service missions', async ({
+  kairos,
+}) => {
+  await kairos.openMissions();
+  await kairos.selectMission('サービスでセンサーを足す');
+  // The button calls the same service, but the mission is about making the call.
+  await kairos.addDevice('sensor', 'left');
+  await expect(kairos.sensor('left')).toBeVisible();
+  await kairos.page.waitForTimeout(1000);
+  await expect(kairos.mission).toContainText('挑戦中');
+
+  const panel = await kairos.openTab('サービス呼び出し');
+  const response = panel.getByLabel('レスポンス');
+  await panel.getByRole('combobox', { name: 'サービス' }).selectOption('/device_manager/add_device');
+  await panel.getByRole('button', { name: '呼び出す' }).click();
+  await expect(response).toContainText('"success": true');
+  await expect(kairos.mission).toContainText('達成！');
+
+  await kairos.selectMission('断られた返事を読む');
+  await expect(kairos.mission).toContainText('挑戦中');
+  await panel.getByRole('button', { name: '呼び出す' }).click();
+  await expect(response).toContainText('already exists');
+  await expect(kairos.mission).toContainText('達成！');
+});
+
 test('a goal that succeeds in the action tab completes that mission, but not one that ended before', async ({ kairos }) => {
   const panel = await openServoAction(kairos);
   const status = panel.getByTestId('action-status');

@@ -8,6 +8,7 @@ import { MissionPanel } from './missions/MissionPanel';
 import { devicesFromGraph, hasSafetyController, safetyControllerInputs, safetyControllerOutputs } from './ros/devices';
 import { ROSBRIDGE_URL } from './ros/graph';
 import { RoslibRosClient } from './ros/RoslibRosClient';
+import type { ServiceCall } from './ros/types';
 import { useRosConnection } from './ros/useRosConnection';
 import { useRosGraph } from './ros/useRosGraph';
 import { VisualizerPane } from './visualizer/VisualizerPane';
@@ -21,14 +22,22 @@ export function App() {
   const controllerOutputs = useMemo(() => (graph ? safetyControllerOutputs(graph.nodes) : []), [graph]);
   const controllerInputs = useMemo(() => (graph ? safetyControllerInputs(graph) : []), [graph]);
   const [mode, setMode] = useState<AppMode>('sandbox');
+  // Only the calls made while the missions are shown count for them.
+  const [serviceCalls, setServiceCalls] = useState<readonly ServiceCall[]>([]);
+  const changeMode = (next: AppMode) => {
+    setMode(next);
+    setServiceCalls([]);
+  };
   // A mission opens its sample the file menu's way, so the setup bar reports it as it does a menu's.
   const [setupCommands] = useState(() => withLocalCommands(window.kairos?.setup));
   const openSample = setupCommands.api ? (id: string) => setupCommands.send({ type: 'sample', id }) : undefined;
 
   return (
     <div className="app">
-      <ContainerHeader rosState={rosState} graph={graph} mode={mode} onModeChange={setMode} />
-      {mode === 'mission' && <MissionPanel client={client} graph={graph} onOpenSample={openSample} />}
+      <ContainerHeader rosState={rosState} graph={graph} mode={mode} onModeChange={changeMode} />
+      {mode === 'mission' && (
+        <MissionPanel client={client} graph={graph} serviceCalls={serviceCalls} onOpenSample={openSample} />
+      )}
       <main className="panes">
         <section className="pane">
           <h2>Emulator</h2>
@@ -50,6 +59,7 @@ export function App() {
             graph={graph}
             connected={rosState === 'connected'}
             onRewired={() => void refresh()}
+            onServiceCalled={(call) => setServiceCalls((calls) => [...calls, call])}
           />
         </section>
       </main>

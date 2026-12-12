@@ -10,6 +10,13 @@ export interface RosPublisher {
 }
 
 /** How a goal that an action server accepted came to an end. */
+/** A service call that was answered, whatever the answer says. */
+export interface ServiceCall {
+  service: string;
+  request: Record<string, unknown>;
+  response: unknown;
+}
+
 export type ActionStatus = 'succeeded' | 'canceled' | 'aborted';
 
 export interface ActionOutcome<TResult> {

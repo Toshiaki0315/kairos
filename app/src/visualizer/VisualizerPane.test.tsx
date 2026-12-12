@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { RosGraph } from '../ros/rosGraph';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
@@ -80,6 +80,20 @@ describe('VisualizerPane', () => {
     expect(screen.getByRole('heading', { name: DISTANCE })).toBeInTheDocument();
     expect(screen.getByTestId('topic-payload').textContent).toBe(JSON.stringify({ data: 34 }, null, 2));
     expect(screen.getByTestId('topic-count')).toHaveTextContent('2');
+  });
+
+  it('charts the values that came before the topic was clicked, too', () => {
+    const { client } = setup();
+    act(() => {
+      client.emit(DISTANCE, { data: 12 });
+      client.emit(DISTANCE, { data: 34 });
+    });
+
+    fireEvent.click(screen.getByText(DISTANCE));
+
+    const chart = screen.getByRole('figure', { name: `${DISTANCE} の data の推移` });
+    expect(within(chart).getByTestId('chart-latest')).toHaveTextContent('34');
+    expect(chart.querySelector('.value-line')!.getAttribute('d')).toMatch(/^M\S+ \S+ L\S+ \S+$/);
   });
 
   it('updates the inspector when new messages arrive on the selected topic', () => {

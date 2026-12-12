@@ -39,6 +39,38 @@ test('calling the device manager services lists, adds and removes a device', asy
   await expect(panel.getByRole('list', { name: '呼び出しログ' }).getByRole('listitem')).toHaveCount(3);
 });
 
+test('the inspector charts a distance kept beside the motor command it changes', async ({ kairos }) => {
+  const panel = await kairos.openTab('インスペクタ');
+  const chart = (topic: string, field: string) => panel.getByRole('figure', { name: `${topic} の ${field} の推移` });
+  const distance = chart('/sensors/front/distance', 'data');
+  const command = chart('/motors/main/cmd_vel', 'linear.x');
+
+  await kairos.graph.getByText('/sensors/front/distance', { exact: true }).click();
+  await expect(distance.locator('.value-line')).not.toHaveCount(0);
+  await distance.getByRole('button', { name: '残して比べる' }).click();
+
+  await kairos.graph.getByText('/motors/main/cmd_vel', { exact: true }).click();
+  await expect(distance).toBeVisible();
+  await expect(command.getByTestId('chart-latest')).toHaveText('0.5');
+  // Both fit the tab at once: comparing them should not need scrolling.
+  const bottoms = await panel.evaluate((el) => ({
+    tab: el.getBoundingClientRect().bottom,
+    charts: el.querySelector('.value-charts')!.getBoundingClientRect().bottom,
+  }));
+  expect(bottoms.charts).toBeLessThanOrEqual(bottoms.tab);
+
+  await kairos.setRange('距離センサー front の距離', 10);
+  await expect(distance.getByTestId('chart-latest')).toHaveText('10');
+  await expect(command.getByTestId('chart-latest')).toHaveText('0');
+
+  await command.getByTestId('chart-plot').hover();
+  await expect(distance.getByTestId('chart-tooltip')).toBeVisible();
+  await expect(command.getByTestId('chart-tooltip')).toContainText('秒前');
+
+  await distance.getByRole('button', { name: '外す' }).click();
+  await expect(panel.getByRole('figure')).toHaveCount(1);
+});
+
 test('a failed service call shows the reason', async ({ kairos }) => {
   const panel = await kairos.openTab('サービス呼び出し');
   await panel.getByRole('combobox', { name: 'サービス' }).selectOption('/device_manager/add_device');

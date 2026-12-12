@@ -10,7 +10,7 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import type { RosGraph } from '../ros/rosGraph';
-import type { RosClient } from '../ros/types';
+import type { RosClient, ServiceCall } from '../ros/types';
 import { applyConnection } from './connection';
 import { RosNodeCard, TopicNodeCard } from './GraphNodes';
 import { PACKET_TRAVEL_MS, PacketEdge } from './PacketEdge';
@@ -44,9 +44,17 @@ export interface VisualizerPaneProps {
   connected?: boolean;
   /** Called after a line drawn in the graph rewired a device, so the graph can be re-read right away. */
   onRewired?: () => void;
+  /** Told of each service call that was answered in the workbench. */
+  onServiceCalled?: (call: ServiceCall) => void;
 }
 
-export function VisualizerPane({ client, graph, connected = graph !== null, onRewired }: VisualizerPaneProps) {
+export function VisualizerPane({
+  client,
+  graph,
+  connected = graph !== null,
+  onRewired,
+  onServiceCalled,
+}: VisualizerPaneProps) {
   const model = useMemo(() => (graph ? buildGraph(graph) : EMPTY_MODEL), [graph]);
   const modelRef = useRef(model);
   useLayoutEffect(() => {
@@ -216,6 +224,9 @@ export function VisualizerPane({ client, graph, connected = graph !== null, onRe
         nodeNames={graph?.allNodes ?? null}
         selectedTopic={selected}
         stats={selected ? monitor.getStats(selected.name, now) : null}
+        now={now}
+        historyOf={(topic) => monitor.getHistory(topic, now)}
+        onServiceCalled={onServiceCalled}
       />
     </div>
   );

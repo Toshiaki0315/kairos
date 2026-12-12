@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { RosClient } from '../ros/types';
+import type { RosClient, ServiceCall } from '../ros/types';
 import { errorMessage } from '../emulator/errors';
 import { appendLog, formatMessage, parseMessageJson, type Message } from './injector';
 
@@ -8,6 +8,8 @@ export interface ServiceCallerProps {
   connected: boolean;
   /** Services currently in the ROS graph. */
   services: readonly { name: string; type: string }[];
+  /** Told of each call that was answered, also when the answer is a refusal. */
+  onCalled?: (call: ServiceCall) => void;
 }
 
 /** Requests worth starting from, by service type; anything else starts as {}. */
@@ -28,7 +30,7 @@ type Outcome = { ok: true; response: unknown } | { ok: false; error: string };
  * Calls any service in the graph with a request written as JSON, so learners can
  * see the request/response pattern next to the publish/subscribe one.
  */
-export function ServiceCaller({ client, connected, services }: ServiceCallerProps) {
+export function ServiceCaller({ client, connected, services, onCalled }: ServiceCallerProps) {
   const [service, setService] = useState('');
   const [request, setRequest] = useState('{}');
   const [busy, setBusy] = useState(false);
@@ -52,6 +54,7 @@ export function ServiceCaller({ client, connected, services }: ServiceCallerProp
     try {
       const response = await client.callService<unknown>(service, serviceType, parsed.message);
       setOutcome({ ok: true, response });
+      onCalled?.({ service, request: parsed.message, response });
       setLog((prev) => appendLog(prev, `${clock()} ${service} → 成功`));
     } catch (e) {
       const error = errorMessage(e);

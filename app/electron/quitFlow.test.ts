@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { describeColimaStop, shutdownBackend, type BackendManager } from './quitFlow';
+import { createQuitHandler, describeColimaStop, shouldKeepBackend, shutdownBackend, type BackendManager } from './quitFlow';
 
 /** A manager that records the order of its calls; names in `failing` reject. */
 function createManager(options: { startedColima?: boolean; others?: string[]; failing?: string[] } = {}) {
@@ -88,6 +88,64 @@ describe('shutdownBackend', () => {
 
     expect(confirmStopColima).not.toHaveBeenCalled();
     expect(calls).toEqual([]);
+  });
+});
+
+describe('shouldKeepBackend', () => {
+  it('stops the backend when the user quits the app', () => {
+    expect(shouldKeepBackend({ env: {}, devRestarting: false })).toBe(false);
+  });
+
+  it('keeps the backend when the dev server restarts the app', () => {
+    expect(shouldKeepBackend({ env: {}, devRestarting: true })).toBe(true);
+  });
+
+  it('keeps the backend when KAIROS_KEEP_BACKEND_ON_QUIT is 1, and only then', () => {
+    expect(shouldKeepBackend({ env: { KAIROS_KEEP_BACKEND_ON_QUIT: '1' }, devRestarting: false })).toBe(true);
+    expect(shouldKeepBackend({ env: { KAIROS_KEEP_BACKEND_ON_QUIT: '0' }, devRestarting: false })).toBe(false);
+  });
+});
+
+describe('createQuitHandler', () => {
+  const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
+
+  it('holds the quit back until the backend has been dealt with, then quits for real', async () => {
+    let finish = () => {};
+    const shutdown = vi.fn(() => new Promise<void>((resolve) => (finish = resolve)));
+    const quit = vi.fn();
+    const onBeforeQuit = createQuitHandler({ shutdown, quit });
+
+    const held = { preventDefault: vi.fn() };
+    onBeforeQuit(held);
+    onBeforeQuit(held);
+    await nextTurn();
+    expect(held.preventDefault).toHaveBeenCalledTimes(2);
+    expect(shutdown).toHaveBeenCalledOnce();
+    expect(quit).not.toHaveBeenCalled();
+
+    finish();
+    await nextTurn();
+    await nextTurn();
+    expect(quit).toHaveBeenCalledOnce();
+
+    const real = { preventDefault: vi.fn() };
+    onBeforeQuit(real);
+    expect(real.preventDefault).not.toHaveBeenCalled();
+    expect(shutdown).toHaveBeenCalledOnce();
+  });
+
+  // Electron drops a quit that is asked for while it is still emitting before-quit, microtasks
+  // included: the window closes, but the app stays.
+  it('does not quit within the held-back quit when there is nothing to wait for', async () => {
+    const quit = vi.fn();
+    const onBeforeQuit = createQuitHandler({ shutdown: async () => undefined, quit });
+
+    onBeforeQuit({ preventDefault: () => undefined });
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+    expect(quit).not.toHaveBeenCalled();
+
+    await nextTurn();
+    expect(quit).toHaveBeenCalledOnce();
   });
 });
 

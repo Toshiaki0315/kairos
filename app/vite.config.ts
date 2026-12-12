@@ -2,8 +2,13 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import electron from 'vite-plugin-electron/simple';
+import { createDevRestarter, type DevApp } from './electron/devRestart';
 
 const isTest = process.env.VITEST === 'true';
+
+// Tells the running app about a restart first, so that it leaves the ROS 2 stack running.
+// The plugin keeps the Electron process it started in process.electronApp.
+const restartApp = createDevRestarter(() => (process as { electronApp?: DevApp }).electronApp);
 
 export default defineConfig({
   base: './',
@@ -14,7 +19,7 @@ export default defineConfig({
       ? []
       : [
           electron({
-            main: { entry: 'electron/main.ts' },
+            main: { entry: 'electron/main.ts', onstart: ({ startup }) => restartApp(() => startup()) },
             preload: { input: 'electron/preload.ts' },
           }),
         ]),

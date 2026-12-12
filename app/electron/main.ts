@@ -4,6 +4,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { ContainerConsole } from './console/ContainerConsole';
 import { ContainerManager } from './container/ContainerManager';
+import { listenForDevRestart } from './devRestart';
 import { LAUNCH_COMMAND, LAUNCH_FILE, LaunchLog } from './launch/LaunchLog';
 import { menuTemplate } from './menu';
 import { SAMPLES } from '../src/emulator/samples';
@@ -11,7 +12,7 @@ import { NodeCommandRunner } from './container/NodeCommandRunner';
 import { resolveComposePath } from './composePath';
 import { PythonNodeManager } from './nodes/PythonNodeManager';
 import { IpcChannels, type ConsoleOutcome, type IpcResult, type LaunchFileResult, type LaunchLinesResult, type SetupMenuCommand } from './ipc';
-import { describeColimaStop, shutdownBackend } from './quitFlow';
+import { createQuitHandler, describeColimaStop, shouldKeepBackend, shutdownBackend } from './quitFlow';
 import { RecentSetups } from './setup/RecentSetups';
 import { SetupFiles } from './setup/SetupFiles';
 import { TrialFiles } from './trial/TrialFiles';
@@ -179,6 +180,15 @@ function registerIpcHandlers(): void {
   );
 }
 
+/** Ends the console's command and the nodes written in the app: interrupt, then kill what is still there. */
+async function endConsoleCommands(): Promise<void> {
+  launchLog.unfollow();
+  await Promise.all([
+    containerConsole.stop().then(() => containerConsole.stop()),
+    pythonNodes.stopAll().then(() => pythonNodes.stopAll()),
+  ]);
+}
+
 function createWindow(): void {
   mainWindow = new BrowserWindow({
     width: 1280,
@@ -199,17 +209,11 @@ function createWindow(): void {
     void mainWindow.loadFile(indexFile);
   }
 
-  // A reloaded or closed window can no longer stop its command or its nodes, so end them here:
-  // interrupt, then kill if it is still there.
-  const endConsoleCommand = () => {
-    void containerConsole.stop().then(() => containerConsole.stop());
-    void pythonNodes.stopAll().then(() => pythonNodes.stopAll());
-    launchLog.unfollow();
-  };
-  mainWindow.webContents.on('did-start-loading', endConsoleCommand);
+  // A reloaded or closed window can no longer stop its command or its nodes, so end them here.
+  mainWindow.webContents.on('did-start-loading', () => void endConsoleCommands());
 
   mainWindow.on('closed', () => {
-    endConsoleCommand();
+    void endConsoleCommands();
     mainWindow = null;
   });
 }
@@ -262,23 +266,29 @@ async function confirmStopColima(otherContainers: string[]): Promise<boolean> {
   return response === 0;
 }
 
-// Quitting waits for the backend to stop: the first before-quit is held back, and the app quits for real afterwards.
-let shutdown: 'pending' | 'running' | 'done' = 'pending';
-
-app.on('before-quit', (event) => {
-  if (shutdown === 'done') return;
-  event.preventDefault();
-  if (shutdown === 'running') return;
-  shutdown = 'running';
-  void shutdownBackend({
-    manager: containerManager,
-    confirmStopColima,
-    keepBackend: process.env.KAIROS_KEEP_BACKEND_ON_QUIT === '1',
-  }).finally(() => {
-    shutdown = 'done';
-    app.quit();
+// In `make dev`, the dev server restarts the app after each edit of the main process. The stack stays
+// up for the next app, so what this one runs in the container has to end here.
+let devRestarting = false;
+if (!app.isPackaged && process.env.VITE_DEV_SERVER_URL) {
+  listenForDevRestart(process, () => {
+    devRestarting = true;
+    return endConsoleCommands();
   });
-});
+}
+
+// Quitting waits for the backend to stop.
+app.on(
+  'before-quit',
+  createQuitHandler({
+    shutdown: () =>
+      shutdownBackend({
+        manager: containerManager,
+        confirmStopColima,
+        keepBackend: shouldKeepBackend({ env: process.env, devRestarting }),
+      }),
+    quit: () => app.quit(),
+  }),
+);
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit();

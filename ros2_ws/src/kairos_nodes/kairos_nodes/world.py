@@ -3,9 +3,10 @@
 It stands for what is physically there. Devices reach it directly, not over a topic, as a wall
 is not a topic either: every device runs in the device manager's one process and thread.
 """
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 import copy
 import math
+import random
 from typing import NamedTuple, Optional
 
 # The room: 6 m along x by 4 m along y, with the origin in the middle.
@@ -29,6 +30,15 @@ class Pillar(NamedTuple):
     x: float
     y: float
     radius: float
+
+
+class RunStart(NamedTuple):
+    """How one device begins a run: where a base stands (m), and when its next beat comes."""
+
+    x: float
+    y: float
+    # Part of its period, from 0 up to 1, until its timer fires.
+    beat: float
 
 
 def parse_pillars(texts: Iterable[str]) -> list:
@@ -79,6 +89,7 @@ class World:
         self._pillars = None
         self._bodies = {}
         self._lowest = {}
+        self._runners = {}
 
     @property
     def is_built(self) -> bool:
@@ -105,6 +116,22 @@ class World:
 
     def body_names(self) -> list:
         return sorted(self._bodies)
+
+    def join_runs(self, name: str, begin: Callable):
+        """Call `begin` with a RunStart when a run begins; `name` is the node's full name."""
+        self._runners[name] = begin
+
+    def leave_runs(self, name: str):
+        self._runners.pop(name, None)
+
+    def begin_run(self, spread: float, rng: random.Random):
+        """Begin a run: the bases up to `spread` (m) off the origin, and all beats moved.
+
+        Every run is a little different, as it is when someone puts a robot down and turns it on.
+        """
+        for begin in list(self._runners.values()):
+            x, y = rng.uniform(-spread, spread), rng.uniform(-spread, spread)
+            begin(RunStart(x, y, rng.random()))
 
     def ray(self, x: float, y: float, angle: float) -> float:
         """Return how far the nearest thing is from (x, y) along `angle` (rad), or +inf."""

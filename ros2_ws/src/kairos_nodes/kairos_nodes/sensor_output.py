@@ -55,6 +55,10 @@ class SensorOutput:
             self._message_type, full_topic_name(self._node, topic), 10
         )
 
+    def drop_waiting(self):
+        """Forget what is still on its way."""
+        self._line.clear()
+
     def with_noise(self, distances: list) -> list:
         deviation = float(self._node.get_parameter('noise').value)
         return [add_noise(distance, deviation, self._random) for distance in distances]

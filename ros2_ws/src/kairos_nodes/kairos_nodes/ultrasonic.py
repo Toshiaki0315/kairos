@@ -6,6 +6,7 @@ import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import Range
 
+from kairos_nodes.beat import Beat
 from kairos_nodes.mount import Mount
 from kairos_nodes.sensor_output import SensorOutput
 from kairos_nodes.topics import (
@@ -13,7 +14,7 @@ from kairos_nodes.topics import (
     reject_invalid_topic,
     TOPIC_PARAMETER,
 )
-from kairos_nodes.world import BODY_RADIUS, World
+from kairos_nodes.world import BODY_RADIUS, RunStart, World
 
 ULTRASONIC_NAMESPACE = '/ultrasonics'
 DEFAULT_ULTRASONIC_NAME = 'front'
@@ -90,7 +91,13 @@ class VirtualUltrasonicNode(Node):
             lambda params: on_topic_changed(params, self._output.rewire)
         )
         self._output.rewire(self.get_parameter(TOPIC_PARAMETER).value)
-        self.create_timer(1.0 / PUBLISH_RATE_HZ, self._publish)
+        self._beat = Beat(self, 1.0 / PUBLISH_RATE_HZ, self._publish)
+        self._mount.world.join_runs(self.get_fully_qualified_name(), self._begin_run)
+
+    def _begin_run(self, start: RunStart):
+        if self._mount.base:
+            self._output.drop_waiting()
+            self._beat.shift(start.beat / PUBLISH_RATE_HZ)
 
     def _distance_on_base(self, stamp):
         """Return how far the nearest thing in its cone is, or None while there is no base."""
@@ -123,6 +130,10 @@ class VirtualUltrasonicNode(Node):
         message.max_range = MAX_RANGE_M
         message.range = measured_range(self._output.with_noise([distance])[0])
         self._output.send(message)
+
+    def destroy_node(self):
+        self._mount.world.leave_runs(self.get_fully_qualified_name())
+        return super().destroy_node()
 
 
 def main(args=None):

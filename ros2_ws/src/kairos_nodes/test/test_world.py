@@ -1,4 +1,5 @@
 import math
+import random
 
 import pytest
 
@@ -176,3 +177,26 @@ def test_more_than_eight_pillars_are_refused():
     assert len(parse_pillars(['1, 0, 0.1'] * 8)) == 8
     with pytest.raises(ValueError, match='8'):
         parse_pillars(['1, 0, 0.1'] * 9)
+
+
+def test_a_run_begins_for_all_who_take_part_each_in_its_own_way():
+    world = World()
+    starts = {'rover': [], 'front': []}
+    for name, seen in starts.items():
+        world.join_runs(name, seen.append)
+
+    for _ in range(200):
+        world.begin_run(0.03, random.Random())
+
+    for seen in starts.values():
+        assert len(seen) == 200
+        for values in ([s.x for s in seen], [s.y for s in seen]):
+            assert -0.03 <= min(values) < -0.02 and 0.02 < max(values) <= 0.03
+        assert 0.0 <= min(s.beat for s in seen) < 0.1 and 0.9 < max(s.beat for s in seen) < 1.0
+    assert all(a.beat != b.beat for a, b in zip(*starts.values()))
+
+    world.leave_runs('front')
+    world.begin_run(0.0, random.Random())
+
+    assert len(starts['front']) == 200
+    assert (starts['rover'][-1].x, starts['rover'][-1].y) == (0.0, 0.0)

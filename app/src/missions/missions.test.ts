@@ -5,6 +5,7 @@ import { deviceGraph } from '../test/rosGraphFixtures';
 import type { ParameterValue } from '../ros/types';
 import {
   EMERGENCY_STOP_TOPIC,
+  MISSION_GROUPS,
   MISSIONS,
   missionById,
   watchedParameters,
@@ -817,3 +818,17 @@ describe('missions', () => {
   });
 });
 
+describe('MISSION_GROUPS', () => {
+  it('puts every mission in one group, in the order of MISSIONS', () => {
+    expect(MISSION_GROUPS.flatMap((g) => g.missions)).toEqual(MISSIONS.map((m) => m.id));
+  });
+
+  it('follows the chapters of the slide deck\'s mission list', () => {
+    expect(MISSION_GROUPS.map((g) => [g.title, g.missions.length])).toEqual([
+      ['トピックの基本', 5],
+      ['デバイスを組み合わせる', 5],
+      ['ワークベンチを使う', 5],
+      ['サンプルと応用', 6],
+    ]);
+  });
+});

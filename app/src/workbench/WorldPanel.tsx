@@ -19,6 +19,7 @@ import { readConditions } from './trialConditions';
 import { TrialSection } from './TrialSection';
 import { useMountedSensors } from './useMountedSensors';
 import { useRecordings } from './useRecordings';
+import { useReplayStart } from './useReplayStart';
 import { useRuns } from './useRuns';
 import { useTrials, type Tested } from './useTrials';
 import { useWorldPillars } from './useWorldPillars';
@@ -94,6 +95,7 @@ export function WorldPanel({ client, connected, active, nodes, onDevicesChanged,
   const { shown } = recordings;
   const replayedBases = useMemo(() => recordedBases(shown?.topics ?? []), [shown]);
   const [replayRuns] = useRuns(client, replayedBases, shown !== null, REPLAY_PREFIX, replayStarts);
+  useReplayStart(client, recordings.phase === 'playing');
   const replay = useMemo(() => (shown ? { runs: replayRuns, pillars: parseNote(shown.note).pillars } : undefined), [shown, replayRuns]);
   const trials = useTrials(client, connected, nodes, running ? bases : [], restartRuns, onTested);
   // Moving a pillar or a base during a trial would spoil the run.

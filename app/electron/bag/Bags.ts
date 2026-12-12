@@ -110,7 +110,7 @@ export class Bags {
     );
   }
 
-  /** Resolves when the replay has ended. */
+  /** Resolves when the replay has ended. It starts paused; the window lets it go on when it hears its clock. */
   async play(id: string): Promise<void> {
     this.claim();
     const recording = (await this.list()).find((one) => one.id === id);
@@ -121,8 +121,8 @@ export class Bags {
     this.claim();
     await this.carryOut(
       id,
-      `exec ros2 bag play ${FOLDER}/${id} --disable-keyboard-controls --topics ${topics.join(' ')} ` +
-        `--remap ${topics.map((topic) => `${topic}:=${REPLAY_PREFIX}${topic}`).join(' ')}`,
+      `exec ros2 bag play ${FOLDER}/${id} --disable-keyboard-controls --start-paused --clock 10 --topics ${topics.join(' ')} ` +
+        `--remap ${['/clock', ...topics].map((topic) => `${topic}:=${REPLAY_PREFIX}${topic}`).join(' ')}`,
     );
   }
 

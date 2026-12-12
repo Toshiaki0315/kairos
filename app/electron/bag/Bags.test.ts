@@ -95,14 +95,15 @@ describe('Bags', () => {
     await expect(recording).rejects.toThrow('No space left on device');
   });
 
-  it('replays every topic under /replay', async () => {
+  it('replays every topic under /replay, once the window is heard to listen', async () => {
     const { bags, line, end } = setup(JSON.stringify([bag({ topics: ['/diff_drives/rover/odom', '/world/rover/clearance'] })]));
     const playing = bags.play(ID);
     await vi.advanceTimersByTimeAsync(0);
 
     expect(line()).toBe(
-      `exec ros2 bag play /bags/${ID} --disable-keyboard-controls --topics /diff_drives/rover/odom /world/rover/clearance ` +
-        '--remap /diff_drives/rover/odom:=/replay/diff_drives/rover/odom /world/rover/clearance:=/replay/world/rover/clearance',
+      `exec ros2 bag play /bags/${ID} --disable-keyboard-controls --start-paused --clock 10 ` +
+        '--topics /diff_drives/rover/odom /world/rover/clearance --remap /clock:=/replay/clock ' +
+        '/diff_drives/rover/odom:=/replay/diff_drives/rover/odom /world/rover/clearance:=/replay/world/rover/clearance',
     );
     end(0);
     await expect(playing).resolves.toBeUndefined();

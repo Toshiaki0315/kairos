@@ -108,6 +108,56 @@ describe('RecordingSection', () => {
     expect(screen.queryByTestId('world-replay-pillar-1')).not.toBeInTheDocument();
   });
 
+  describe('lets the replay go on', () => {
+    const CLOCK = '/replay/clock';
+    const RESUME = '/rosbag2_player/resume';
+    const replay = async () => {
+      const resume = vi.fn();
+      const all = setup();
+      all.client.services.set(RESUME, resume);
+      fireEvent.click(within(await row()).getByRole('button', { name: /再生/ }));
+      await waitFor(() => expect(all.bags.play).toHaveBeenCalled());
+      return { ...all, resume, hear: () => act(async () => all.client.emit(CLOCK, {})) };
+    };
+
+    it('when it is heard, as what it sends before that is lost', async () => {
+      const { client, resume, hear, finish } = await replay();
+      expect(client.subscriberCount(CLOCK)).toBe(1);
+      // Topics are subscribed in this order: one heard on the last is heard on all.
+      const topics = [...client.subscriptions.keys()];
+      expect(topics.indexOf(CLOCK)).toBeGreaterThan(topics.indexOf(`/replay${TRUTH}`));
+      expect(resume).not.toHaveBeenCalled();
+
+      await hear();
+      await hear();
+      expect(resume).toHaveBeenCalledTimes(1);
+      expect(client.callService).toHaveBeenCalledWith(RESUME, 'rosbag2_interfaces/srv/Resume', {});
+
+      await finish();
+      expect(client.subscriberCount(CLOCK)).toBe(0);
+    });
+
+    it('asking again when that failed', async () => {
+      const { resume, hear } = await replay();
+      resume.mockImplementationOnce(() => {
+        throw new Error('service does not exist');
+      });
+      await hear();
+      await hear();
+      await hear();
+      expect(resume).toHaveBeenCalledTimes(2);
+    });
+
+    it('for each replay anew', async () => {
+      const { resume, hear, finish } = await replay();
+      await hear();
+      await finish();
+      fireEvent.click(within(await row()).getByRole('button', { name: /再生/ }));
+      await hear();
+      expect(resume).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('can be ended, and neither records nor replays something else meanwhile', async () => {
     const { bags } = setup();
     fireEvent.click(within(await row()).getByRole('button', { name: /再生/ }));

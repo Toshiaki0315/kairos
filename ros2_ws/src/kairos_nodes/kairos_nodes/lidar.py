@@ -50,6 +50,11 @@ def scan_distances(obstacle):
     return _scan(lambda angle: cast_ray(0.0, 0.0, angle, pillars))
 
 
+def see_nothing(scan: LaserScan):
+    """Make it a round in which no beam came back, although something is there."""
+    scan.ranges = [math.inf] * BEAMS
+
+
 class VirtualLidarNode(Node):
     """Node /lidars/<name>: publishes /lidars/<name>/scan (sensor_msgs/LaserScan) at 10 Hz.
 
@@ -63,7 +68,8 @@ class VirtualLidarNode(Node):
     tells on /tf where it is, and sends nothing while there is no such base.
 
     On a base or not, `noise` (m) is the standard deviation of what it reads, and `delay` (s) how
-    long after measuring it sends; the time in the header is when it measured.
+    long after measuring it sends; the time in the header is when it measured. `dropout` is the
+    share of the rounds that get lost, see SensorOutput.
     """
 
     def __init__(self, name: str = DEFAULT_LIDAR_NAME, world: World = None, **kwargs):
@@ -92,7 +98,7 @@ class VirtualLidarNode(Node):
             ),
         )
         self._mount = Mount(self, world, self._frame_id)
-        self._output = SensorOutput(self, LaserScan)
+        self._output = SensorOutput(self, LaserScan, PUBLISH_RATE_HZ, see_nothing)
         self.declare_parameter(
             TOPIC_PARAMETER, DEFAULT_TOPIC, ParameterDescriptor(description='Output topic')
         )

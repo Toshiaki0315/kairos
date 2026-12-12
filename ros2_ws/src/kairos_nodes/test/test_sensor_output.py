@@ -1,4 +1,4 @@
-"""The delay and the noise of the ultrasonic sensor and the LiDAR, on a base or not."""
+"""The delay, noise and dropouts of the ultrasonic sensor and the LiDAR, on a base or not."""
 import math
 
 import pytest
@@ -122,8 +122,86 @@ def test_every_beam_of_a_lidar_has_its_own_noise_and_the_far_ones_stay_infinite(
 @pytest.mark.parametrize('make, _type, _topic', SENSORS)
 @pytest.mark.parametrize('name, value', [
     ('delay', -0.1), ('delay', 1.1), ('noise', -0.01), ('noise', 0.21),
+    ('dropout', -0.1), ('dropout', 1.1), ('dropout_duration', -0.1), ('dropout_duration', 3.1),
+    ('dropout_reading', ''), ('dropout_reading', 'near'),
 ])
-def test_a_delay_or_noise_out_of_range_is_refused(ros, make, _type, _topic, name, value):
+def test_a_value_that_is_out_of_range_is_refused(ros, make, _type, _topic, name, value):
     sensor = ros.add(make('front'))
 
     assert not sensor.set_parameters([Parameter(name, value=value)])[0].successful
+
+
+def gaps_between(messages):
+    """Return the times (s) from one message to the next, by when they were measured."""
+    stamps = [Time.from_msg(m.header.stamp).nanoseconds / 1e9 for m in messages]
+    return [b - a for a, b in zip(stamps, stamps[1:])]
+
+
+@pytest.mark.parametrize('make, message_type, topic', SENSORS)
+def test_a_dropout_keeps_readings_from_coming_for_as_long_as_told(
+    ros, make, message_type, topic
+):
+    sensor = ros.add(make('front'))
+    probe = ros.add(Probe(message_type, topic))
+    nodes = [sensor, probe]
+    assert sensor.get_parameter('dropout').value == 0.0
+    assert sensor.get_parameter('dropout_duration').value == 0.0
+    assert sensor.get_parameter('dropout_reading').value == 'none'
+
+    results = sensor.set_parameters([
+        Parameter('dropout', value=0.5), Parameter('dropout_duration', value=0.5),
+    ])
+    assert all(result.successful for result in results)
+    probe.forget()
+    assert spin_until(
+        nodes, lambda: sum(gap > 0.3 for gap in gaps_between(probe.messages)) >= 2, timeout=30.0
+    )
+
+    # Five readings in a row at least, so the next one is 0.6 s after the last.
+    gaps = gaps_between(probe.messages)
+    assert all(gap < 0.2 or gap > 0.5 for gap in gaps), gaps
+
+
+def test_a_sensor_that_loses_everything_is_silent_until_it_is_mended(ros):
+    sensor = ros.add(VirtualUltrasonicNode('front', parameter_overrides=[
+        Parameter('dropout', value=1.0), Parameter('dropout_duration', value=3.0),
+    ]))
+    probe = ros.add(Probe(Range, '/ultrasonics/front/range'))
+    nodes = [sensor, probe]
+    assert not spin_until(nodes, lambda: len(probe.messages) > 0, timeout=1.0)
+
+    assert sensor.set_parameters([Parameter('dropout', value=0.0)])[0].successful
+
+    assert spin_until(nodes, lambda: len(probe.messages) >= 3, timeout=1.0)
+
+
+def test_a_lost_echo_can_also_read_as_nothing_there(ros):
+    lost = [Parameter('dropout', value=1.0), Parameter('dropout_reading', value='clear')]
+    ultrasonic = ros.add(VirtualUltrasonicNode('front', parameter_overrides=lost))
+    lidar = ros.add(VirtualLidarNode('front', parameter_overrides=lost))
+    ranges = ros.add(Probe(Range, '/ultrasonics/front/range'))
+    scans = ros.add(Probe(LaserScan, '/lidars/front/scan'))
+
+    assert spin_until(
+        [ultrasonic, lidar, ranges, scans], lambda: ranges.messages and scans.messages
+    )
+
+    assert ranges.messages[0].range == math.inf
+    assert list(scans.messages[0].ranges) == [math.inf] * 360
+
+
+def test_readings_get_lost_before_they_are_on_their_way(ros):
+    """Switching the dropout off does not bring back what was lost while the delay lasted."""
+    sensor = ros.add(VirtualUltrasonicNode('front', parameter_overrides=[
+        Parameter('dropout', value=1.0), Parameter('delay', value=0.5),
+    ]))
+    probe = ros.add(Probe(Range, '/ultrasonics/front/range'))
+    nodes = [sensor, probe]
+    spin_until(nodes, lambda: False, timeout=0.6)
+
+    mended = probe.get_clock().now()
+    assert sensor.set_parameters([Parameter('dropout', value=0.0)])[0].successful
+
+    assert spin_until(nodes, lambda: len(probe.messages) > 0)
+    first = Time.from_msg(probe.messages[0].header.stamp, clock_type=mended.clock_type)
+    assert first >= mended

@@ -1,17 +1,37 @@
-"""How what a sensor measured leaves it: with noise, and some time later."""
+"""How what a sensor measured leaves it: with noise, some time later, or not at all."""
+from collections.abc import Callable
 import random
 import time
 
-from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor
+from rcl_interfaces.msg import (
+    FloatingPointRange,
+    ParameterDescriptor,
+    SetParametersResult,
+)
 from rclpy.node import Node
 
-from kairos_nodes.imperfections import add_noise, DelayLine
+from kairos_nodes.imperfections import add_noise, DelayLine, Dropout
 from kairos_nodes.topics import full_topic_name
 
 MAX_DELAY_S = 1.0
 MAX_NOISE_M = 0.2
+MAX_DROPOUT_S = 3.0
+DROPOUT_READING_PARAMETER = 'dropout_reading'
+# What comes in place of a lost reading: nothing at all, or one that says nothing is there.
+DROPOUT_READINGS = ('none', 'clear')
 # How often what is on its way is looked at, so a message comes up to this much later still.
 CHECK_PERIOD_S = 0.01
+
+
+def reject_unknown_reading(params) -> SetParametersResult:
+    """on_set_parameters callback: refuse a `dropout_reading` not in DROPOUT_READINGS."""
+    for param in params:
+        if param.name == DROPOUT_READING_PARAMETER and param.value not in DROPOUT_READINGS:
+            return SetParametersResult(
+                successful=False,
+                reason=f'dropout_reading must be one of: {", ".join(DROPOUT_READINGS)}',
+            )
+    return SetParametersResult(successful=True)
 
 
 class SensorOutput:
@@ -20,16 +40,38 @@ class SensorOutput:
     A message says in its header when it was measured, not when it was sent, so whoever gets it
     can tell how old it is. Messages keep their order, and those still on their way are dropped
     when the output moves to another topic.
+
+    `dropout` (0 to 1) is the share of the messages that get lost, before they are on their way,
+    and `dropout_duration` (s) how long each gap is; at 0 they get lost one at a time. With
+    `dropout_reading` set to `clear`, a lost message is sent all the same, as one that says
+    nothing is there: `see_nothing` makes it that.
     """
 
-    def __init__(self, node: Node, message_type):
+    def __init__(
+        self, node: Node, message_type, rate: float, see_nothing: Callable[[object], None]
+    ):
         self._node = node
         self._message_type = message_type
+        self._rate = rate
+        self._see_nothing = see_nothing
         self._publisher = None
         self._line = DelayLine()
         self._random = random.Random()
+        self._dropout = Dropout(self._random)
         self._declare('delay', MAX_DELAY_S, 'Time from measuring to sending, in s')
         self._declare('noise', MAX_NOISE_M, 'Standard deviation of the distances, in m')
+        self._declare('dropout', 1.0, 'Share of the readings that get lost, from 0 to 1')
+        self._declare(
+            'dropout_duration', MAX_DROPOUT_S, 'How long each gap is, in s; 0 is one reading'
+        )
+        node.declare_parameter(
+            DROPOUT_READING_PARAMETER,
+            DROPOUT_READINGS[0],
+            ParameterDescriptor(
+                description='What comes in place of a lost reading: none, or clear (nothing there)'
+            ),
+        )
+        node.add_on_set_parameters_callback(reject_unknown_reading)
         # Runs only while something is on its way.
         self._timer = node.create_timer(CHECK_PERIOD_S, self._send_due)
         self._timer.cancel()
@@ -63,7 +105,16 @@ class SensorOutput:
         deviation = float(self._node.get_parameter('noise').value)
         return [add_noise(distance, deviation, self._random) for distance in distances]
 
+    def _is_lost(self) -> bool:
+        share = float(self._node.get_parameter('dropout').value)
+        duration = float(self._node.get_parameter('dropout_duration').value)
+        return self._dropout.loses(share, max(1, round(duration * self._rate)))
+
     def send(self, message):
+        if self._is_lost():
+            if self._node.get_parameter(DROPOUT_READING_PARAMETER).value != 'clear':
+                return
+            self._see_nothing(message)
         delay = float(self._node.get_parameter('delay').value)
         if delay <= 0 and self._line.is_empty:
             self._publisher.publish(message)

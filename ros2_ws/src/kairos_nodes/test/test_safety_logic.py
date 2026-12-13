@@ -4,6 +4,7 @@ import pytest
 
 from kairos_nodes.safety_logic import (
     compute_linear_x,
+    distance_or_none,
     fresh_readings,
     range_to_cm,
     receiver_from_topic,
@@ -131,3 +132,11 @@ def test_a_silent_sensor_stops_whatever_the_others_see_unless_disabled():
     assert compute_linear_x([80.0], any_silent=False) == 0.5
     assert compute_linear_x([80.0], enabled=False, any_silent=True) == 0.5
     assert compute_linear_x([], enabled=False, emergency_stop=True, any_silent=True) == 0.0
+
+
+def test_a_distance_that_is_not_a_number_is_no_reading():
+    assert distance_or_none(35.0) == 35.0
+    # As with a Range: beyond reach either way is still a reading.
+    assert distance_or_none(math.inf) == math.inf
+    assert distance_or_none(-math.inf) == -math.inf
+    assert distance_or_none(math.nan) is None

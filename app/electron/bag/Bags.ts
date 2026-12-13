@@ -56,6 +56,8 @@ print(json.dumps(found))
 
 interface Current {
   id: string;
+  /** Whether it is being recorded, not replayed. */
+  isRecording: boolean;
   ended: Promise<void>;
   /** Set once it was asked to end. */
   stopping: Promise<void> | null;
@@ -96,7 +98,7 @@ export class Bags {
     const encoded = encodeURIComponent(note).replaceAll("'", '%27');
     let heard: string | null = '';
     await this.carryOut(
-      id,
+      { id, isRecording: true },
       `mkdir -p ${FOLDER} && exec timeout -s INT ${MAX_RECORDING_S} ros2 bag record --all-topics ` +
         `--exclude-regex '^${REPLAY_PREFIX}/' --exclude-topics /rosout /parameter_events /client_count /connected_clients ` +
         `--disable-keyboard-controls -o ${FOLDER}/${id} --custom-data 'note=${encoded}'`,
@@ -120,7 +122,7 @@ export class Bags {
     // Something else may have begun while the list was read.
     this.claim();
     await this.carryOut(
-      id,
+      { id, isRecording: false },
       `exec ros2 bag play ${FOLDER}/${id} --disable-keyboard-controls --start-paused --clock 10 --topics ${topics.join(' ')} ` +
         `--remap ${['/clock', ...topics].map((topic) => `${topic}:=${REPLAY_PREFIX}${topic}`).join(' ')}`,
     );
@@ -138,13 +140,13 @@ export class Bags {
     await current.stopping;
   }
 
-  /** The recordings there are, the newest first, without the one being made. */
+  /** The recordings there are, the newest first, without the one being made; one being replayed is there. */
   async list(): Promise<Recording[]> {
     // A window that was reloaded right after the stop asks while the file is still being closed.
     await this.current?.stopping;
     const { stdout } = await this.exec('python3', '-c', LIST_SCRIPT);
     return (JSON.parse(stdout) as Recording[])
-      .filter(({ id }) => ID.test(id) && id !== this.current?.id)
+      .filter(({ id }) => ID.test(id) && !(this.current?.isRecording && id === this.current.id))
       .map((recording) => ({ ...recording, note: decoded(recording.note) }));
   }
 
@@ -171,13 +173,13 @@ export class Bags {
     if (this.current) throw new Error('A recording or a replay is already going on.');
   }
 
-  private async carryOut(id: string, line: string, onOutput?: (chunk: string) => void): Promise<void> {
+  private async carryOut(what: Pick<Current, 'id' | 'isRecording'>, line: string, onOutput?: (chunk: string) => void): Promise<void> {
     let output = '';
     const run = this.options.console.run(line, (chunk) => {
       output = (output + chunk).slice(-4000);
       onOutput?.(chunk);
     });
-    const current: Current = { id, stopping: null, ended: run.then(() => undefined, () => undefined) };
+    const current: Current = { ...what, stopping: null, ended: run.then(() => undefined, () => undefined) };
     this.current = current;
     try {
       const { exitCode } = await run;

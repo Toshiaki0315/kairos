@@ -1,4 +1,5 @@
 import type { SetupOpenResult, SetupSaveResult } from '../ipc';
+import { SETUP_FORMAT } from '../../src/emulator/setupFile';
 import type { RecentSetups } from './RecentSetups';
 
 /** A setup file is a short JSON list of devices; anything larger is not one. */
@@ -29,6 +30,16 @@ export interface SetupFileSystem {
 }
 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+/** Whether the text says it is a setup; the window checks the rest of it. */
+function isSetup(text: string): boolean {
+  try {
+    const data: unknown = JSON.parse(text);
+    return typeof data === 'object' && data !== null && (data as { format?: unknown }).format === SETUP_FORMAT;
+  } catch {
+    return false;
+  }
+}
 
 /**
  * Saves and opens setup files (the devices running and their parameters) where the user picks.
@@ -96,7 +107,8 @@ export class SetupFiles {
     try {
       if ((await this.fs.size(path)) > MAX_SETUP_BYTES) return { ok: false, error: '大きすぎるファイルです（1 MB まで）' };
       const text = await this.fs.readFile(path);
-      await this.used(path);
+      // Any file can be dropped on the window; one that is no setup is not offered again.
+      if (isSetup(text)) await this.used(path);
       return { ok: true, path, text };
     } catch (e) {
       return { ok: false, error: message(e) };

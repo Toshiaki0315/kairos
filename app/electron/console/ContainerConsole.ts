@@ -26,7 +26,19 @@ const SIGNAL_TIMEOUT_MS = 10_000;
  */
 const WRAPPER = `echo "${PID_MARKER}$$"; exec 2>&1; eval "$1"`;
 
-type Current = { running: RunningCommand; pid: number | null; interrupted: boolean };
+/**
+ * How long stop() waits for the process id of a command that was only just started. Without it
+ * only the docker client on the Mac could be ended, and the command would go on in the container.
+ */
+export const PID_WAIT_MS = 2000;
+
+type Current = {
+  running: RunningCommand;
+  pid: number | null;
+  interrupted: boolean;
+  /** Resolves once the first line told the process id or turned out not to, or the command ended. */
+  pidSettled: Promise<void>;
+};
 
 /**
  * Runs command lines in the ROS 2 container for the console tab, one at a time.
@@ -60,6 +72,10 @@ export class ContainerConsole {
     let current: Current;
     // Output is held back until the first line is complete, because that line may be the process id.
     let head: string | null = '';
+    let settlePid!: () => void;
+    const pidSettled = new Promise<void>((resolve) => {
+      settlePid = resolve;
+    });
     try {
       const args = [
         ...this.composeExec(),
@@ -88,9 +104,10 @@ export class ContainerConsole {
         const rest = pid ? head.slice(end + 1) : head;
         if (pid) current.pid = Number(pid[1]);
         head = null;
+        settlePid();
         if (rest !== '') onOutput(rest);
       });
-      current = { running, pid: null, interrupted: false };
+      current = { running, pid: null, interrupted: false, pidSettled };
       this.current = current;
     } finally {
       this.starting = false;
@@ -102,6 +119,7 @@ export class ContainerConsole {
       return { exitCode };
     } finally {
       this.current = null;
+      settlePid();
     }
   }
 
@@ -115,6 +133,15 @@ export class ContainerConsole {
     if (!current) return;
     const force = current.interrupted;
     current.interrupted = true;
+
+    if (current.pid === null) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const late = new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, PID_WAIT_MS);
+      });
+      await Promise.race([current.pidSettled, late]);
+      clearTimeout(timer);
+    }
 
     let delivered = false;
     if (current.pid !== null) {

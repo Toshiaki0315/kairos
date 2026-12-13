@@ -13,6 +13,7 @@ from kairos_nodes.safety_logic import (
     DEFAULT_CRUISE_SPEED,
     DEFAULT_SENSOR_TIMEOUT,
     DEFAULT_THRESHOLD,
+    distance_or_none,
     fresh_readings,
     range_to_cm,
     receiver_from_topic,
@@ -141,7 +142,9 @@ class SafetyControllerNode(Node):
             if sensor_topics[topic] is Range:
                 callback = (lambda msg, t=topic: self._on_reading(t, range_to_cm(msg.range)))
             else:
-                callback = (lambda msg, t=topic: self._on_reading(t, msg.data))
+                callback = (
+                    lambda msg, t=topic: self._on_reading(t, distance_or_none(msg.data))
+                )
             self._sensor_subscriptions[topic] = self.create_subscription(
                 sensor_topics[topic], topic, callback, 10
             )

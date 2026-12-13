@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { ContainerConsole } from './ContainerConsole';
+import { ContainerConsole, PID_WAIT_MS } from './ContainerConsole';
 import type { CommandRunner, CommandStreamer } from '../container/types';
 
 const COMPOSE_PATH = '/fake/app/docker/docker-compose.yml';
@@ -218,10 +218,44 @@ describe('ContainerConsole', () => {
       expect(ran).toEqual([KILL('INT'), KILL('INT')]);
     });
 
-    it('kills the docker client when the process id is not known yet', async () => {
+    it('waits for the process id of a command that was only just started, so it ends in the container too', async () => {
       const { console, started, ran } = setup();
       void console.run('ros2 topic echo /a', () => {});
       await settle();
+
+      const stopping = console.stop();
+      await settle();
+      expect(started[0].killed).toBe(false);
+      started[0].emit(PID_LINE);
+      await stopping;
+
+      expect(ran).toEqual([KILL('INT')]);
+      expect(started[0].killed).toBe(false);
+    });
+
+    it('kills the docker client when the process id does not come in time', async () => {
+      const { console, started, ran } = setup();
+      void console.run('ros2 topic echo /a', () => {});
+      await settle();
+
+      vi.useFakeTimers();
+      try {
+        const stopping = console.stop();
+        await vi.advanceTimersByTimeAsync(PID_WAIT_MS);
+        await stopping;
+      } finally {
+        vi.useRealTimers();
+      }
+
+      expect(ran).toEqual([]);
+      expect(started[0].killed).toBe(true);
+    });
+
+    it('kills the docker client at once when the command began without a process id', async () => {
+      const { console, started, ran } = setup();
+      void console.run('ros2 topic echo /a', () => {});
+      await settle();
+      started[0].emit('service "ros2" is not running\n');
 
       await console.stop();
 

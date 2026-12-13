@@ -88,7 +88,7 @@ export function useRecordings(api: BagApi | undefined, connected: boolean, onRep
     setError(null);
     const result = await api.remove(recording.id);
     if (!result.ok) setError(result.error);
-    setShown((before) => (before?.id === recording.id ? null : before));
+    else setShown((before) => (before?.id === recording.id ? null : before));
     await refresh();
   };
 

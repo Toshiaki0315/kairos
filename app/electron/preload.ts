@@ -57,6 +57,10 @@ const api: KairosApi = {
       };
     },
   },
+  nodeFiles: {
+    save: (name, code) => ipcRenderer.invoke(IpcChannels.nodeSave, name, code),
+    open: () => ipcRenderer.invoke(IpcChannels.nodeOpen),
+  },
   launch: {
     readFile: () => ipcRenderer.invoke(IpcChannels.launchReadFile),
     lifecycle: () => ipcRenderer.invoke(IpcChannels.launchLifecycle),

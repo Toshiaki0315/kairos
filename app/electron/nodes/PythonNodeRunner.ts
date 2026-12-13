@@ -9,7 +9,7 @@ export interface CommandLineRunner {
 const NODE_DIR = '/tmp/kairos_nodes';
 
 /** Also a file name and part of a command line, so only what is safe in both. */
-const NODE_NAME = /^[a-z][a-z0-9_]{0,39}$/;
+export const NODE_NAME = /^[a-z][a-z0-9_]{0,39}$/;
 
 /**
  * The code travels as one argument of a command; Linux allows about 128 KiB for one.

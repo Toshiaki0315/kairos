@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import type { ConsoleApi, LaunchApi, NodeRunnerApi } from '../../electron/ipc';
+import type { ConsoleApi, LaunchApi, NodeFileApi, NodeRunnerApi } from '../../electron/ipc';
 import type { RosClient, ServiceCall } from '../ros/types';
 import { Inspector } from '../visualizer/Inspector';
 import type { HistorySample, TopicStats } from '../visualizer/TopicMonitor';
@@ -69,6 +69,8 @@ export interface WorkbenchProps {
   consoleApi?: ConsoleApi;
   /** Runs a Python node written in the app; defaults to the one the KaiRos app provides. */
   nodeRunnerApi?: NodeRunnerApi;
+  /** Saves and reads Python files; defaults to the one the KaiRos app provides. */
+  nodeFiles?: NodeFileApi;
   /** Reads what ros2 launch runs and says; defaults to the one the KaiRos app provides. */
   launchApi?: LaunchApi;
 }
@@ -91,6 +93,7 @@ export function Workbench({
   onDevicesChanged,
   consoleApi = window.kairos?.console,
   nodeRunnerApi = window.kairos?.nodes,
+  nodeFiles = window.kairos?.nodeFiles,
   launchApi = window.kairos?.launch,
 }: WorkbenchProps) {
   const [tab, setTab] = useState<Tab>('inspector');
@@ -157,7 +160,7 @@ export function Workbench({
         <ConsolePanel api={consoleApi} connected={connected} />
       </div>
       <div role="tabpanel" id="workbench-panel-nodes" aria-labelledby="workbench-tab-nodes" hidden={tab !== 'nodes'}>
-        <NodeEditorPanel nodes={ownNodes} connected={connected} />
+        <NodeEditorPanel nodes={ownNodes} connected={connected} files={nodeFiles} />
       </div>
     </section>
   );

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   MAX_SCRIPTS,
+  addFile,
   addScript,
   codeMark,
   defaultScripts,
@@ -51,6 +52,51 @@ describe('addScript', () => {
     let scripts = defaultScripts();
     for (let i = 0; i < MAX_SCRIPTS + 3; i++) scripts = addScript(scripts, templateById('talker'));
     expect(scripts).toHaveLength(MAX_SCRIPTS);
+  });
+});
+
+describe('addFile', () => {
+  const named = (path: string, scripts: NodeScript[] = [script('a', 'my_node')]) => addFile(scripts, path, 'x').at(-1)!.name;
+
+  it('adds the code of a file under the name of the file, and leaves the other scripts as they are', () => {
+    const before = [script('a', 'my_node')];
+    const scripts = addFile(before, '/robot/my_stopper.py', 'print(2)\n');
+
+    expect(scripts).toEqual([...before, { id: expect.any(String), name: 'my_stopper', code: 'print(2)\n' }]);
+    expect(scripts[1].id).not.toBe('a');
+  });
+
+  it('numbers a name that is taken, and does not touch the code for that', () => {
+    const scripts = addFile([script('a', 'my_stopper')], '/robot/my_stopper.py', "super().__init__('my_stopper')");
+
+    expect(scripts[1]).toMatchObject({ name: 'my_stopper_2', code: "super().__init__('my_stopper')" });
+  });
+
+  it.each([
+    ['/robot/MyStopper.py', 'mystopper'],
+    ['/robot/my-stopper v2.py', 'my_stopper_v2'],
+    ['/robot/archive.tar.PY', 'archive_tar'],
+    ['/robot/2wheels.py', 'node_2wheels'],
+    ['/robot/_private.py', 'private'],
+    ['/robot/止まる.py', 'my_node_2'],
+    ['C:\\robot\\stopper.py', 'stopper'],
+    [`/robot/${'a'.repeat(60)}.py`, 'a'.repeat(40)],
+  ])('makes a name a node can have out of %s', (path, name) => {
+    expect(named(path)).toBe(name);
+  });
+
+  it('keeps a name within its length also with a number', () => {
+    const long = 'a'.repeat(40);
+    expect(named(`/robot/${long}.py`, [script('a', long)])).toBe(`${'a'.repeat(38)}_2`);
+  });
+
+  it('ends the lines as the editor does, so that opening the file does not count as a change', () => {
+    expect(addFile([], '/a.py', 'a\r\nb\rc\n').at(-1)!.code).toBe('a\nb\nc\n');
+  });
+
+  it('adds nothing beyond the limit', () => {
+    const full = Array.from({ length: MAX_SCRIPTS }, (_, i) => script(`id${i}`, `node_${i}`));
+    expect(addFile(full, '/a.py', 'x')).toEqual(full);
   });
 });
 

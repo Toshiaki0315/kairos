@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, type IpcMainInvokeEvent, type MessageBoxOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, type IpcMainInvokeEvent, type MessageBoxOptions, type OpenDialogOptions, type SaveDialogOptions } from 'electron';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -11,6 +11,7 @@ import { menuTemplate } from './menu';
 import { SAMPLES } from '../src/emulator/samples';
 import { NodeCommandRunner } from './container/NodeCommandRunner';
 import { resolveComposePath } from './composePath';
+import { NodeFiles } from './nodes/NodeFiles';
 import { PythonNodeManager } from './nodes/PythonNodeManager';
 import { IpcChannels, type ConsoleOutcome, type IpcResult, type LaunchFileResult, type LaunchLinesResult, type RecordingsResult, type SetupMenuCommand } from './ipc';
 import { createQuitHandler, describeColimaStop, shouldKeepBackend, shutdownBackend } from './quitFlow';
@@ -92,23 +93,34 @@ const recentSetups = new RecentSetups({
 });
 
 // dialog is read at each call, not bound here, so the E2E tests can stand in for the dialogs.
+const dialogs = {
+  showSaveDialog: (options: SaveDialogOptions) =>
+    mainWindow ? dialog.showSaveDialog(mainWindow, options) : dialog.showSaveDialog(options),
+  showOpenDialog: (options: OpenDialogOptions) =>
+    mainWindow ? dialog.showOpenDialog(mainWindow, options) : dialog.showOpenDialog(options),
+};
+const fileSize = async (file: string) => (await stat(file)).size;
+
 const setupFiles = new SetupFiles(
-  {
-    showSaveDialog: (options) => (mainWindow ? dialog.showSaveDialog(mainWindow, options) : dialog.showSaveDialog(options)),
-    showOpenDialog: (options) => (mainWindow ? dialog.showOpenDialog(mainWindow, options) : dialog.showOpenDialog(options)),
-  },
+  dialogs,
   {
     writeFile: (file, text) => writeFile(file, text, 'utf8'),
     readFile: (file) => readFile(file, 'utf8'),
-    size: async (file) => (await stat(file)).size,
+    size: fileSize,
   },
   () => app.getPath('documents'),
   recentSetups,
 );
 
 const trialFiles = new TrialFiles(
-  (options) => (mainWindow ? dialog.showSaveDialog(mainWindow, options) : dialog.showSaveDialog(options)),
+  dialogs.showSaveDialog,
   (file, text) => writeFile(file, text, 'utf8'),
+  () => app.getPath('documents'),
+);
+
+const nodeFiles = new NodeFiles(
+  dialogs,
+  { writeFile: (file, text) => writeFile(file, text, 'utf8'), readFile: (file) => readFile(file), size: fileSize },
   () => app.getPath('documents'),
 );
 
@@ -188,6 +200,10 @@ function registerIpcHandlers(): void {
   handle(IpcChannels.setupSave, (_event, text: unknown) =>
     typeof text === 'string' ? setupFiles.save(text) : { ok: false, error: 'text must be a string' },
   );
+  handle(IpcChannels.nodeSave, (_event, name: unknown, code: unknown) =>
+    typeof name === 'string' && typeof code === 'string' ? nodeFiles.save(name, code) : { ok: false, error: 'name and code must be strings' },
+  );
+  handle(IpcChannels.nodeOpen, () => nodeFiles.open());
   handle(IpcChannels.trialSave, (_event, csv: unknown) =>
     typeof csv === 'string' ? trialFiles.save(csv) : { ok: false, error: 'csv must be a string' },
   );

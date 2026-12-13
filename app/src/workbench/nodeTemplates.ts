@@ -1,5 +1,6 @@
 /** A node name is also a file name in the container: the same rule as PythonNodeRunner checks. */
 export const NODE_NAME_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
+export const MAX_NAME_LENGTH = 40;
 
 export interface NodeTemplate {
   id: string;

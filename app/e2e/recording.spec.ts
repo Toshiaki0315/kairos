@@ -18,11 +18,14 @@ test('a recorded run is replayed beside the one now, and is there again after th
     });
   const before = new Set(await ids());
 
+  // The sample drives off at once. Were it still on its way, its hit could be taken for that of the recorded run.
+  const bases = panel.getByRole('row', { name: /^rover/ });
+  await expect(bases).toContainText('1 回', { timeout: 15_000 });
+
   // A run with the stop distance of the sample, which ends at the pillar.
   await section.getByRole('button', { name: '記録を始める' }).click();
   await expect(section.getByRole('status')).toContainText('記録しています', { timeout: 20_000 });
   await panel.getByRole('button', { name: '最初の位置に戻す' }).click();
-  const bases = panel.getByRole('row', { name: /^rover/ });
   await expect(bases).toContainText('0 回');
   await expect(bases).toContainText('1 回', { timeout: 15_000 });
   await section.getByRole('button', { name: '記録を終える' }).click();
@@ -42,14 +45,15 @@ test('a recorded run is replayed beside the one now, and is there again after th
   await panel.getByRole('button', { name: '最初の位置に戻す' }).click();
   await section.getByRole('button', { name: `${name} の記録を再生` }).click();
   await expect(section.getByRole('status')).toContainText('再生しています');
-  await expect(section.getByText(/rover: 最小のすき間 0\.0 cm・衝突 1 回/)).toBeVisible({ timeout: 40_000 });
+  // To its end: it begins with the base still at the pillar, before it was put back to the start.
+  await expect(section.getByRole('status')).toHaveCount(0, { timeout: 40_000 });
+  await expect(section.getByText(/rover: 最小のすき間 0\.0 cm・衝突 1 回/)).toBeVisible();
   await expect(panel.getByRole('row', { name: /^rover/ })).toContainText('0 回');
   const now = x(await panel.getByTestId('world-base-rover').getAttribute('transform'));
   const then = x(await panel.getByTestId('world-replay-rover').getAttribute('transform'));
   expect(then).toBeGreaterThan(now + 0.2);
   await expect(panel.getByTestId('world-replay-pillar-1')).toHaveAttribute('cx', '1.5');
 
-  await expect(section.getByRole('status')).toHaveCount(0, { timeout: 40_000 });
   await section.getByRole('button', { name: '図から消す' }).click();
   await expect(panel.getByTestId('world-replay-rover')).toHaveCount(0);
 

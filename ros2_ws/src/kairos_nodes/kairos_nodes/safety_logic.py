@@ -83,6 +83,14 @@ def range_to_cm(range_m: float) -> Optional[float]:
     return range_m * 100.0
 
 
+def distance_or_none(distance_cm: float) -> Optional[float]:
+    """Return a Float32 reading (cm) as it is, or None if NaN, which is no reading.
+
+    Left in, a NaN would hide every nearer obstacle: no comparison with it is true.
+    """
+    return None if math.isnan(distance_cm) else distance_cm
+
+
 def sensor_type(publisher_types: Iterable[str]) -> Optional[str]:
     """'range' or 'float32', the message a sensor topic's senders publish; None if neither.
 

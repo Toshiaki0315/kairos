@@ -1,12 +1,18 @@
 import { execFile, spawn } from 'node:child_process';
 import type { CommandResult, CommandRunner, CommandStreamer, RunningCommand, RunOptions } from './types';
 
+/**
+ * How much a command may print. child_process allows 1 MiB by default and kills the command at
+ * more, which the first `docker compose up --build` can reach.
+ */
+const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
+
 /** CommandRunner and CommandStreamer backed by child_process (no shell, so arguments are not interpreted). */
 export class NodeCommandRunner implements CommandRunner, CommandStreamer {
   run(command: string, args: string[], env: NodeJS.ProcessEnv, options: RunOptions = {}): Promise<CommandResult> {
     const { timeoutMs = 0 } = options;
     return new Promise((resolve, reject) => {
-      execFile(command, args, { env, encoding: 'utf8', timeout: timeoutMs }, (error, stdout, stderr) => {
+      execFile(command, args, { env, encoding: 'utf8', timeout: timeoutMs, maxBuffer: MAX_OUTPUT_BYTES }, (error, stdout, stderr) => {
         if (error) {
           const timedOut = timeoutMs > 0 && error.killed;
           const detail = timedOut ? `timed out after ${timeoutMs}ms` : stderr.trim() || error.message;

@@ -272,3 +272,11 @@ describe('trialCsv', () => {
     expect(csv).toContain('1,指令が途切れた,30.0,3.0,1.23,終了コード 1\r\n');
   });
 });
+
+describe('trialCsv and what a node printed', () => {
+  it('keeps a spreadsheet from reading it as a formula, and leaves numbers below 0 as they are', () => {
+    const csv = trialCsv(trial([{ ...run('hit', -0.03), note: '=HYPERLINK("http://example.invalid")' }]));
+
+    expect(csv).toContain(`1,衝突,-3.0,3.0,1.23,"'=HYPERLINK(""http://example.invalid"")"\r\n`);
+  });
+});

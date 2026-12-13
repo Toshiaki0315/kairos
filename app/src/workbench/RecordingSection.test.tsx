@@ -184,6 +184,24 @@ describe('RecordingSection', () => {
     expect(bags.remove).toHaveBeenCalledWith(RECORDING.id);
   });
 
+  it('keeps the replayed run on the map when its recording could not be removed', async () => {
+    const { bags, client, finish } = setup();
+    bags.remove.mockResolvedValueOnce({ ok: false, error: 'Device or resource busy' });
+    fireEvent.click(within(await row()).getByRole('button', { name: /再生/ }));
+    await waitFor(() => expect(bags.play).toHaveBeenCalledWith(RECORDING.id));
+    act(() => {
+      client.emit(TRUTH, pose(0.2));
+      client.emit(`/replay${TRUTH}`, pose(0.9));
+    });
+    await finish();
+
+    fireEvent.click(within(await row()).getByRole('button', { name: /削除/ }));
+    fireEvent.click(within(await row()).getByRole('button', { name: '元に戻せません。削除する' }));
+
+    await waitFor(() => expect(within(section()).getByRole('alert')).toHaveTextContent('Device or resource busy'));
+    expect(screen.getByTestId('world-replay-rover')).toBeInTheDocument();
+  });
+
   it('only lets one that was cut off be removed', async () => {
     setup([{ ...RECORDING, seconds: null, topics: [], note: '' }]);
     expect(await row()).toHaveTextContent('途中で切れた');

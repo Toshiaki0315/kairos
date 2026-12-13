@@ -272,7 +272,19 @@ const two = (value: number) => String(value).padStart(2, '0');
 export const timeOfDay = (at: Date) => [at.getHours(), at.getMinutes(), at.getSeconds()].map(two).join(':');
 const day = (at: Date) => [at.getFullYear(), at.getMonth() + 1, at.getDate()].map(two).join('-');
 
-const csvField = (value: string | number) => (/[",\r\n]/.test(String(value)) ? `"${String(value).replaceAll('"', '""')}"` : String(value));
+/**
+ * A spreadsheet reads a field that begins like this as a formula, and what a node printed can.
+ * The apostrophe makes it text; a number below 0 stays a number.
+ */
+const FORMULA_START = /^[=+\-@\t\r]/;
+const asText = (value: string | number) => {
+  const text = String(value);
+  return FORMULA_START.test(text) && !Number.isFinite(Number(text)) ? `'${text}` : text;
+};
+const csvField = (value: string | number) => {
+  const text = asText(value);
+  return /[",\r\n]/.test(text) ? `"${text.replaceAll('"', '""')}"` : text;
+};
 
 /** At the front of a file it tells Excel that the Japanese text is UTF-8. */
 const BYTE_ORDER_MARK = String.fromCharCode(0xfeff);

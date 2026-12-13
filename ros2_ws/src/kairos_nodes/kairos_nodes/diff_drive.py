@@ -181,6 +181,10 @@ class VirtualDiffDriveNode(Node):
 
     def _on_reset(self, request, response):
         self._reset()
+        # At rest: the command that was in force would drive it off again until it timed out.
+        self._linear = 0.0
+        self._angular = 0.0
+        self._last_command = None
         response.success = True
         response.message = 'back at the origin'
         return response

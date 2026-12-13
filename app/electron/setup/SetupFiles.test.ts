@@ -164,3 +164,23 @@ describe('SetupFiles.openDropped', () => {
     expect(recent.list()).toEqual([]);
   });
 });
+
+describe('a file that is not a setup', () => {
+  it('is handed over for the window to say so, but is not listed as used recently nor offered next time', async () => {
+    const { files, recent, dialogs } = make({}, { readFile: vi.fn(async () => 'shopping list\n') });
+
+    await expect(files.openDropped('/docs/notes.txt')).resolves.toEqual({ ok: true, path: '/docs/notes.txt', text: 'shopping list\n' });
+    await files.open();
+
+    expect(recent.list()).toEqual([]);
+    expect(vi.mocked(dialogs.showOpenDialog).mock.calls[0][0]).toMatchObject({ defaultPath: '/docs' });
+  });
+
+  it('is not one either when it is JSON of another kind', async () => {
+    const { files, recent } = make({}, { readFile: vi.fn(async () => '{"format":"something-else"}') });
+
+    await files.openDropped('/docs/package.json');
+
+    expect(recent.list()).toEqual([]);
+  });
+});

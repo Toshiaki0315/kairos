@@ -395,3 +395,24 @@ def test_base_rejects_an_acceleration_limit_out_of_range(ros, value):
     assert base.get_parameter('max_acceleration').value == 0.0
 
     assert not base.set_parameters([Parameter('max_acceleration', value=value)])[0].successful
+
+
+def test_reset_forgets_the_command_that_was_still_in_force(ros):
+    base = ros.add(VirtualDiffDriveNode('rover'))
+    probe = ros.add(Probe())
+    nodes = [base, probe]
+    wait_for_subscriber(nodes, probe)
+    assert probe.reset.wait_for_service(timeout_sec=2.0)
+    probe.drive(0.5, 0.0)
+    assert spin_until(nodes, lambda: probe.last().twist.twist.linear.x > 0.0, timeout=3.0)
+    # The last command is younger than the 0.5 s after which the base stops by itself.
+    probe.stop_sending()
+    spin_until(nodes, lambda: False, timeout=0.1)
+
+    future = probe.reset.call_async(Trigger.Request())
+    assert spin_until(nodes, future.done)
+    sent = len(probe.odom)
+
+    assert spin_until(nodes, lambda: len(probe.odom) > sent + 1)
+    assert all(msg.pose.pose.position.x == 0.0 for msg in probe.odom[sent + 1:])
+    assert all(msg.twist.twist.linear.x == 0.0 for msg in probe.odom[sent + 1:])

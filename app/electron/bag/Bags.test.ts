@@ -60,6 +60,18 @@ describe('Bags', () => {
     await expect(recording).resolves.toBeUndefined();
   });
 
+  it('still lists the recording that is being replayed', async () => {
+    const { bags, console, end } = setup(JSON.stringify([bag()]));
+    const playing = bags.play(ID);
+    await vi.advanceTimersByTimeAsync(0);
+    expect(console.run).toHaveBeenCalled();
+
+    expect((await bags.list()).map((one) => one.id)).toEqual([ID]);
+
+    end(0);
+    await playing;
+  });
+
   it('keeps every character of the note out of the hands of the shell and of the KEY=VALUE form', () => {
     const { bags, line } = setup();
     void bags.record("a=b'; rm -rf / #停", () => undefined);

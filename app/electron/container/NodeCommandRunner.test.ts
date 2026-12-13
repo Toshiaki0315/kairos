@@ -23,6 +23,11 @@ describe('NodeCommandRunner', () => {
     expect(result.stdout).toBe('hello');
   });
 
+  it('takes more output than the megabyte child_process allows by default, as a first build prints', async () => {
+    const result = await runner.run(NODE, ['-e', 'process.stderr.write("x".repeat(2 * 1024 * 1024))'], {});
+    expect(result.stderr).toHaveLength(2 * 1024 * 1024);
+  });
+
   it('rejects with stderr in the message when the command exits non-zero', async () => {
     await expect(
       runner.run(NODE, ['-e', 'process.stderr.write("boom"); process.exit(3)'], {}),

@@ -120,6 +120,18 @@ describe('PythonNodeManager', () => {
     expect(consoles[1].stop).toHaveBeenCalledTimes(1);
   });
 
+  it('ends every node for good: interrupts it, then kills it, and leaves one started meanwhile alone', async () => {
+    const { manager, consoles } = setup();
+    void manager.run('talker', CODE, () => {});
+
+    const ending = manager.endAll();
+    void manager.run('late', CODE, () => {});
+    await ending;
+
+    expect(consoles[0].stop).toHaveBeenCalledTimes(2);
+    expect(consoles[1].stop).not.toHaveBeenCalled();
+  });
+
   it('limits how many nodes run at the same time', async () => {
     const { manager, consoles } = setup();
     for (let i = 0; i < MAX_RUNNING_NODES; i++) void manager.run(`node_${i}`, CODE, () => {});

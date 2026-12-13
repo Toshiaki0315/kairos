@@ -237,8 +237,8 @@ function registerIpcHandlers(): void {
 async function endConsoleCommands(): Promise<void> {
   launchLog.unfollow();
   await Promise.all([
-    containerConsole.stop().then(() => containerConsole.stop()),
-    pythonNodes.stopAll().then(() => pythonNodes.stopAll()),
+    containerConsole.end(),
+    pythonNodes.endAll(),
     endBag(),
   ]);
 }

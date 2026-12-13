@@ -175,6 +175,44 @@ describe('ContainerConsole', () => {
     expect(console.isRunning()).toBe(false);
   });
 
+  describe('end', () => {
+    it('interrupts the command, then kills what is still there', async () => {
+      const { console, started, ran } = setup();
+      void console.run('sleep 1000', () => {});
+      await settle();
+      started[0].emit(PID_LINE);
+
+      await console.end();
+
+      expect(ran).toEqual([KILL('INT'), KILL('KILL')]);
+      expect(started[0].killed).toBe(true);
+    });
+
+    it('leaves alone a command that was started after the one it was to end had ended', async () => {
+      const { console, started, ran } = setup();
+      const first = console.run('pgrep ros2', () => {});
+      await settle();
+
+      // Asked while the process id is awaited, as when the window is reloaded right after a start.
+      const ending = console.end();
+      started[0].finish(0);
+      await first;
+      void console.run('ros2 node list', () => {});
+      await settle();
+      started[1].emit(PID_LINE);
+      await ending;
+
+      expect(ran).toEqual([]);
+      expect(started[1].killed).toBe(false);
+    });
+
+    it('does nothing when no command is running', async () => {
+      const { console, ran } = setup();
+      await console.end();
+      expect(ran).toEqual([]);
+    });
+  });
+
   describe('stop', () => {
     it('interrupts the whole process group inside the container, like Ctrl+C', async () => {
       const { console, started, ran } = setup();

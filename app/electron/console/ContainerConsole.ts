@@ -130,7 +130,21 @@ export class ContainerConsole {
    */
   async stop(): Promise<void> {
     const current = this.current;
+    if (current) await this.signal(current);
+  }
+
+  /**
+   * Ends the running command for good, as when its window is gone: interrupts it, then kills what
+   * is still there. Only that command: one started meanwhile is left alone.
+   */
+  async end(): Promise<void> {
+    const current = this.current;
     if (!current) return;
+    await this.signal(current);
+    if (this.current === current) await this.signal(current);
+  }
+
+  private async signal(current: Current): Promise<void> {
     const force = current.interrupted;
     current.interrupted = true;
 
@@ -141,6 +155,8 @@ export class ContainerConsole {
       });
       await Promise.race([current.pidSettled, late]);
       clearTimeout(timer);
+      // It ended meanwhile: whatever runs now is another command.
+      if (this.current !== current) return;
     }
 
     let delivered = false;

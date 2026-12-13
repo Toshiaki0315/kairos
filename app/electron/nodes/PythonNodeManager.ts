@@ -38,6 +38,20 @@ export class PythonNodeManager {
     await this.runners.get(name)?.stop();
   }
 
+  /**
+   * Ends the nodes running now for good, as when their window is gone: interrupts each, then
+   * kills it. A node started meanwhile is left alone.
+   */
+  async endAll(): Promise<void> {
+    const runners = [...this.runners.values()];
+    await Promise.all(
+      runners.map(async (runner) => {
+        await runner.stop();
+        await runner.stop();
+      }),
+    );
+  }
+
   async stopAll(): Promise<void> {
     await Promise.all([...this.runners.values()].map((runner) => runner.stop()));
   }

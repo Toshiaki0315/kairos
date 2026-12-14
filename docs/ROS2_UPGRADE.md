@@ -2,13 +2,13 @@
 
 ROS 2 を Jazzy Jalisco から Lyrical Luth に上げるときの手順と注意点です。
 2026-12-14 に調べ、Lyrical 上で実際にビルドとテストを試した結果をもとにしています。
-**アップグレードはまだ行っていません。** 着手するときは、版数や挙動が変わっていないかを確かめ直してください。
+**アップグレードはまだ行っていません。** 調査で見つかった非互換だけを、Jazzy のまま先に直してあります（[#115](https://github.com/Toshiaki0315/kairos/pull/115)）。着手するときは、版数や挙動が変わっていないかを確かめ直してください。
 
 ## 1. 結論
 
 - 移行先は **Lyrical Luth**（LTS、2031 年 5 月まで）。Kilted Kaiju は非 LTS で、2026 年末にサポートが切れるため対象外。
 - Jazzy のサポートは 2029 年 5 月まであるので、急ぐ必要はない。
-- 試した範囲で見つかった非互換（製品コード 2 か所とテスト用ヘルパー 1 か所）は、Jazzy のまま直してある。いまのソースは、Lyrical でも ROS 2 のテストがすべて通る。
+- 試した範囲で見つかった非互換（製品コード 2 か所とテスト用ヘルパー 1 か所）は、Jazzy のまま直してある。いまのソースは、Jazzy でも Lyrical でも ROS 2 のテストがすべて通る（#115）。
 - いちばんのリスクは rosbridge のメジャーバージョンが 2 つ上がること。E2E テストで確かめるまで、移行できるとは言い切れない。
 
 ## 2. ディストリビューションの状況
@@ -41,21 +41,21 @@ Lyrical の公式イメージ `ros:lyrical-ros-base`（arm64）に、このリ�
 | :--- | :--- |
 | `colcon build`（`kairos_interfaces`・`kairos_nodes`） | 成功 |
 | `pytest /ros2_ws/src`（flake8 を含む） | 修正前は 439 件中 9 件失敗。修正後は 439 件すべて成功（Jazzy でも同じ） |
-| `ros2 launch kairos_nodes kairos.launch.py` | 7 つのノードが起動、エラーなし |
-| サーボを追加して `ros2 action send_goal` | `SUCCEEDED` で終了 |
+| `ros2 launch kairos_nodes kairos.launch.py`（修正前のソースで実施） | 7 つのノードが起動、エラーなし |
+| サーボを追加して `ros2 action send_goal`（修正前のソースで実施） | `SUCCEEDED` で終了 |
 
 ### 失敗していた 9 件（修正済み）
 
-次の 2 点は Jazzy でも動くので、アップグレードを待たずに直しました。
+次の 2 点は Jazzy でも動くので、アップグレードを待たずに直しました（#115）。表は修正前の状態と、行った修正です。
 
 | 件数 | テスト | 原因 | 直し方 |
 | :--- | :--- | :--- | :--- |
-| 2 | `test_mount.py`・`test_nodes.py` の各 1 件 | rclpy のロガーから `warn()` がなくなり、`AttributeError` になる | `mount.py` と `safety_controller.py` の `get_logger().warn(...)` を `warning(...)` に変えた |
-| 7 | `test_servo_action.py` | テスト用の `spin_until`（`test/ros_helpers.py`）が、呼ぶたびに新しい executor を作る。Lyrical の rclpy では、前の executor で始まったアクションの処理が次の executor に引き継がれず、結果が返らない | ヘルパーが、1 つのテストの間は同じ executor を使い回すようにした |
+| 2 | `test_mount.py`・`test_nodes.py` の各 1 件 | rclpy のロガーから `warn()` がなくなり、`AttributeError` になっていた | `mount.py` と `safety_controller.py` の `get_logger().warn(...)` を `warning(...)` に変えた |
+| 7 | `test_servo_action.py` | テスト用の `spin_until`（`test/ros_helpers.py`）が、呼ぶたびに新しい executor を作っていた。Lyrical の rclpy では、前の executor で始まったアクションの処理が次の executor に引き継がれず、結果が返らない | ヘルパーが、1 つのテストの間は同じ executor を使い回すようにした。回すのは、これまでどおり渡されたノードだけ |
 
 7 件のほうは、ヘルパーを直しただけで Lyrical でも通ったので、テスト側の問題でした。`servo.py` のアクションサーバーは変えていません。
 
-新しくコードを書くときは、ロガーは `warning()` を使い、テストでは `spin_until` を通して回してください（自前で executor を作り直すと、Lyrical で同じ失敗になります）。
+新しくコードを書くときは、ロガーは `warning()` を使い、テストでは `spin_until` を通して回してください。テストの途中で executor を作り直すと、Lyrical で同じ失敗になります（`test_device_manager.py` のように、1 つの executor をテストの最後まで使うのは問題ありません）。
 
 ## 5. 手順
 
@@ -67,6 +67,7 @@ Strict TDD（`CLAUDE.md`）に従い、先に失敗を確かめてから直し�
    - `docker/ros_entrypoint.sh`（`setup.bash` のパス）
 3. **ROS 2 のテストを通す。**
    `docker compose -f docker/docker-compose.yml run --rm --build ros2 pytest /ros2_ws/src`
+   2026-12-14 の時点では、手順 2 だけですべて通る見込み（9 章の方法で 439 件成功）。失敗があれば、その後に増えた非互換なので、ここで直す。
 4. **Jazzy 向けの回避策を見直す。** 6 章の一覧を 1 つずつ確かめる。
 5. **アプリのテストと E2E を通す。** `cd app && npm test`、`make lint`、`make e2e`。CI の `e2e` ジョブは Ubuntu のランナーで同じイメージをビルドするので、そこでも確かめられる。
 6. **実機で動かす。** `make dev` でアプリを起動し、7 章の項目を手で確かめる。
@@ -126,6 +127,8 @@ docker build -f <この Dockerfile> -t kairos-ros2-lyrical-probe .
 docker run --rm kairos-ros2-lyrical-probe pytest /ros2_ws/src -q -p no:cacheprovider
 docker rmi kairos-ros2-lyrical-probe
 ```
+
+2026-12-14 の `main`（#115 のマージ後）では、`439 passed` になります。これより少なければ、その後のコードか Lyrical 側の更新で非互換が増えています。
 
 ## 10. 参考
 

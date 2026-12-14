@@ -62,7 +62,7 @@ class Mount:
         """Return where the base really is (x, y, yaw), or None while there is no such base."""
         pose = self.world.body(self.base)
         if pose is None and not self._missing:
-            self._node.get_logger().warn(
+            self._node.get_logger().warning(
                 f'no diff drive named "{self.base}" to be on: sending nothing until there is one'
             )
         self._missing = pose is None

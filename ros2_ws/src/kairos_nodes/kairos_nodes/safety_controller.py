@@ -184,7 +184,7 @@ class SafetyControllerNode(Node):
 
     def _on_emergency_stop(self, msg: Bool):
         if msg.data != self._emergency_stop:
-            self.get_logger().warn(f'emergency stop {"engaged" if msg.data else "released"}')
+            self.get_logger().warning(f'emergency stop {"engaged" if msg.data else "released"}')
         self._emergency_stop = msg.data
 
     def _publish(self):

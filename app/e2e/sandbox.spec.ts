@@ -107,13 +107,17 @@ test('the controller keeps how long a reading counts as set on its card', async 
 test('the motor keeps how long it goes on without commands as set on its card', async ({ kairos }) => {
   const label = 'DC モーター main の指令が途切れて止まるまでの時間';
   await expect(kairos.label(label)).toHaveValue('0.5');
-  await kairos.setRange(label, 2);
-  await expect(kairos.page.getByRole('region', { name: 'DC モーター main' })).toContainText('2.0 秒');
 
-  // Read back from the motor after a reload. Each test starts with new motors, so nothing to put back.
-  await kairos.page.reload();
-  await kairos.waitUntilReady();
-  await expect(kairos.label(label)).toHaveValue('2');
+  // Read back from the motor after a reload. The card shows the new value at once, before the
+  // motor has it, and a reload that comes first takes the request with it: so set it again until
+  // the motor gives it back. Each test starts with new motors, so nothing to put back.
+  await expect(async () => {
+    await kairos.setRange(label, 2);
+    await expect(kairos.page.getByRole('region', { name: 'DC モーター main' })).toContainText('2.0 秒');
+    await kairos.page.reload();
+    await kairos.waitUntilReady();
+    await expect(kairos.label(label)).toHaveValue('2', { timeout: 3000 });
+  }).toPass({ timeout: 30_000 });
 });
 
 test('remapping the sensor cuts the wire until the controller listens to the new topic', async ({ kairos }) => {

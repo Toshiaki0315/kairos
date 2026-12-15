@@ -36,9 +36,12 @@ test('a command that keeps running shows its output as it arrives, until it is s
   await panel.getByRole('button', { name: '停止', exact: true }).click();
   await expect(output).toContainText('[停止しました]');
 
-  // The command is gone from the container too, not only from the window.
-  await run(panel, 'pgrep -f "topic echo" || echo no-echo-left');
-  await expect(output).toContainText('no-echo-left');
+  // The command is gone from the container too, not only from the window. "[t]opic" keeps pgrep
+  // from finding the shell that runs this very line, and the answer is looked for after the line
+  // itself, which names it too. The console is free again before the next test uses it.
+  await run(panel, 'pgrep -f "[t]opic echo" || echo no-echo-left');
+  await expect(output).toHaveText(/echo no-echo-left\s+no-echo-left/);
+  await expect(panel.getByRole('button', { name: '実行', exact: true })).toBeVisible();
 });
 
 test('a failed command shows its error and exit code, and pipes work', async ({ kairos }) => {

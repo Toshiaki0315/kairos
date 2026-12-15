@@ -10,6 +10,15 @@ services:
     ports:
       # rosbridge has no authentication: publish it on this Mac only, not on every interface.
       - "127.0.0.1:9090:9090"
+    # The console tab and the nodes written in the app run whatever a learner types in this
+    # container. It needs none of root's capabilities (without them root still writes /bags),
+    # and a program that runs away must not take the Colima VM and its other containers with it.
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    pids_limit: 1024
+    mem_limit: 3g
     volumes:
       # The recordings (ros2 bag): the container itself is removed at each stop.
       - bags:/bags

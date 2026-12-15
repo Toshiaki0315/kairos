@@ -401,6 +401,7 @@ git push origin v0.3.0
 - タグと `version` が違うと、DMG を作る前に止まります。
 - `-rc.1` のように `-` の付いたバージョンは、プレリリースとして公開します。
 - 公開前に、DMG の中の `KaiRos.app` がアドホック署名で正しく署名されていることと、KaiRos のアイコンが付いていること、ROS 2 の設定ファイルが入っていることを確かめます（`app/scripts/verify-dmg.sh`）。
+- リリースには DMG のチェックサム（`.sha256`）も付き、DMG には「この Actions がビルドした」という証明（attestation）が付きます。受け取った側は `gh attestation verify KaiRos-<version>-arm64.dmg --repo Toshiaki0315/kairos` か `shasum -a 256 -c KaiRos-<version>-arm64.dmg.sha256` で確かめられます。
 - 必要なのはリポジトリ標準の `GITHUB_TOKEN` だけで、Apple Developer ID や追加のシークレットは使いません。
 
 ### 別の Mac で開くとき
@@ -444,7 +445,7 @@ kairos/
   2. そのサイズ（GiB）を指定して起動します: `colima start --disk <サイズ>`
   3. それでも同じエラーになる場合は、インスタンス側の設定 `~/.colima/_lima/colima/colima.yaml` の `disk:` も同じ値にします（編集前にバックアップを取ってください）。
 - **rosbridge が「未接続」のまま**
-  ポート 9090 を別のプロセスが使っていないか確認してください（`lsof -i :9090`）。アプリは 2 秒ごとに自動で再接続します。rosbridge は認証がないため、この Mac の `127.0.0.1:9090` にだけ公開しています。ほかの端末からはつながりません。
+  ポート 9090 を別のプロセスが使っていないか確認してください（`lsof -i :9090`）。アプリは 2 秒ごとに自動で再接続します。rosbridge は認証がないため、この Mac の `127.0.0.1:9090` にだけ公開しています。ほかの端末からはつながりません。ブラウザで開いたほかの Web ページからの接続も断ります（自作のページから `roslibjs` でつなぐと 403 になります。Node.js のプログラムや `ros2` コマンドは使えます）。
 
 ## ドキュメント
 

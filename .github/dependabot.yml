@@ -1,0 +1,12 @@
+# The workflows name each GitHub Action by its commit and docker/Dockerfile names its base image by
+# its digest, so that neither changes unseen. This proposes the new ones as pull requests.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /docker
+    schedule:
+      interval: weekly

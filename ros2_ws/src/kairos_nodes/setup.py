@@ -46,6 +46,7 @@ setup(
             'virtual_diff_drive = kairos_nodes.diff_drive:main',
             'device_manager = kairos_nodes.device_manager:main',
             'graph_inspector = kairos_nodes.graph_inspector:main',
+            'rosbridge_websocket = kairos_nodes.rosbridge:main',
         ],
     },
 )

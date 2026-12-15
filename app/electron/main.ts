@@ -6,6 +6,7 @@ import { Bags } from './bag/Bags';
 import { ContainerConsole } from './console/ContainerConsole';
 import { ContainerManager } from './container/ContainerManager';
 import { listenForDevRestart } from './devRestart';
+import { regularFileSize } from './fileSize';
 import { LAUNCH_COMMAND, LAUNCH_FILE, LaunchLog } from './launch/LaunchLog';
 import { menuTemplate } from './menu';
 import { SAMPLES } from '../src/emulator/samples';
@@ -99,7 +100,7 @@ const dialogs = {
   showOpenDialog: (options: OpenDialogOptions) =>
     mainWindow ? dialog.showOpenDialog(mainWindow, options) : dialog.showOpenDialog(options),
 };
-const fileSize = async (file: string) => (await stat(file)).size;
+const fileSize = (file: string) => regularFileSize(file, stat);
 
 const setupFiles = new SetupFiles(
   dialogs,

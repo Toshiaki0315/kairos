@@ -1496,6 +1496,19 @@ describe('saving and loading the setup', () => {
     expect(screen.getByRole('region', { name: '距離センサー front' })).toBeInTheDocument();
   });
 
+  it('keeps the card of a device the load could not remove, since it is still running', async () => {
+    const { client } = setup({ setupFiles: files() });
+    client.services.set('/device_manager/remove_device', ({ name }) =>
+      name === 'front' ? { success: false, message: 'front is busy' } : { success: true, message: 'removed' },
+    );
+
+    await menu({ type: 'sample', id: 'arm' });
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('sensor front を削除できません'));
+    expect(screen.getByRole('region', { name: '距離センサー front' })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: 'DC モーター main' })).not.toBeInTheDocument();
+  });
+
   it('says so when the menu names a sample it does not have', async () => {
     const { client } = setup({ setupFiles: files() });
 

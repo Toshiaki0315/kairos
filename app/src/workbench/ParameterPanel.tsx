@@ -85,12 +85,16 @@ export function ParameterPanel({ client, connected, nodes }: ParameterPanelProps
 
   // The new value shows at once and goes back to the old one if the node rejects it.
   const apply = async (parameter: NodeParameter, value: ParameterValue) => {
+    const target = node;
     setNotice(null);
     showValue(parameter.name, value);
     try {
-      await client.setParameter(node, parameter.name, value);
+      await client.setParameter(target, parameter.name, value);
+      // Another node may be shown by now, perhaps with a parameter of the same name.
+      if (current.current !== target) return;
       setNotice({ kind: 'status', text: `${parameter.name} を ${toText(value) || '（空）'} に設定しました` });
     } catch (e) {
+      if (current.current !== target) return;
       showValue(parameter.name, parameter.value);
       setNotice({ kind: 'alert', text: errorMessage(e) });
     }

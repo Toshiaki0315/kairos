@@ -5,7 +5,16 @@ import type { RosClient } from '../ros/types';
 import { TF_MESSAGE_TYPE, TF_STATIC_TOPIC, applyTfMessage, type TfMessage, type TfTree } from '../ros/tf';
 import type { ParameterValue, ServiceCall } from '../ros/types';
 import type { Tested } from '../workbench/useTrials';
-import { MISSION_GROUPS, MISSIONS, parameterKey, watchedParameters, watchedTopics, type Sample } from './missions';
+import {
+  EMERGENCY_STOP_TOPIC,
+  MISSION_GROUPS,
+  MISSIONS,
+  controllerRunning,
+  parameterKey,
+  watchedParameters,
+  watchedTopics,
+  type Sample,
+} from './missions';
 
 export const MISSION_STORAGE_KEY = 'kairos.missions.completed';
 const CHECK_INTERVAL_MS = 250;
@@ -72,6 +81,15 @@ export function MissionPanel({ client, graph, serviceCalls = NO_CALLS, tests = N
     });
     return () => unsubscribes.forEach((unsubscribe) => unsubscribe());
   }, [client, topicsKey]);
+
+  // The controller keeps the last /emergency_stop it got, and a new one starts with the brake off.
+  // So the value sent to one that is gone is forgotten here too, or it would hold later missions back.
+  const controllerGone = graph !== null && !controllerRunning(graph);
+  useEffect(() => {
+    if (!controllerGone) return;
+    latest.current.delete(EMERGENCY_STOP_TOPIC);
+    first.current.delete(EMERGENCY_STOP_TOPIC);
+  }, [controllerGone]);
 
   // /tf_static is gathered, not kept as the latest message: each publisher sends its frames once.
   useEffect(

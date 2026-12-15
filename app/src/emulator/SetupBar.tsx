@@ -4,7 +4,7 @@ import type { DeviceNames } from '../ros/devices';
 import type { RosClient } from '../ros/types';
 import { errorMessage } from './errors';
 import { SAMPLES } from './samples';
-import { applySetup, captureSetup, devicesInSetup, parseSetup, serializeSetup, type Setup } from './setupFile';
+import { applySetup, captureSetup, devicesInSetup, parseSetup, serializeSetup, type DeviceRef, type Setup } from './setupFile';
 
 export interface SetupBarProps {
   client: RosClient;
@@ -15,8 +15,8 @@ export interface SetupBarProps {
   connected: boolean;
   /** Says what went wrong, or clears it with null. */
   onError: (message: string | null) => void;
-  /** Called after `setup` was loaded, so the graph can be re-read right away. */
-  onLoaded: (setup: Setup) => void;
+  /** Called after `setup` was loaded, with the devices that were removed for it, so the graph can be re-read right away. */
+  onLoaded: (setup: Setup, removed: DeviceRef[]) => void;
 }
 
 interface Status {
@@ -55,10 +55,9 @@ export function SetupBar({ client, api, devices, controllerRunning, worldRunning
 
   /** Puts `setup` in place of the devices running, then says how many devices it brought. */
   const load = async (current: DeviceNames, setup: Setup, done: (count: number) => Status) => {
-    const problems = await applySetup(client, devicesInSetup(current, controllerRunning, worldRunning), setup);
-    onLoaded(setup);
-    const failed = new Set(problems.filter((p) => p.includes('を追加できません')).map((p) => p.split(' を')[0]));
-    setStatus(done(setup.devices.filter((d) => !failed.has(`${d.kind} ${d.name}`)).length));
+    const { problems, removed, added } = await applySetup(client, devicesInSetup(current, controllerRunning, worldRunning), setup);
+    onLoaded(setup, removed);
+    setStatus(done(added.length));
     if (problems.length > 0) onError(`一部を読み込めませんでした: ${problems.join('／')}`);
   };
 

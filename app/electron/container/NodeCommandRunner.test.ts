@@ -34,6 +34,21 @@ describe('NodeCommandRunner', () => {
     ).rejects.toThrow(/boom/);
   });
 
+  it('names the command that failed without repeating a long argument in full', async () => {
+    // A learner's node goes to the container as one Base64 argument of many thousand characters.
+    const long = 'A'.repeat(5000);
+    const failure = runner.run(NODE, ['-e', 'process.stderr.write("boom"); process.exit(3)', long], {});
+
+    await expect(failure).rejects.toThrow(/boom/);
+    const message = await failure.then(
+      () => '',
+      (error: Error) => error.message,
+    );
+    expect(message).toContain(NODE);
+    expect(message).toContain('AAAA…');
+    expect(message.length).toBeLessThan(500);
+  });
+
   it('kills the command and rejects when it exceeds the timeout', async () => {
     const started = Date.now();
     await expect(

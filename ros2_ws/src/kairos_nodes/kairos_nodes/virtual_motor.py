@@ -1,4 +1,6 @@
 """Virtual motor: follows the speed commands sent to it, and stops when they stop coming."""
+import math
+
 from geometry_msgs.msg import Twist
 from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor, SetParametersResult
 import rclpy
@@ -80,7 +82,9 @@ class VirtualMotorNode(Node):
     @staticmethod
     def _reject_negative_timeout(params) -> SetParametersResult:
         for param in params:
-            if param.name == CMD_TIMEOUT_PARAMETER and param.value < 0:
+            # "not (value >= 0)" rather than "value < 0", so that NaN is refused too: with it
+            # no silence would ever be long enough, and the motor would never stop by itself.
+            if param.name == CMD_TIMEOUT_PARAMETER and not (0 <= param.value < math.inf):
                 return SetParametersResult(
                     successful=False, reason='cmd_timeout must be 0 or more'
                 )
@@ -94,6 +98,8 @@ class VirtualMotorNode(Node):
         )
 
     def _on_cmd_vel(self, msg: Twist):
+        if not math.isfinite(msg.linear.x):
+            return  # NaN or infinity is no command, as for the other things that move
         self._last_command = self.get_clock().now()
         if msg.linear.x != self.linear_x:
             self.get_logger().info(f'linear.x changed: {self.linear_x:.2f} -> {msg.linear.x:.2f}')

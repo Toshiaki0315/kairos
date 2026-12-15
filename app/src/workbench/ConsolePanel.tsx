@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from 'react';
-import type { ConsoleApi } from '../../electron/ipc';
+import type { ConsoleApi, ConsoleOutcome } from '../../electron/ipc';
+import { errorMessage } from '../emulator/errors';
 import { EXAMPLE_COMMANDS, appendOutput, describeOutcome, pushHistory } from './console';
 
 export interface ConsolePanelProps {
@@ -61,7 +62,8 @@ export function ConsolePanel({ api, connected }: ConsolePanelProps) {
     setRunning(true);
     setStopRequested(false);
 
-    const outcome = await api.run(trimmed);
+    // The request itself can fail (the main process refuses it, say); that ends the command too.
+    const outcome = await api.run(trimmed).catch((e: unknown): ConsoleOutcome => ({ ok: false, error: errorMessage(e) }));
 
     runningRef.current = false;
     setRunning(false);

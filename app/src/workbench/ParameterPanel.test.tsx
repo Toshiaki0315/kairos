@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { ParameterType, type RosParameterValue } from '../ros/parameters';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
@@ -102,6 +102,27 @@ describe('ParameterPanel', () => {
     expect(checkbox).not.toBeChecked();
     expect(await screen.findByRole('alert')).toHaveTextContent('read-only');
     expect(checkbox).toBeChecked();
+  });
+
+  it('leaves the node now shown alone when a change to the one before it fails', async () => {
+    // The answer used to be applied by parameter name, to whichever node was on screen by then.
+    const { client } = setup();
+    client.services.set('/sensors/front/list_parameters', () => ({ result: { names: ['enabled'], prefixes: [] } }));
+    client.services.set('/sensors/front/get_parameters', () => ({
+      values: [{ type: ParameterType.BOOL, bool_value: false }],
+    }));
+    let refuse: (reason: Error) => void = () => {};
+    client.setParameter.mockImplementation(() => new Promise<void>((_resolve, reject) => (refuse = reject)));
+    await pickController();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'enabled' }));
+
+    fireEvent.change(nodeSelect(), { target: { value: '/sensors/front' } });
+    await waitFor(() => expect(screen.queryByRole('row', { name: /^threshold\b/ })).not.toBeInTheDocument());
+    await screen.findByRole('row', { name: /^enabled\b/ });
+    await act(async () => refuse(new Error('Failed to set enabled: read-only')));
+
+    expect(screen.getByRole('checkbox', { name: 'enabled' })).not.toBeChecked();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   });
 
   it('shows why the node rejected a value', async () => {

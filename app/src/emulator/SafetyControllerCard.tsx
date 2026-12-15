@@ -178,13 +178,19 @@ export function SafetyControllerCard({
 
   const openWiring = async () => {
     const read = async (name: string) => {
-      const value = await client.getParameter(SAFETY_CONTROLLER_NODE, name).catch(() => undefined);
+      const value = await client.getParameter(SAFETY_CONTROLLER_NODE, name);
       return Array.isArray(value) ? value.join(', ') : '';
     };
     // Editable only once read: applying sets both lists, so a field left empty would clear its list.
     setWiring({ sensors: '', motors: '', loading: true });
-    const [sensors, motors] = await Promise.all([read('extra_sensor_topics'), read('extra_motor_topics')]);
-    setWiring((prev) => (prev?.loading ? { sensors, motors, loading: false } : prev));
+    try {
+      const [sensors, motors] = await Promise.all([read('extra_sensor_topics'), read('extra_motor_topics')]);
+      setWiring((prev) => (prev?.loading ? { sensors, motors, loading: false } : prev));
+    } catch (e) {
+      // A list that could not be read is not an empty one: the form closes rather than offer to clear it.
+      setWiring((prev) => (prev?.loading ? null : prev));
+      onError(`結線を読み込めません: ${errorMessage(e)}`);
+    }
   };
 
   const applyWiring = async (e: FormEvent) => {

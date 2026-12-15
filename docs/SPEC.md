@@ -7,7 +7,7 @@
 | :--- | :--- | :--- | :--- | :--- |
 | `/sensors/<name>` | Publisher | `/sensors/<name>/distance` | `std_msgs/msg/Float32` | `{"data": 25.0}` |
 | `/safety_controller` | Sub / Pub | Sub: 全 `/sensors/*/distance`、全 `/ultrasonics/*/range`<br>Pub: 全 `/motors/*/cmd_vel`、全 `/diff_drives/*/cmd_vel` | `Float32`・`sensor_msgs/msg/Range` -> `Twist` | 最も近いセンサーの距離 <= 20.0 で `linear.x = 0.0`、それ以外は `0.5`。センサーが 0 台のとき、`/emergency_stop` が `true` のときは停止（4 章） |
-| `/motors/<name>` | Sub / Pub | Sub: `/motors/<name>/cmd_vel`<br>Pub: `/motors/<name>/speed` | `Twist` -> `Float32` | `{"linear": {"x": 0.5, "y": 0, "z": 0}}` を受け、実際の速度 `{"data": 0.5}` を 10 Hz で送る |
+| `/motors/<name>` | Sub / Pub | Sub: `/motors/<name>/cmd_vel`<br>Pub: `/motors/<name>/speed` | `Twist` -> `Float32` | `{"linear": {"x": 0.5, "y": 0, "z": 0}}` を受け、実際の速度 `{"data": 0.5}` を 10 Hz で送る。`linear.x` が NaN・inf の指令は無視する |
 | `/switches/<name>` | Publisher | `/switches/<name>/pressed` | `std_msgs/msg/Bool` | パラメータ `pressed` を 10 Hz で送る（`{"data": true}`）。GUI のボタンで押す・離す |
 | `/leds/<name>` | Subscriber | `/leds/<name>/on` | `std_msgs/msg/Bool` | `true` を受けている間だけ、パラメータ `color` の色で点灯する。点灯・消灯が変わるとログに出す |
 | `/leds/<name>` | Publisher | `/leds/<name>/light` | `std_msgs/msg/ColorRGBA` | 出している光を 10 Hz で送る: 点灯中は `color` の色、消灯中は黒（r・g・b が 0）。`a` は 1。結線変更では動かない |
@@ -20,7 +20,7 @@
 | `/color_sensors/<name>` | Publisher | `/color_sensors/<name>/color`, `/color_sensors/<name>/name` | `std_msgs/msg/ColorRGBA`, `std_msgs/msg/String` | 見ている色を 10 Hz で送る。ふだんは前にある物の色（パラメータ `color`）を見る。入力（`topic`）に光（`ColorRGBA`）が届いている間は、その光を見る。最後の光から 0.5 秒届かないと、前にある物に戻る。`name` には、いちばん近い色の名前（red / blue / green / yellow / orange / white / black）を送る |
 | `/color_sensors/<name>` | Subscriber | `/color_sensors/<name>/input` | `std_msgs/msg/ColorRGBA` | 見る光。LED の `/leds/<name>/light` につなぐと、その LED の光を測る |
 | `/converters/<name>` | Sub / Pub | Sub: `/converters/<name>/input`<br>Pub: `/converters/<name>/output` | `Float32` -> `Bool` | 入力を受けるたびに、しきい値以上（`mode: below` のときは以下）なら `true`、それ以外なら `false` を送る（変換ノード） |
-| `/servos/<name>` | Sub / Pub | Sub: `/servos/<name>/angle`<br>Pub: `/servos/<name>/position` | `std_msgs/msg/Float32` | 受けた角度に腕を回す。0〜180° の外は端で止め、範囲を出るたびに 1 回警告する。起動時は 90°。腕の実際の角度を `/servos/<name>/position` に 10 Hz で送る（入力を結線変更しても、このトピックは動かない） |
+| `/servos/<name>` | Sub / Pub | Sub: `/servos/<name>/angle`<br>Pub: `/servos/<name>/position` | `std_msgs/msg/Float32` | 受けた角度に腕を回す。0〜180° の外は端で止め、範囲を出るたびに 1 回警告する。NaN は無視する。起動時は 90°。腕の実際の角度を `/servos/<name>/position` に 10 Hz で送る（入力を結線変更しても、このトピックは動かない） |
 | `/steppers/<name>` | Sub / Pub | Sub: `/steppers/<name>/steps`<br>Pub: `/steppers/<name>/joint_states` | `std_msgs/msg/Int32`<br>`sensor_msgs/msg/JointState` | 受けたステップ数（負なら逆向き）を、まだ回していないステップに足し、パラメータ `step_rate`（ステップ/秒）で 1 ステップ 1.8°（1 回転 200 ステップ）ずつ回す。位置を測るセンサーはなく、数えた角度（rad）と速度（rad/s）を関節 `<name>_joint` の JointState として 10 Hz で送る（オープンループ）。`effort` は空。`topic` を変えても JointState のトピックは変わらない |
 | `/bldc_motors/<name>` | Sub / Pub | Sub: `/bldc_motors/<name>/command`<br>Pub: `/bldc_motors/<name>/joint_states` | `std_msgs/msg/Float64`<br>`sensor_msgs/msg/JointState` | 受けた速度の指令（rad/s。±100 に収め、NaN・inf は無視する）へ、パラメータ `max_acceleration`（rad/s²）より速くは変えずに近づく。測った速度（rad/s）と回った角度（rad）を関節 `<name>_joint` の JointState として 10 Hz で送る。`effort` は空。指令（command）と状態（state）は別のトピックで、加速のあいだは一致しない（ros2_control の考え方）。`topic` を変えても JointState のトピックは変わらない |
 | `/linear_actuators/<name>` | Sub / Pub | Sub: `/linear_actuators/<name>/command`<br>Pub: `/linear_actuators/<name>/joint_states`, `/tf` | `std_msgs/msg/Float64`<br>`sensor_msgs/msg/JointState`<br>`tf2_msgs/msg/TFMessage` | 受けた位置（縮めきったところから何 m 出すか。0〜0.1 m のストロークに収め、NaN・inf は無視する）へ、パラメータ `speed`（m/s）でロッドを動かす。直動（prismatic）の関節 `<name>_joint` の位置（m）と速度（m/s）を JointState として、`base` → `<name>_body` → `<name>_rod`（ロッドの位置だけ x 方向にずれ、回らない）の座標系を `/tf` に、どちらも 10 Hz で送る。`effort` は空。`topic` を変えても JointState のトピックは変わらない |
@@ -41,7 +41,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | :--- | :--- | :--- | :--- | :--- |
 | `/sensors/<name>` | `distance` | double | `50.0` | 距離センサーの値 (cm)。範囲 0.0〜100.0 外の値は拒否される。10 Hz で `/sensors/<name>/distance` に publish |
 | `/safety_controller` | `enabled` | bool | `true` | `false` のとき安全停止を無効化し、距離に関係なく `cruise_speed` を送る |
-| `/safety_controller` | `threshold` | double | `20.0` | この距離 (cm) 以下で停止する |
+| `/safety_controller` | `threshold` | double | `20.0` | この距離 (cm) 以下で停止する。NaN・inf は拒否する（`cruise_speed`・`sensor_timeout` も同じ。NaN との比較はいつも偽になり、止まらなくなるため） |
 | `/safety_controller` | `cruise_speed` | double | `0.5` | 障害物がないときの `linear.x` |
 | `/device_manager` | `initial_sensors` | string[] | `["front"]` | 起動時に作るセンサー |
 | `/device_manager` | `initial_motors` | string[] | `["main"]` | 起動時に作るモーター |
@@ -98,7 +98,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
     - 保存: グラフにあるデバイス（種類と名前。安全制御と走行環境も含む）ごとに `list_parameters` と `get_parameters` で全パラメータを読み、JSON（`{"format": "kairos-setup", "version": 1, "devices": [{"kind", "name", "parameters"}]}`）にして、保存ダイアログで選んだ場所に書く。最初の候補は書類フォルダの `kairos-setup.json`、次からは最後に保存・読み込みしたファイル。`use_sim_time`・`start_type_description_service`・`qos_overrides.*`、値のないパラメータ、GUI が書けない型（整数・配列のうち文字列の配列以外）は保存しない
     - 読み込み: 開くダイアログで選んだファイル（1 MB まで）を検査し（形式・版・種類・名前の規則・重複・値の型）、問題があれば何も変えずに理由を表示する。問題がなければ、いまのデバイスを全部削除し、ファイルのデバイスを順に追加して、パラメータを `set_parameters` で戻す。安全制御は、ほかのデバイスのパラメータをすべて戻してから最後に追加する（途中の状態で車体やモーターが動き出さないように）。追加したばかりのノードがまだ答えないときは、少し待って試し直す。追加できないデバイス・設定できないパラメータがあっても残りを続け、最後にまとめて理由を表示する。終わったらカードを作り直し、戻したパラメータ（結線など）を読み直させる（グループの折りたたみも開いた状態に戻る）
     - サンプル: アームロボット（ステッピングモーターの台座・肩と肘のサーボ・直動の手。肘は手先の距離センサーにつなぐ）、自動運転車（差動二輪を安全制御が走らせ（安全制御が自分で見つけるので、結線は書かない）、前の距離センサーが 20 cm 以下で止める。変換ノードでブレーキランプ。LiDAR・GPS・IMU）、二足歩行ロボット（股と膝のサーボ 4 つ・胴体の IMU・足裏のスイッチと接地の LED）、搬送ロボット（差動二輪と安全制御・荷台の直動・床の色センサー・LiDAR・`/emergency_stop` の非常停止スイッチとブザー）、ドローン（BLDC モーター 4 つ・IMU・GPS・下向きの超音波・バッテリーの温度が 45 °C 以上で警告の LED とブザー）、走行テスト（走行環境と柱 1 本・加速の限界 0.5 m/s² の差動二輪・載せた遅れ 0.2 秒の超音波と LiDAR・停止距離 20 cm の安全制御。止まりきれずにぶつかるので、ぶつからない停止距離を探す）、自分の制御を試す（走行テストから安全制御を除いたもの。「ノード作成」で書いた制御を繰り返し試験で走らせる）。`src/emulator/samples.ts` に組み合わせのファイルと同じ形で持ち、読み込みと同じ手順で入れ替える。読み込んだら、そのロボットの作りと試すことを表示する
-    - 読み込みで削除したデバイスのカードは、グラフが追いつくまで（グラフにそのデバイスがなくなるまで）表示しない。残すと、なくなったノードのパラメータを読みに行ってエラーを表示するため
+    - 読み込みで削除したデバイスのカードは、グラフが追いつくまで（グラフにそのデバイスがなくなるまで）表示しない。残すと、なくなったノードのパラメータを読みに行ってエラーを表示するため。削除できなかったデバイスは動いたままなので、カードも残す
     - ファイルの場所はメインプロセスがダイアログで決め、画面側はファイルの中身だけを受け渡す（IPC `setup:save`・`setup:open`）
   - DC モーターごとの回転アニメーション（`linear.x` に比例して回転速度が変化）と削除ボタン
   - カードは、データの流れの順に 3 つのグループに分けて並べる: 「送る側」（距離センサー・超音波距離センサー・IMU・LiDAR・GPS・温度センサー・照度センサー・カラーセンサー・スイッチ）→「加工する」（安全制御・変換ノード）→「受ける側」（DC モーター・サーボ・ステッピングモーター・BLDC モーター・リニアアクチュエーター・差動二輪・LED・ブザー）。見出しには台数を表示し、押すとグループを折りたためる。折りたたんでもカードは動き続け、表示していた値を保つ。デバイスのないグループは表示しない。折りたたみの状態は保存しない
@@ -171,7 +171,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 ### 4.2 パラメータの追加
 | Node | Parameter | Type | Default | 説明 |
 | :--- | :--- | :--- | :--- | :--- |
-| `/sensors/<name>` | `topic` | string | `~/distance` | 出力トピック。`~` はノード名に展開される（`/sensors/<name>/distance`）。不正な名前は拒否する |
+| `/sensors/<name>` | `topic` | string | `~/distance` | 出力トピック。`~` はノード名に展開される（`/sensors/<name>/distance`）。不正な名前は拒否する。別の型のメッセージが流れているトピックも拒否する（全デバイスが 1 つのプロセスで動いていて、同じトピックに別の型でつなぐと例外になるため。理由に流れている型を書く）。この 2 つは、ほかのデバイスの `topic`・`input_topic`・`output_topic` も同じ |
 | `/motors/<name>` | `topic` | string | `~/cmd_vel` | 入力トピック |
 | `/switches/<name>` | `pressed` | bool | `false` | 押されているか。GUI のボタンが切り替える |
 | `/switches/<name>` | `topic` | string | `~/pressed` | 出力トピック。`/emergency_stop` にすると非常停止ボタンになる |
@@ -218,7 +218,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | `/leds/<name>` | `topic` | string | `~/on` | 入力トピック。スイッチの出力トピックにすると、スイッチで点灯する |
 | `/leds/<name>` | `color` | string | `red` | 点灯したときの色。red / blue / green / yellow / orange / white のほかは拒否する。カードのプルダウンで変える |
 | `/motors/<name>`、`/diff_drives/<name>` | `max_acceleration` | double | `0.0` | 速さが 1 秒に変われる量（m/s²）。加速にも減速にも、指令が途切れて止まるときにも効く。0 は制限なし。0〜5.0 の外は拒否する。差動二輪では左右それぞれの車輪の接地点の速さにかかり、`odom` と `joint_states` の速さは実際の車輪の速さになる |
-| `/motors/<name>` | `cmd_timeout` | double | `0.5` | この秒数のあいだ指令が来なければ停止する（ウォッチドッグ）。`0` で無効。負の値は拒否する |
+| `/motors/<name>` | `cmd_timeout` | double | `0.5` | この秒数のあいだ指令が来なければ停止する（ウォッチドッグ）。`0` で無効。負の値、NaN・inf は拒否する |
 | `/safety_controller` | `sensor_timeout` | double | `1.0` | この秒数より古いセンサー値は使わない |
 | `/safety_controller` | `stop_on_silence` | bool | `false` | `true` なら、購読しているセンサーの 1 つでも、最後の値が `sensor_timeout` より古いか一度も届いていなければ、ほかのセンサーが遠くても停止する。`false` なら残りのセンサーだけで決める（[SILENT_SENSOR_SPEC.md](SILENT_SENSOR_SPEC.md)） |
 | `/safety_controller` | `extra_sensor_topics` | string[] | `[]` | 自動で見つけるもの以外に購読する距離トピック。送り手が `Float32` なら cm、`sensor_msgs/msg/Range` なら m として読む |
@@ -270,7 +270,7 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 | 26 | 途切れるセンサーでも止まる（同） | 10 回以上の繰り返し試験が最後まで進み、すべて合格。停止距離が 60 cm 以下で、載せた超音波距離センサーのすべてが、30% 以上を 1 秒以上ずつ失う（「届かない」） | 途切れに気づくまでの時間は有効時間で決まる |
 | 27 | 1 つでも途切れたら止める（同） | 安全制御の `stop_on_silence` が `true`。安全制御が読む超音波距離センサーに、途切れたものと、`threshold` より遠い値が届いているものの両方がある。非常停止がかかっておらず、差動二輪がすべて止まる指令を受けている | 残りのセンサーで代わりが務まらないなら、1 つでも途切れたら止める |
 
-- `/emergency_stop` は安全制御が最後の値を保持するため、古い `true` でも有効とみなす。
+- `/emergency_stop` は安全制御が最後の値を保持するため、古い `true` でも有効とみなす。ただし、安全制御がグラフからいなくなったら、その値は忘れる（起動し直した安全制御は、非常停止がかかっていない状態で始まるため）。
 - ミッション 4 は、安全制御を止めた直後に残っている安全制御の最後の指令で達成にならないよう、ほかのノードが実際に Publish しているトピックの指令だけを数える。
 - ミッション 6・7 は、LED を点けているのがスイッチ（7 は温度センサーから読む変換ノード）であることをグラフで確かめる。トピック送信ツールで LED のトピックに `true` を送っても達成にならない。
 - ミッション 9・10 も同じく、ブザーを鳴らしているのがスイッチ（10 は距離センサーから読む変換ノード）であることをグラフで確かめる。

@@ -24,6 +24,7 @@ function slowReads(client: FakeRosClient) {
 }
 
 function renderCard(client: FakeRosClient, inputs: { name: string; type: string }[] = []) {
+  const onError = vi.fn();
   render(
     <SafetyControllerCard
       client={client}
@@ -32,9 +33,10 @@ function renderCard(client: FakeRosClient, inputs: { name: string; type: string 
       inputs={inputs}
       onKill={vi.fn()}
       onStart={vi.fn()}
-      onError={vi.fn()}
+      onError={onError}
     />,
   );
+  return { onError };
 }
 
 const FLOAT32 = 'std_msgs/msg/Float32';
@@ -103,6 +105,25 @@ describe('SafetyControllerCard', () => {
     expect(screen.getByRole('textbox', { name: '追加の入力トピック' })).toBeEnabled();
     expect(screen.getByRole('textbox', { name: '追加の出力トピック' })).toHaveValue('/diff_drives/base/cmd_vel');
     expect(screen.getByRole('button', { name: '結線を適用' })).toBeEnabled();
+  });
+
+  it('does not offer the wiring for editing when it could not be read', async () => {
+    // A failed read used to look like two empty lists, and applying then cleared the real ones.
+    const client = new FakeRosClient();
+    client.getParameter.mockImplementation(async (_node: string, name: string) => {
+      if (name === 'extra_motor_topics') throw new Error('/safety_controller/get_parameters failed: timeout');
+      return name === 'extra_sensor_topics' ? ['/my_distance'] : undefined;
+    });
+    const { onError } = renderCard(client);
+
+    fireEvent.click(screen.getByRole('button', { name: '安全制御の結線を変更' }));
+
+    await waitFor(() =>
+      expect(onError).toHaveBeenCalledWith('結線を読み込めません: /safety_controller/get_parameters failed: timeout'),
+    );
+    expect(screen.queryByRole('button', { name: '結線を適用' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '安全制御の結線を変更' })).toBeInTheDocument();
+    expect(client.setParameter).not.toHaveBeenCalled();
   });
 
   it('says it drives the DC motors and the diff drives it finds', () => {

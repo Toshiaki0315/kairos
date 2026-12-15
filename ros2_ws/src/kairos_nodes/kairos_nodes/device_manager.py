@@ -127,7 +127,10 @@ class DeviceManagerNode(Node):
         if error:
             return error
         shared = {'world': self._world} if kind in IN_THE_WORLD else {}
-        node = DEVICE_FACTORIES[kind](name, parameter_overrides=DEVICE_PARAMETERS, **shared)
+        try:
+            node = DEVICE_FACTORIES[kind](name, parameter_overrides=DEVICE_PARAMETERS, **shared)
+        except Exception as error:  # e.g. its topic already carries another type of message
+            return f'could not start {kind} "{name}": {error}'
         self._devices[kind][name] = node
         self._add_node(node)
         self.get_logger().info(f'{kind} added: {node.get_fully_qualified_name()}')

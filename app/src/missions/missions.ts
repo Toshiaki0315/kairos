@@ -85,6 +85,9 @@ const devices = (graph: RosGraph, namespace: DeviceNamespace) => graph.nodes.fil
 
 const controller = (graph: RosGraph): RosGraphNode | undefined => graph.nodes.find((n) => n.name === CONTROLLER);
 
+/** Whether the safety controller is in the graph. What was sent to one that is gone, it did not keep. */
+export const controllerRunning = (graph: RosGraph): boolean => controller(graph) !== undefined;
+
 function freshMessage(s: MissionSnapshot, topic: string): unknown {
   const sample = s.latest.get(topic);
   return sample && s.now - sample.receivedAt <= FRESH_MS ? sample.message : undefined;

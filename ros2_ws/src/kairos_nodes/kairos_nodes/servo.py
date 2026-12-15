@@ -154,8 +154,8 @@ class VirtualServoNode(Node):
         done.set_result(outcome)
 
     def _on_angle(self, msg: Float32):
-        if self._move is not None:
-            return
+        if self._move is not None or math.isnan(msg.data):
+            return  # min() and max() would pass NaN on to the angle
         clamped = min(max(msg.data, MIN_ANGLE), MAX_ANGLE)
         out_of_range = clamped != msg.data
         if out_of_range and not self._out_of_range:

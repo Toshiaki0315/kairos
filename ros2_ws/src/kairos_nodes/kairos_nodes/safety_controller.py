@@ -1,4 +1,6 @@
 """/safety_controller: stops every motor and diff drive when the nearest obstacle is too close."""
+import math
+
 from geometry_msgs.msg import Twist
 from rcl_interfaces.msg import ParameterDescriptor, SetParametersResult
 import rclpy
@@ -27,6 +29,7 @@ DISCOVERY_PERIOD_S = 0.5
 PUBLISH_RATE_HZ = 10.0
 EMERGENCY_STOP_TOPIC = '/emergency_stop'
 _TOPIC_LISTS = ('extra_sensor_topics', 'extra_motor_topics')
+_NUMBERS = ('threshold', 'cruise_speed', 'sensor_timeout')
 _MESSAGE_TYPES = {'float32': Float32, 'range': Range}
 
 
@@ -92,6 +95,7 @@ class SafetyControllerNode(Node):
         self._sensor_types = {}
         self._readings = {}
         self._motor_publishers = {}
+        self._refused_motor_topics = set()
         self._emergency_stop = False
         self.create_subscription(Bool, EMERGENCY_STOP_TOPIC, self._on_emergency_stop, 10)
         self.create_timer(DISCOVERY_PERIOD_S, self._discover)
@@ -111,6 +115,11 @@ class SafetyControllerNode(Node):
                         return SetParametersResult(
                             successful=False, reason=f'invalid topic name: {topic!r}'
                         )
+            if param.name in _NUMBERS and not math.isfinite(param.value):
+                # NaN would make every comparison false: no obstacle would ever be near enough.
+                return SetParametersResult(
+                    successful=False, reason=f'{param.name} must be a finite number'
+                )
             if param.name == 'sensor_timeout' and param.value <= 0:
                 return SetParametersResult(
                     successful=False, reason='sensor_timeout must be positive'
@@ -153,9 +162,16 @@ class SafetyControllerNode(Node):
         for topic in self._sensor_subscriptions.keys() - sensor_topics.keys():
             self._remove_sensor(topic)
 
-        for topic in motor_topics - self._motor_publishers.keys():
-            self._motor_publishers[topic] = self.create_publisher(Twist, topic, 10)
+        for topic in motor_topics - self._motor_publishers.keys() - self._refused_motor_topics:
+            try:
+                self._motor_publishers[topic] = self.create_publisher(Twist, topic, 10)
+            except Exception as error:  # the topic carries another type of message
+                # Said once; it is tried again when the topic is listed anew.
+                self._refused_motor_topics.add(topic)
+                self.get_logger().error(f'cannot send commands on {topic}: {error}')
+                continue
             self.get_logger().info(f'motor topic added: {topic}')
+        self._refused_motor_topics &= motor_topics
         for topic in self._motor_publishers.keys() - motor_topics:
             self.destroy_publisher(self._motor_publishers.pop(topic))
             self.get_logger().info(f'motor topic removed: {topic}')

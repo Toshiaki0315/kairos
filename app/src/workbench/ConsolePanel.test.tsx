@@ -126,6 +126,20 @@ describe('ConsolePanel', () => {
     expect(output()).toHaveTextContent('[実行できませんでした: A command is already running.]');
   });
 
+  it('ends the command and says why when the request to run it fails', async () => {
+    // Left unhandled, this kept "running" for good: nothing more could be run or stopped.
+    const { api } = createApi();
+    vi.mocked(api.run).mockRejectedValueOnce(new Error("Error invoking remote method 'console:run'"));
+    render(<ConsolePanel api={api} connected />);
+
+    run('ros2 topic list');
+    await act(async () => {});
+
+    expect(output()).toHaveTextContent("[実行できませんでした: Error invoking remote method 'console:run']");
+    type('ros2 node list');
+    expect(button('実行')).toBeEnabled();
+  });
+
   it('recalls earlier commands with the arrow keys', async () => {
     const { api, finish } = createApi();
     render(<ConsolePanel api={api} connected />);

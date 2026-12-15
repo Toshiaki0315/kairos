@@ -173,6 +173,27 @@ describe('MissionPanel', () => {
     expect(within(detail()).getByText('達成！')).toBeInTheDocument();
   });
 
+  it('forgets an emergency stop sent to a controller that has been restarted since', async () => {
+    // A new controller starts with the brake off, so the old `true` no longer says how it is.
+    const { client, rerender } = setup();
+    pick(/止まる距離を変える/);
+    client.params.set('/safety_controller:threshold', 40);
+    act(() => client.emit(EMERGENCY_STOP_TOPIC, { data: true }));
+    await tick();
+
+    rerender({ ...ONE_SENSOR, nodes: ONE_SENSOR.nodes.filter((n) => n.name !== '/safety_controller') });
+    await tick();
+    rerender(ONE_SENSOR);
+    await act(async () => vi.advanceTimersByTime(1_000));
+    act(() => {
+      client.emit('/sensors/front/distance', { data: 30 });
+      client.emit('/motors/main/cmd_vel', twist(0));
+    });
+    await tick();
+
+    expect(within(detail()).getByText('達成！')).toBeInTheDocument();
+  });
+
   it('reads no parameters of a node that is not running', async () => {
     const { client } = setup({ ...ONE_SENSOR, nodes: ONE_SENSOR.nodes.filter((n) => n.name !== '/safety_controller') });
     await act(async () => vi.advanceTimersByTime(3_000));

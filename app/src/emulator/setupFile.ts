@@ -178,8 +178,18 @@ async function setWithRetries(
   }
 }
 
+/** How a setup was put in place: what could not be done, and what was. */
+export interface Applied {
+  /** What could not be done, each in a sentence. */
+  problems: string[];
+  /** The devices that were running and are removed now. */
+  removed: DeviceRef[];
+  /** The devices of the setup that are running now. */
+  added: DeviceRef[];
+}
+
 /**
- * Removes the devices running now, adds those of the setup and sets their parameters. Returns what
+ * Removes the devices running now, adds those of the setup and sets their parameters. Says what
  * could not be done; the rest goes ahead. The safety controller drives whatever it finds, so it
  * comes last, when the others are as the setup says.
  */
@@ -188,11 +198,14 @@ export async function applySetup(
   current: DeviceRef[],
   setup: Setup,
   { retries = 10, wait = sleep }: ApplyOptions = {},
-): Promise<string[]> {
+): Promise<Applied> {
   const problems: string[] = [];
+  const removed: DeviceRef[] = [];
+  const running: DeviceRef[] = [];
   for (const device of current) {
     try {
       await removeDevice(client, device.kind, device.name);
+      removed.push(device);
     } catch (e) {
       problems.push(`${label(device)} を削除できません: ${errorMessage(e)}`);
     }
@@ -207,6 +220,7 @@ export async function applySetup(
         problems.push(`${label(device)} を追加できません: ${errorMessage(e)}`);
       }
     }
+    running.push(...added.map(({ kind, name }) => ({ kind, name })));
     for (const device of added) {
       for (const [name, value] of Object.entries(device.parameters)) {
         try {
@@ -219,5 +233,5 @@ export async function applySetup(
   };
   await start(setup.devices.filter(({ kind }) => kind !== 'controller'));
   await start(setup.devices.filter(({ kind }) => kind === 'controller'));
-  return problems;
+  return { problems, removed, added: running };
 }

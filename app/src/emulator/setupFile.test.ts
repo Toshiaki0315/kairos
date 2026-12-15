@@ -158,7 +158,7 @@ describe('a setup with the driving world', () => {
     });
     client.setParameter.mockImplementation(async (node, name) => void steps.push(`${node} ${name}`));
 
-    expect(await applySetup(client, [], setup)).toEqual([]);
+    expect((await applySetup(client, [], setup)).problems).toEqual([]);
 
     expect(steps).toEqual([
       'add diff_drive',
@@ -246,7 +246,7 @@ describe('applySetup', () => {
     hosted.add('sensor/front');
     hosted.add('controller/safety_controller');
 
-    const problems = await applySetup(
+    const { problems } = await applySetup(
       client,
       [
         { kind: 'sensor', name: 'front' },
@@ -274,17 +274,39 @@ describe('applySetup', () => {
       return set(node, name, v);
     });
 
-    const problems = await applySetup(client, [], setup, { retries: 3, wait: async () => {} });
+    const { problems } = await applySetup(client, [], setup, { retries: 3, wait: async () => {} });
 
     expect(client.params.get('/sensors/rear:distance')).toBe(80);
     expect(problems).toEqual(['led desk のパラメータ color: unknown color "pink"']);
+  });
+
+  it('tells which devices it really removed and added, so the window can show what is there', async () => {
+    const client = new FakeRosClient();
+    serveDeviceManager(client, ['sensor/rear']);
+    client.services.set('/device_manager/remove_device', ({ name }) =>
+      name === 'main' ? { success: false, message: 'main is busy' } : { success: true, message: '' },
+    );
+
+    const result = await applySetup(
+      client,
+      [
+        { kind: 'sensor', name: 'front' },
+        { kind: 'motor', name: 'main' },
+      ],
+      setup,
+      { retries: 1, wait: async () => {} },
+    );
+
+    expect(result.removed).toEqual([{ kind: 'sensor', name: 'front' }]);
+    expect(result.added.map(({ kind, name }) => `${kind}/${name}`)).toEqual(['led/desk']);
+    expect(result.problems).toEqual(['motor main を削除できません: main is busy', 'sensor rear を追加できません: no room for rear']);
   });
 
   it('goes on with the other devices when one cannot be added', async () => {
     const client = new FakeRosClient();
     const hosted = serveDeviceManager(client, ['sensor/rear']);
 
-    const problems = await applySetup(client, [], setup, { retries: 1, wait: async () => {} });
+    const { problems } = await applySetup(client, [], setup, { retries: 1, wait: async () => {} });
 
     expect(problems).toEqual(['sensor rear を追加できません: no room for rear']);
     expect([...hosted]).toEqual(['led/desk']);

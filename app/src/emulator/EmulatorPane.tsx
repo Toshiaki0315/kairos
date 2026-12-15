@@ -104,8 +104,9 @@ export function EmulatorPane({
           worldRunning={worldRunning}
           connected={connected}
           onError={setError}
-          onLoaded={(setup) => {
-            if (devices) setGone(devicesRemovedBy(listed, setup));
+          onLoaded={(setup, removed) => {
+            // Only what was really removed: a device that could not be is still running.
+            if (devices) setGone(devicesRemovedBy(removed, setup));
             setLoads((n) => n + 1);
             onDevicesChanged();
           }}

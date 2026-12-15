@@ -7,6 +7,18 @@ import type { CommandResult, CommandRunner, CommandStreamer, RunningCommand, Run
  */
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
 
+/** The most of one argument an error message repeats. */
+const MAX_ARGUMENT_CHARS = 80;
+
+/**
+ * Names a command for an error message. A long argument is cut short: a learner's node goes to the
+ * container as one Base64 argument, which would bury the reason the command failed.
+ */
+export function describeCommand(command: string, args: string[]): string {
+  const short = (arg: string) => (arg.length > MAX_ARGUMENT_CHARS ? `${arg.slice(0, MAX_ARGUMENT_CHARS)}…` : arg);
+  return [command, ...args.map(short)].join(' ');
+}
+
 /** CommandRunner and CommandStreamer backed by child_process (no shell, so arguments are not interpreted). */
 export class NodeCommandRunner implements CommandRunner, CommandStreamer {
   run(command: string, args: string[], env: NodeJS.ProcessEnv, options: RunOptions = {}): Promise<CommandResult> {
@@ -16,7 +28,7 @@ export class NodeCommandRunner implements CommandRunner, CommandStreamer {
         if (error) {
           const timedOut = timeoutMs > 0 && error.killed;
           const detail = timedOut ? `timed out after ${timeoutMs}ms` : stderr.trim() || error.message;
-          reject(new Error(`${[command, ...args].join(' ')} failed: ${detail}`, { cause: error }));
+          reject(new Error(`${describeCommand(command, args)} failed: ${detail}`, { cause: error }));
           return;
         }
         resolve({ stdout, stderr });
@@ -31,7 +43,7 @@ export class NodeCommandRunner implements CommandRunner, CommandStreamer {
     child.stderr.setEncoding('utf8').on('data', onOutput);
     const exit = new Promise<number | null>((resolve, reject) => {
       child.once('error', (error) => {
-        reject(new Error(`${[command, ...args].join(' ')} failed: ${error.message}`, { cause: error }));
+        reject(new Error(`${describeCommand(command, args)} failed: ${error.message}`, { cause: error }));
       });
       child.once('close', (code) => resolve(code));
     });

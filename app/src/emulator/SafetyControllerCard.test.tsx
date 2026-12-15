@@ -49,6 +49,7 @@ const rangeMessage = (range: number | null) => ({
   max_range: 4,
   range,
 });
+const toggle = () => screen.getByRole('checkbox', { name: '安全制御' });
 const row = (topic: string) => screen.getByRole('listitem', { name: topic });
 
 describe('SafetyControllerCard', () => {
@@ -62,6 +63,50 @@ describe('SafetyControllerCard', () => {
 
     expect(screen.getByLabelText('しきい値')).toHaveValue('35');
     expect(screen.getByRole('checkbox', { name: '安全制御' })).not.toBeChecked();
+  });
+
+  it('toggles the safety controller enabled parameter', async () => {
+    const client = new FakeRosClient();
+    renderCard(client);
+    await waitFor(() => expect(toggle()).toBeChecked());
+
+    fireEvent.click(toggle());
+
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('safety_controller', 'enabled', false));
+  });
+
+  it('changes the stop threshold of the safety controller', async () => {
+    const client = new FakeRosClient();
+    renderCard(client);
+    client.params.set('safety_controller:threshold', 20);
+    const threshold = await screen.findByRole('slider', { name: 'しきい値' });
+
+    fireEvent.change(threshold, { target: { value: '35' } });
+
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('safety_controller', 'threshold', 35));
+    expect(screen.getByText(/35 cm 以下で全モーター停止/)).toBeInTheDocument();
+  });
+
+  it('wires extra topics into the safety controller', async () => {
+    const client = new FakeRosClient();
+    renderCard(client);
+    fireEvent.click(screen.getByRole('button', { name: '安全制御の結線を変更' }));
+    // The form opens once the topics wired now have been read.
+    await waitFor(() => expect(screen.getByRole('textbox', { name: '追加の入力トピック' })).toBeEnabled());
+
+    fireEvent.change(screen.getByRole('textbox', { name: '追加の入力トピック' }), {
+      target: { value: '/my_custom_distance, /other ' },
+    });
+    fireEvent.change(screen.getByRole('textbox', { name: '追加の出力トピック' }), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: '結線を適用' }));
+
+    await waitFor(() =>
+      expect(client.setParameter).toHaveBeenCalledWith('safety_controller', 'extra_sensor_topics', [
+        '/my_custom_distance',
+        '/other',
+      ]),
+    );
+    expect(client.setParameter).toHaveBeenCalledWith('safety_controller', 'extra_motor_topics', []);
   });
 
   it('keeps a threshold set while the controller was still being asked for its own', async () => {

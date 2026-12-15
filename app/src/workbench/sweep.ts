@@ -1,4 +1,5 @@
 import {
+  CONDITION_NAMES,
   csvHead,
   csvReason,
   csvRuns,
@@ -18,7 +19,7 @@ import {
 export type SweepParameter = 'threshold' | 'sensor_timeout';
 
 interface SweepRange {
-  /** What it is called, also among the conditions of a trial. */
+  /** What it is called, on the form and among the conditions of a trial. */
   label: string;
   unit: string;
   /** What the card of the controller lets one set. */
@@ -28,8 +29,8 @@ interface SweepRange {
 }
 
 export const SWEEPS: Record<SweepParameter, SweepRange> = {
-  threshold: { label: '停止距離', unit: 'cm', min: 0, max: 100, step: 1 },
-  sensor_timeout: { label: '有効時間', unit: '秒', min: 0.1, max: 5, step: 0.1 },
+  threshold: { label: CONDITION_NAMES.threshold, unit: 'cm', min: 0, max: 100, step: 1 },
+  sensor_timeout: { label: CONDITION_NAMES.sensorTimeout, unit: '秒', min: 0.1, max: 5, step: 0.1 },
 };
 
 const MOST_VALUES = 20;

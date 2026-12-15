@@ -109,17 +109,6 @@ describe('PythonNodeManager', () => {
     await expect(manager.stop('nobody')).resolves.toBeUndefined();
   });
 
-  it('stops every running node at once', async () => {
-    const { manager, consoles } = setup();
-    void manager.run('talker', CODE, () => {});
-    void manager.run('listener', CODE, () => {});
-
-    await manager.stopAll();
-
-    expect(consoles[0].stop).toHaveBeenCalledTimes(1);
-    expect(consoles[1].stop).toHaveBeenCalledTimes(1);
-  });
-
   it('ends every node for good: interrupts it, then kills it, and leaves one started meanwhile alone', async () => {
     const { manager, consoles } = setup();
     void manager.run('talker', CODE, () => {});

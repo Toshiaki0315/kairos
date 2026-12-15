@@ -1,15 +1,10 @@
 """Threshold converter: turns a number into on/off, the processing step between two devices."""
 from rcl_interfaces.msg import ParameterDescriptor, SetParametersResult
-import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Bool, Float32
 
-from kairos_nodes.topics import (
-    full_topic_name,
-    on_topic_changed,
-    reject_invalid_topic,
-    TOPIC_PARAMETER,
-)
+from kairos_nodes.spin import spin_node
+from kairos_nodes.topics import RewirablePublisher, RewirableSubscription, TOPIC_PARAMETER
 
 CONVERTER_NAMESPACE = '/converters'
 DEFAULT_CONVERTER_NAME = 'threshold'
@@ -52,21 +47,9 @@ class ThresholdConverterNode(Node):
             ParameterDescriptor(description='above: true if >= threshold, below: true if <='),
         )
         self.add_on_set_parameters_callback(self._reject_unknown_mode)
-        topic_names = (TOPIC_PARAMETER, OUTPUT_TOPIC_PARAMETER)
-        self.add_on_set_parameters_callback(
-            lambda params: reject_invalid_topic(self, params, topic_names)
-        )
-        self.add_post_set_parameters_callback(
-            lambda params: on_topic_changed(params, self._rewire_input)
-        )
-        self.add_post_set_parameters_callback(
-            lambda params: on_topic_changed(params, self._rewire_output, OUTPUT_TOPIC_PARAMETER)
-        )
-        self._subscription = None
-        self._publisher = None
         self._last = None
-        self._rewire_input(self.get_parameter(TOPIC_PARAMETER).value)
-        self._rewire_output(self.get_parameter(OUTPUT_TOPIC_PARAMETER).value)
+        self._input = RewirableSubscription(self, Float32, self._on_input)
+        self._output = RewirablePublisher(self, Bool, OUTPUT_TOPIC_PARAMETER)
 
     @staticmethod
     def _reject_unknown_mode(params) -> SetParametersResult:
@@ -77,18 +60,6 @@ class ThresholdConverterNode(Node):
                 )
         return SetParametersResult(successful=True)
 
-    def _rewire_input(self, topic: str):
-        if self._subscription is not None:
-            self.destroy_subscription(self._subscription)
-        self._subscription = self.create_subscription(
-            Float32, full_topic_name(self, topic), self._on_input, 10
-        )
-
-    def _rewire_output(self, topic: str):
-        if self._publisher is not None:
-            self.destroy_publisher(self._publisher)
-        self._publisher = self.create_publisher(Bool, full_topic_name(self, topic), 10)
-
     def _on_input(self, msg: Float32):
         threshold = self.get_parameter('threshold').value
         below = self.get_parameter(MODE_PARAMETER).value == 'below'
@@ -97,16 +68,8 @@ class ThresholdConverterNode(Node):
             operator = ('<=' if result else '>') if below else ('>=' if result else '<')
             self.get_logger().info(f'{msg.data:.1f} {operator} {threshold:.1f}')
         self._last = result
-        self._publisher.publish(Bool(data=result))
+        self._output.publish(Bool(data=result))
 
 
 def main(args=None):
-    rclpy.init(args=args)
-    node = ThresholdConverterNode()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    spin_node(ThresholdConverterNode, args)

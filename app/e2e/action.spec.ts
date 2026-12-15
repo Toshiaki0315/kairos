@@ -47,13 +47,22 @@ test('a goal can be cancelled, and the servo stops where it is', async ({ kairos
   await panel.getByRole('button', { name: 'キャンセル' }).click();
 
   await expect(status).toHaveText('キャンセル (CANCELED)');
-  // The card follows the position topic (10 Hz): let the last value arrive before reading it.
-  await kairos.page.waitForTimeout(500);
-  const stoppedAt = await kairos.servo('arm').getByTestId('servo-angle').textContent();
+  // The card follows the position topic (10 Hz), so the last value may still be on its way: the
+  // arm has stopped once the card reads the same twice, half a second apart.
+  const angle = kairos.servo('arm').getByTestId('servo-angle');
+  let stoppedAt: string | null = null;
+  await expect
+    .poll(
+      async () => {
+        const before = stoppedAt;
+        stoppedAt = await angle.textContent();
+        return stoppedAt === before;
+      },
+      { intervals: [500] },
+    )
+    .toBe(true);
   expect(stoppedAt).not.toBe('実際の角度: 90°');
   expect(stoppedAt).not.toBe('実際の角度: 180°');
-  await kairos.page.waitForTimeout(500);
-  await expect(kairos.servo('arm').getByTestId('servo-angle')).toHaveText(stoppedAt!);
 });
 
 test('a goal the servo cannot reach is refused', async ({ kairos }) => {

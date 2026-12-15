@@ -1,14 +1,13 @@
 import { errorMessage } from '../emulator/errors';
 import { SAFETY_CONTROLLER_DEVICE } from '../ros/devices';
 import type { ParameterValue, RosClient } from '../ros/types';
+import { answered } from './answered';
 import { SWEEPS, type Sweep, type SweepParameter } from './sweep';
 import { changedConditions, type Trial, type TrialSettings } from './trial';
 import { SLIDERS_MS, TrialRunner } from './TrialRunner';
 import type { TrialConditions } from './trialConditions';
 
 const NODE = `/${SAFETY_CONTROLLER_DEVICE}`;
-/** A node that has not answered by now (ms) is not going to, as when the connection is gone. */
-const ANSWER_MS = 3000;
 
 export interface SweepPlan {
   settings: TrialSettings;
@@ -120,18 +119,5 @@ export class SweepRunner {
   private change(changes: Partial<Sweep>): void {
     this.sweep = { ...this.sweep, ...changes };
     this.plan.onChange(this.sweep);
-  }
-}
-
-/** What `call` comes to, or an error when no answer comes. */
-async function answered<T>(call: Promise<T>): Promise<T> {
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const silence = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error('応答がありません')), ANSWER_MS);
-  });
-  try {
-    return await Promise.race([call, silence]);
-  } finally {
-    clearTimeout(timer);
   }
 }

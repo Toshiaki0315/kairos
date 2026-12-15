@@ -54,6 +54,29 @@ DEVICE_FACTORIES = {
     'controller': lambda _name, **kwargs: SafetyControllerNode(**kwargs),
     'world': WorldNode,
 }
+# Where ListDevices names the devices of each kind.
+LIST_FIELDS = {
+    'sensor': 'sensors',
+    'motor': 'motors',
+    'switch': 'switches',
+    'led': 'leds',
+    'thermometer': 'thermometers',
+    'light_sensor': 'light_sensors',
+    'converter': 'converters',
+    'servo': 'servos',
+    'buzzer': 'buzzers',
+    'ultrasonic': 'ultrasonics',
+    'color_sensor': 'color_sensors',
+    'imu': 'imus',
+    'lidar': 'lidars',
+    'gps': 'gps',
+    'stepper': 'steppers',
+    'bldc_motor': 'bldc_motors',
+    'linear_actuator': 'linear_actuators',
+    'diff_drive': 'diff_drives',
+    'controller': 'controllers',
+    'world': 'worlds',
+}
 # The devices that share the world: what stands in it, moves in it and measures it.
 IN_THE_WORLD = ('world', 'diff_drive', 'ultrasonic', 'lidar')
 
@@ -161,26 +184,8 @@ class DeviceManagerNode(Node):
         return response
 
     def _on_list(self, _request, response):
-        response.sensors = sorted(self._devices['sensor'])
-        response.motors = sorted(self._devices['motor'])
-        response.switches = sorted(self._devices['switch'])
-        response.leds = sorted(self._devices['led'])
-        response.thermometers = sorted(self._devices['thermometer'])
-        response.light_sensors = sorted(self._devices['light_sensor'])
-        response.converters = sorted(self._devices['converter'])
-        response.servos = sorted(self._devices['servo'])
-        response.buzzers = sorted(self._devices['buzzer'])
-        response.ultrasonics = sorted(self._devices['ultrasonic'])
-        response.color_sensors = sorted(self._devices['color_sensor'])
-        response.imus = sorted(self._devices['imu'])
-        response.lidars = sorted(self._devices['lidar'])
-        response.gps = sorted(self._devices['gps'])
-        response.steppers = sorted(self._devices['stepper'])
-        response.bldc_motors = sorted(self._devices['bldc_motor'])
-        response.linear_actuators = sorted(self._devices['linear_actuator'])
-        response.diff_drives = sorted(self._devices['diff_drive'])
-        response.controllers = sorted(self._devices['controller'])
-        response.worlds = sorted(self._devices['world'])
+        for kind, field in LIST_FIELDS.items():
+            setattr(response, field, sorted(self._devices[kind]))
         return response
 
     def destroy_node(self):

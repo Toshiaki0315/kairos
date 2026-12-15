@@ -51,8 +51,4 @@ export class PythonNodeManager {
       }),
     );
   }
-
-  async stopAll(): Promise<void> {
-    await Promise.all([...this.runners.values()].map((runner) => runner.stop()));
-  }
 }

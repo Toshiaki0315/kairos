@@ -45,10 +45,18 @@ class SensorOutput:
     and `dropout_duration` (s) how long each gap is; at 0 they get lost one at a time. With
     `dropout_reading` set to `clear`, a lost message is sent all the same, as one that says
     nothing is there: `see_nothing` makes it that.
+
+    The noise and the dropouts come from `rng`, which a test gives to get the same ones every
+    time; without it they differ from one start to the next.
     """
 
     def __init__(
-        self, node: Node, message_type, rate: float, see_nothing: Callable[[object], None]
+        self,
+        node: Node,
+        message_type,
+        rate: float,
+        see_nothing: Callable[[object], None],
+        rng: random.Random = None,
     ):
         self._node = node
         self._message_type = message_type
@@ -56,7 +64,7 @@ class SensorOutput:
         self._see_nothing = see_nothing
         self._publisher = None
         self._line = DelayLine()
-        self._random = random.Random()
+        self._random = rng if rng is not None else random.Random()
         self._dropout = Dropout(self._random)
         self._declare('delay', MAX_DELAY_S, 'Time from measuring to sending, in s')
         self._declare('noise', MAX_NOISE_M, 'Standard deviation of the distances, in m')

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
 import type { Beeper } from './beeper';
@@ -18,6 +18,23 @@ function setup(options: { audio?: boolean } = {}) {
 }
 
 const soundSwitch = () => screen.getByRole('checkbox', { name: 'ブザー bell の音を出す' });
+
+const buzzerCard = (name: string) => screen.getByRole('region', { name: `ブザー ${name}` });
+
+describe('BuzzerCard', () => {
+  it('sounds a buzzer while its input topic says true', () => {
+    const client = new FakeRosClient();
+    render(<BuzzerCard client={client} name="alarm" connected onError={() => {}} onRemove={() => {}} />);
+    const state = within(buzzerCard('alarm')).getByTestId('buzzer-state');
+    expect(state).toHaveTextContent('静か');
+
+    act(() => client.emit('/buzzers/alarm/on', { data: true }));
+    expect(state).toHaveTextContent('鳴っている');
+
+    act(() => client.emit('/buzzers/alarm/on', { data: false }));
+    expect(state).toHaveTextContent('静か');
+  });
+});
 
 describe('BuzzerCard sound', () => {
   it('is silent by default, even while the buzzer is on', () => {

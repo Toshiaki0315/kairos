@@ -1,9 +1,9 @@
 """/graph_inspector: returns the ROS graph (nodes, topics, services) to the GUI in one call."""
-import rclpy
 from rclpy.node import Node, NodeNameNonExistentError
 
 from kairos_interfaces.msg import GraphNode, GraphService, GraphTopic
 from kairos_interfaces.srv import GetGraph
+from kairos_nodes.spin import spin_node
 
 
 def _full_name(name: str, namespace: str) -> str:
@@ -60,12 +60,4 @@ class GraphInspectorNode(Node):
 
 
 def main(args=None):
-    rclpy.init(args=args)
-    node = GraphInspectorNode()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    spin_node(GraphInspectorNode, args)

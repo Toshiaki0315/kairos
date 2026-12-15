@@ -1,13 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { deviceNode, motorSpeedTopic, motorTopic } from '../ros/devices';
 import { MessageTypes, type Float32Message, type TwistMessage } from '../ros/graph';
 import type { RosClient } from '../ros/types';
 import { MotorWheel } from './MotorWheel';
-import { LatestValueSender } from './LatestValueSender';
 import { describeMotion, isSignalLost } from './motor';
 import { AccelerationLimit } from './ImperfectionSliders';
 import { RemapEditor } from './RemapEditor';
 import { useDeviceTopic } from './useDeviceTopic';
+import { useNumberParameter } from './useNumberParameter';
 
 const SIGNAL_CHECK_MS = 100;
 /** The motor says its speed every 0.1 s; after this long without one, it is not known any more. */
@@ -33,33 +33,7 @@ export function MotorCard({ client, name, connected, onError, onRemove }: MotorC
   // What the motor node itself says it does, e.g. 0 after its watchdog stopped it.
   const [actual, setActual] = useState<{ speed: number; at: number } | null>(null);
   // How long the motor goes on without a command before it stops by itself (0 = never).
-  const [cmdTimeout, setCmdTimeout] = useState(DEFAULT_CMD_TIMEOUT);
-  // Set by the person since the motor was last asked: its older answer must not put the slider back.
-  const touched = useRef(false);
-  const cmdTimeoutSender = useMemo(
-    () =>
-      new LatestValueSender<number>(
-        (value) => client.setParameter(node, 'cmd_timeout', value),
-        (e) => onError(e.message),
-      ),
-    [client, node, onError],
-  );
-
-  useEffect(() => {
-    if (!connected) return;
-    let cancelled = false;
-    touched.current = false;
-    // A motor just added may not answer yet; it then keeps the default it starts with.
-    client
-      .getParameter(node, 'cmd_timeout')
-      .catch(() => undefined)
-      .then((value) => {
-        if (!cancelled && !touched.current && typeof value === 'number') setCmdTimeout(value);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [client, node, connected]);
+  const [cmdTimeout, setCmdTimeout] = useNumberParameter(client, node, 'cmd_timeout', DEFAULT_CMD_TIMEOUT, connected, onError);
 
   useEffect(
     () =>
@@ -128,12 +102,7 @@ export function MotorCard({ client, name, connected, onError, onRemove }: MotorC
           disabled={!connected}
           aria-label={`DC モーター ${name} の指令が途切れて止まるまでの時間`}
           title="指令がこの秒数届かないと、モーターが自分で止まる（cmd_timeout、0 は止まらない）"
-          onChange={(e) => {
-            const value = Number(e.target.value);
-            touched.current = true;
-            setCmdTimeout(value);
-            cmdTimeoutSender.push(value);
-          }}
+          onChange={(e) => setCmdTimeout(Number(e.target.value))}
         />
         <span className="value">{cmdTimeout === 0 ? '止まらない' : `${cmdTimeout.toFixed(1)} 秒`}</span>
       </label>

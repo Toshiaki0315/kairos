@@ -1,15 +1,10 @@
 """Virtual thermometer: publishes the temperature set from the GUI, like a sensor on a board."""
 from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor
-import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Float32
 
-from kairos_nodes.topics import (
-    full_topic_name,
-    on_topic_changed,
-    reject_invalid_topic,
-    TOPIC_PARAMETER,
-)
+from kairos_nodes.spin import spin_node
+from kairos_nodes.topics import RewirablePublisher, TOPIC_PARAMETER
 
 THERMOMETER_NAMESPACE = '/thermometers'
 DEFAULT_THERMOMETER_NAME = 'room'
@@ -43,31 +38,13 @@ class VirtualThermometerNode(Node):
         self.declare_parameter(
             TOPIC_PARAMETER, DEFAULT_TOPIC, ParameterDescriptor(description='Output topic')
         )
-        self.add_on_set_parameters_callback(lambda params: reject_invalid_topic(self, params))
-        self.add_post_set_parameters_callback(
-            lambda params: on_topic_changed(params, self._rewire)
-        )
-        self._publisher = None
-        self._rewire(self.get_parameter(TOPIC_PARAMETER).value)
+        self._output = RewirablePublisher(self, Float32)
         self.create_timer(1.0 / PUBLISH_RATE_HZ, self._publish)
-
-    def _rewire(self, topic: str):
-        if self._publisher is not None:
-            self.destroy_publisher(self._publisher)
-        self._publisher = self.create_publisher(Float32, full_topic_name(self, topic), 10)
 
     def _publish(self):
         temperature = self.get_parameter('temperature').value
-        self._publisher.publish(Float32(data=float(temperature)))
+        self._output.publish(Float32(data=float(temperature)))
 
 
 def main(args=None):
-    rclpy.init(args=args)
-    node = VirtualThermometerNode()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    spin_node(VirtualThermometerNode, args)

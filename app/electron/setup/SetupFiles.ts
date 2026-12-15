@@ -1,3 +1,4 @@
+import { errorMessage } from '../errorMessage';
 import type { SetupOpenResult, SetupSaveResult } from '../ipc';
 import { SETUP_FORMAT } from '../../src/emulator/setupFile';
 import type { RecentSetups } from './RecentSetups';
@@ -28,8 +29,6 @@ export interface SetupFileSystem {
   /** The size of the file in bytes. */
   size(path: string): Promise<number>;
 }
-
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** Whether the text says it is a setup; the window checks the rest of it. */
 function isSetup(text: string): boolean {
@@ -66,7 +65,7 @@ export class SetupFiles {
     try {
       await this.fs.writeFile(picked.filePath, text);
     } catch (e) {
-      return { ok: false, error: message(e) };
+      return { ok: false, error: errorMessage(e) };
     }
     await this.used(picked.filePath);
     return { ok: true, path: picked.filePath };
@@ -111,7 +110,7 @@ export class SetupFiles {
       if (isSetup(text)) await this.used(path);
       return { ok: true, path, text };
     } catch (e) {
-      return { ok: false, error: message(e) };
+      return { ok: false, error: errorMessage(e) };
     }
   }
 

@@ -50,6 +50,20 @@ export interface TrialRun {
 /** What was set when the trial began: what it is called and its value, e.g. 停止距離, 20 cm. */
 export type Condition = [string, string];
 
+/**
+ * What the conditions are called. They are found again by name (to leave one out, or to tell
+ * which one a sweep changes), so each name is written here only.
+ */
+export const CONDITION_NAMES = {
+  /** What drives the base. */
+  driver: '制御',
+  threshold: '停止距離',
+  sensorTimeout: '有効時間',
+  stopOnSilence: '1 つでも途切れたら',
+  maxAcceleration: '加速の限界',
+  pillars: '柱',
+} as const;
+
 export interface SensorFacts {
   kind: 'ultrasonic' | 'lidar';
   name: string;
@@ -256,7 +270,7 @@ export const failuresText = ({ failures }: TrialSummary) =>
 /** What was set, on one line. The pillars are in the map anyway. */
 export const conditionsText = (conditions: readonly Condition[]) =>
   conditions
-    .filter(([name]) => name !== '柱')
+    .filter(([name]) => name !== CONDITION_NAMES.pillars)
     .map(([name, value]) => `${name} ${value}`)
     .join('・');
 

@@ -113,10 +113,28 @@ describe('registerIpcHandlers', () => {
   it('runs a node and sends its output under its name', async () => {
     const { backend, invoke, sent } = setup();
 
-    expect(await invoke(IpcChannels.nodeRun, 'talker', 'print("hi")')).toEqual({ ok: true, exitCode: 0 });
+    expect(await invoke(IpcChannels.nodeRun, 'talker', 'print("hi")')).toEqual({ ok: true, exitCode: 0, lastLine: 'hi' });
 
     expect(backend.pythonNodes.run).toHaveBeenCalledWith('talker', 'print("hi")', expect.any(Function));
     expect(sent).toEqual([[IpcChannels.nodeOutput, 'talker', 'hi\n']]);
+  });
+
+  it('tells with the end of a node what it said last, however its output was cut up', async () => {
+    // The window gets the output and the end by different ways, and the end can come first: it
+    // then took a line from the middle of a traceback for the reason the node ended.
+    const { backend, invoke } = setup();
+    vi.mocked(backend.pythonNodes.run).mockImplementation(async (_name, _code, onOutput) => {
+      for (const chunk of ['  File "x.py", line 1\n    def broken(:\n', '               ^\nSyntax', 'Error: invalid syntax\n\n']) {
+        onOutput(chunk);
+      }
+      return { exitCode: 1 };
+    });
+
+    expect(await invoke(IpcChannels.nodeRun, 'talker', 'def broken(:')).toEqual({
+      ok: true,
+      exitCode: 1,
+      lastLine: 'SyntaxError: invalid syntax',
+    });
   });
 
   it('sends nothing to a window that is gone', async () => {

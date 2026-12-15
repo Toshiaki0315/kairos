@@ -32,6 +32,9 @@ export interface IpcBackend {
 
 type Failure = { ok: false; error: string };
 
+/** How much of the end of a node's output is kept to find its last line in. */
+const TAIL_CHARS = 4096;
+
 /**
  * The argument, when it is a string. Anything else is refused instead of being turned into one:
  * String() would make "[object Object]" of it, or run the value's own toString().
@@ -87,10 +90,12 @@ export function registerIpcHandlers(handle: (channel: string, listener: IpcListe
   handle(IpcChannels.nodeRun, (event, name: unknown, code: unknown) =>
     answer(async (): Promise<ConsoleOutcome> => {
       const nodeName = text(name, 'name');
-      const { exitCode } = await pythonNodes.run(nodeName, text(code, 'code'), (chunk) =>
-        send(event, IpcChannels.nodeOutput, nodeName, chunk),
-      );
-      return { ok: true, exitCode };
+      let tail = '';
+      const { exitCode } = await pythonNodes.run(nodeName, text(code, 'code'), (chunk) => {
+        tail = (tail + chunk).slice(-TAIL_CHARS);
+        send(event, IpcChannels.nodeOutput, nodeName, chunk);
+      });
+      return { ok: true, exitCode, lastLine: tail.trimEnd().split('\n').at(-1) ?? '' };
     }),
   );
   // Stopping answers with nothing, so a refused name rejects the call.

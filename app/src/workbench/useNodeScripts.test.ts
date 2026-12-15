@@ -47,6 +47,19 @@ describe('a node claimed for a trial', () => {
     expect(result.current.runs[result.current.scripts[0].id].output).toContain('[終了コード 1]');
   });
 
+  it('goes by what the end itself says the node said last, when its output is not all there yet', async () => {
+    const { result, node, emit, finish } = setup();
+    let end: NodeEnd | undefined;
+    act(() => void node.start().then((ended) => (end = ended)));
+
+    emit('my_node', '  File "x.py", line 1\n    def broken(:\n');
+    await finish('my_node', { ok: true, exitCode: 1, lastLine: 'SyntaxError: invalid syntax' });
+    emit('my_node', '               ^\nSyntaxError: invalid syntax\n');
+
+    expect(end?.lastLine).toBe('SyntaxError: invalid syntax');
+    expect(result.current.runs[result.current.scripts[0].id].output).toContain('[終了コード 1]');
+  });
+
   it('is stopped only once it has really ended', async () => {
     const { api, node, finish } = setup();
     act(() => void node.start());

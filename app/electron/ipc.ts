@@ -35,8 +35,12 @@ export const IpcChannels = {
 /** Result of an invoke call; errors are serialized as messages so the renderer can display them. */
 export type IpcResult = { ok: true } | { ok: false; error: string };
 
-/** How a console command ended: its exit code (null when a signal ended it), or why it could not run. */
-export type ConsoleOutcome = { ok: true; exitCode: number | null } | { ok: false; error: string };
+/**
+ * How a console command ended: its exit code (null when a signal ended it), or why it could not run.
+ * A node's end also says the last line the node printed: the output goes to the window by another
+ * way than this answer, and its last lines may not be there yet when the answer is.
+ */
+export type ConsoleOutcome = { ok: true; exitCode: number | null; lastLine?: string } | { ok: false; error: string };
 
 /** Runs command lines in the ROS 2 container, one at a time. */
 export interface ConsoleApi {

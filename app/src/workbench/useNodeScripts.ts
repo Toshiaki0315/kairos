@@ -116,7 +116,8 @@ export function useNodeScripts(api: NodeRunnerApi | undefined): NodeScripts {
       running.current.delete(name);
       const note = describeOutcome(outcome, stopRequested.current.has(name)) ?? `[${name} が終了しました]`;
       patchRun(id, (r) => ({ output: appendOutput(endLine(r.output), `${note}\n`), running: false, stopRequested: false }));
-      return { outcome, lastLine: lastLineOf(node.tail) };
+      // The end says it itself, when it can: the last of the output may still be on its way here.
+      return { outcome, lastLine: (outcome.ok ? outcome.lastLine : undefined) ?? lastLineOf(node.tail) };
     };
     const ended = follow();
     running.current.set(name, Object.assign(node, { ended }));

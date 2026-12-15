@@ -18,9 +18,12 @@ jobs:
     runs-on: macos-latest
     permissions:
       contents: write
+      # For the attestation: who built the disk image, from which commit.
+      id-token: write
+      attestations: write
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -35,6 +38,20 @@ jobs:
         run: app/scripts/verify-dmg.sh "app/release/KaiRos-${VERSION}-arm64.dmg"
         env:
           VERSION: ${{ steps.version.outputs.version }}
+
+      # The app is signed ad hoc, so macOS cannot tell who made it. These let a user check that the
+      # disk image is the one this workflow built: a checksum beside it, and an attestation that
+      # `gh attestation verify` checks against this repository.
+      - name: Write the checksum of the disk image
+        working-directory: app/release
+        env:
+          VERSION: ${{ steps.version.outputs.version }}
+        run: shasum -a 256 "KaiRos-${VERSION}-arm64.dmg" > "KaiRos-${VERSION}-arm64.dmg.sha256"
+
+      - name: Attest where the disk image was built
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: app/release/KaiRos-${{ steps.version.outputs.version }}-arm64.dmg
 
       - name: Create the GitHub Release
         env:
@@ -54,11 +71,26 @@ jobs:
           ```
 
           Colima と Docker CLI が必要です（README の「前提環境」を参照）。
+
+          ## ダウンロードしたファイルの確認
+
+          この GitHub Actions がビルドしたディスクイメージであることを、開く前に確かめられます。
+
+          ```bash
+          gh attestation verify KaiRos-<version>-arm64.dmg --repo <repository>
+          ```
+
+          GitHub CLI がないときは、`KaiRos-<version>-arm64.dmg.sha256` も同じフォルダにダウンロードして、チェックサムを比べます。
+
+          ```bash
+          shasum -a 256 -c KaiRos-<version>-arm64.dmg.sha256
+          ```
           NOTES
-          sed -i '' "s/<version>/${VERSION}/" release-notes.md
+          sed -i '' -e "s/<version>/${VERSION}/g" -e "s|<repository>|${GITHUB_REPOSITORY}|g" release-notes.md
           flags=()
           if [ "$PRERELEASE" = "true" ]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" "app/release/KaiRos-${VERSION}-arm64.dmg" \
+          gh release create "$GITHUB_REF_NAME" \
+            "app/release/KaiRos-${VERSION}-arm64.dmg" "app/release/KaiRos-${VERSION}-arm64.dmg.sha256" \
             --title "KaiRos ${VERSION}" \
             --notes-file release-notes.md \
             --generate-notes \

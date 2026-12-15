@@ -63,7 +63,7 @@ Strict TDD（`CLAUDE.md`）に従い、先に失敗を確かめてから直し�
 
 1. **Jazzy のまま先に直せるものを直す。** 4 章の 2 点は済んでいる。着手するときに 9 章の方法で Lyrical のテストを流し、その後に増えた非互換があれば、同じように先に直す。
 2. **ディストリビューション名を変える。** `jazzy` を `lyrical` に変える箇所：
-   - `docker/Dockerfile`（`FROM`、apt のパッケージ名 2 つ、`setup.sh` のパス）
+   - `docker/Dockerfile`（`FROM`。ダイジェストも `docker pull ros:lyrical-ros-base` が表示するものに変える。apt のパッケージ名 2 つ、`setup.sh` のパス）
    - `docker/ros_entrypoint.sh`（`setup.bash` のパス）
 3. **ROS 2 のテストを通す。**
    `docker compose -f docker/docker-compose.yml run --rm --build ros2 pytest /ros2_ws/src`
@@ -89,7 +89,7 @@ Jazzy の不具合や制約に合わせて書いたコードです。Lyrical で
 試していないもの、試した範囲では分からなかったものです。
 
 - **rosbridge 2.7 → 4.2 と roslibjs（`roslib` 2.1.0）の組み合わせ。** プロトコルの互換性は試していない。アクション（`send_action_goal`・`cancel_action_goal`）と、`qos` 付きの `subscribe` は、このアプリが rosbridge に直接送っているので特に注意する。
-- **launch ファイル。** `rosbridge_websocket_launch.xml` に `unregister_timeout` を渡している。引数の名前が 4 系で同じかを確かめる。起動はしたが、値が効いているかは見ていない。
+- **rosbridge の起動。** `kairos_nodes/rosbridge.py` が `rosbridge_server` の実行ファイル（`lib/rosbridge_server/rosbridge_websocket`）を同じプロセスで動かし、`RosbridgeWebSocket.check_origin` を差し替えている（アプリ以外の Web ページを断るため）。4 系でも、そのファイルの場所、`rosbridge_server` から `RosbridgeWebSocket` を import できること、パラメータ `unregister_timeout` の名前が同じかを確かめる。この形にしてからは Lyrical で試していない。
 - **`ros2 bag`。** 録画と再生のコマンド（`app/electron/bag/Bags.ts`）が使う引数、`--all-topics`・`--exclude-regex`・`--exclude-topics`・`--custom-data`・`--disable-keyboard-controls`・`--start-paused`・`--clock`・`--remap` が 0.33 系で同じかを確かめる。録画の開始を知るために、出力の `Subscribed to topic '...'` という文面にも頼っている。`metadata.yaml` の形（`rosbag2_bagfile_information` 以下）も読んでいる。
 - **Jazzy で録った録画。** `/bags` のボリュームに残っている録画が、Lyrical の `ros2 bag play` で再生できるかは分からない。
 - **Python 3.14。** アプリのノード編集で配っているテンプレート（`app/src/workbench/nodeTemplates.ts`）と、ミッションの手本のコードが動くかを確かめる。利用者が自分で保存したノードのファイルにも影響する。

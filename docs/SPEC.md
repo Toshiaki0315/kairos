@@ -66,6 +66,8 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 - パッケージ: `ros2_ws/src/kairos_nodes`（`ament_python`）、`ros2_ws/src/kairos_interfaces`（`ament_cmake`、サービス・メッセージ定義）
 - 起動: `ros2 launch kairos_nodes kairos.launch.py`（rosbridge_websocket :9090、rosapi、`/device_manager`（センサー・モーター・`/safety_controller` を同じプロセスで動かす）、`/graph_inspector`）
 - rosbridge には認証がないので、`docker/docker-compose.yml` はポート 9090 を `127.0.0.1` にだけ公開する（ホストの IP を書かないと、Docker はすべてのネットワークインターフェースに公開し、同じネットワークのほかの端末からトピックの送信やサービスの呼び出しができてしまう）。
+- この Mac のブラウザで開いた Web ページも `ws://localhost:9090` につなげる（WebSocket はページのサイトに縛られない）。そこで rosbridge は `kairos_nodes` の `rosbridge_websocket`（`kairos_nodes/rosbridge.py`）から起動し、ブラウザが送る `Origin` がアプリのページ（配布版の `file://`、開発モードの `http://localhost:<port>`）でない接続を 403 で断る。中身は `rosbridge_server` のノードそのままで、`check_origin` だけを差し替えている。`Origin` を送らないプログラム（`roslibjs` を Node.js で使う E2E など）は調べない。この Mac で動くプログラムは、もともと何でもできるため。
+- コンテナは、コンソールやアプリで書いたノードとして学習者の入力をそのまま実行する。`docker/docker-compose.yml` で capability をすべて外し（`cap_drop: ALL`、`no-new-privileges`）、プロセス数（`pids_limit: 1024`）とメモリ（`mem_limit: 3g`）に上限を付ける。暴走したプログラムが Colima の VM ごと止めないようにするため。ユーザーは root のまま（録画のボリューム `/bags` が root の持ち物なので、変えると既存の録画に書けなくなる）。
 - `/motors/<name>` は最新の `linear.x` を保持しログ出力する。`cmd_timeout`（既定 0.5 秒）のあいだ指令が来なければ、自分で `linear.x` を 0 にして警告をログに出す（4.2 参照）。実際に回っている速度（ウォッチドッグで止めたあとは 0）を `/motors/<name>/speed`（`std_msgs/msg/Float32`）に 10 Hz で送る。入力トピックを変えても、このトピックは変わらない。GUI のモーターカードは「実際の速度」として表示する。GUI のモーターアニメーションもこの速度で回す（1 秒届かないときは `/motors/<name>/cmd_vel` の指令で回す）。実際の速度は、`max_acceleration` より速くは変わらずに指令を追う（4.2 参照。既定の 0 は制限なし）。
 
 ### 1.4 走行環境 (`/world`)
@@ -131,6 +133,8 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 ## 3. Packaging (macOS 27)
 - ROS 2 ノードは Docker イメージに組み込む（ビルドコンテキストはリポジトリルート、パッケージ版では `Resources/`）。そのため `docker/`・`ros2_ws/src/`・`.dockerignore` を `extraResources` に同梱する。Colima のマウント設定に依存しないよう、bind mount は使わない。
 - `electron-builder` を使用し、`productName: "KaiRos"`, `appId: "com.local.kairos"`, `mac.identity: null`, `mac.hardenedRuntime: false` を設定してアドホック署名で `KaiRos.app` を生成する。
+- `electronFuses` で、ほかのプログラムが `KaiRos.app` として自分のコードを動かす手段（`ELECTRON_RUN_AS_NODE`、`NODE_OPTIONS`、`--inspect`）を切り、`app.asar` 以外のコードを読まず、`app.asar` が書き換えられていたら起動しないようにする。`app/scripts/verify-dmg.sh` が DMG の中のアプリで確かめる。
+- GitHub Actions は各 Action をコミット SHA で、`docker/Dockerfile` はベースイメージをダイジェストで指定する。更新は Dependabot（`.github/dependabot.yml`）がプルリクエストで出す。
 
 ## 4. Sandbox (v0.2)
 追加仕様「自由な操作・実験機能」のうち、今回（v0.2）は次の範囲を実装する。名前のルールは v0.1 のものを引き継ぐ（センサーは `/sensors/<name>/distance`、モーターは `/motors/<name>/cmd_vel`。追加仕様の例にある `/sensor/distance` や `/cmd_vel` は、この名前に読み替える）。

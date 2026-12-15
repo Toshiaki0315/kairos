@@ -77,3 +77,76 @@ def on_topic_changed(params, rewire, name=TOPIC_PARAMETER) -> None:
                 get_logger('kairos_nodes.topics').error(
                     f'could not use {param.value!r} for {name}: {error}'
                 )
+
+
+def follow_topic(node: Node, rewire, name=TOPIC_PARAMETER) -> None:
+    """Call rewire(topic) with what parameter `name` says now, and again whenever it changes.
+
+    A topic the node cannot use is refused, see reject_invalid_topic. The parameter has to be
+    declared before.
+    """
+    node.add_on_set_parameters_callback(
+        lambda params: reject_invalid_topic(node, params, (name,))
+    )
+    node.add_post_set_parameters_callback(
+        lambda params: on_topic_changed(params, rewire, name)
+    )
+    rewire(node.get_parameter(name).value)
+
+
+class _Rewirable:
+    """What a node sends or listens with on the topic its parameter `name` says.
+
+    Setting the parameter moves it there: a new one is made and the old one destroyed. With
+    `on_rewire`, that is called after each move, for a node that has to forget what the old
+    topic told it.
+    """
+
+    def __init__(self, node: Node, name: str, on_rewire=None):
+        self._node = node
+        self._on_rewire = on_rewire
+        self._endpoint = None
+        follow_topic(node, self._rewire, name)
+
+    def _rewire(self, topic: str):
+        # The new one first: if it cannot be made, the old one is still there to be used.
+        endpoint = self._create(full_topic_name(self._node, topic))
+        if self._endpoint is not None:
+            self._destroy(self._endpoint)
+        if self._on_rewire is not None:
+            self._on_rewire()
+        self._endpoint = endpoint
+
+
+class RewirableSubscription(_Rewirable):
+    """Calls `callback` with the messages on the topic the node's parameter `name` says."""
+
+    def __init__(
+        self, node: Node, message_type, callback, name=TOPIC_PARAMETER, on_rewire=None
+    ):
+        self._message_type = message_type
+        self._callback = callback
+        super().__init__(node, name, on_rewire)
+
+    def _create(self, full_topic: str):
+        return self._node.create_subscription(self._message_type, full_topic, self._callback, 10)
+
+    def _destroy(self, subscription):
+        self._node.destroy_subscription(subscription)
+
+
+class RewirablePublisher(_Rewirable):
+    """Sends on the topic the node's parameter `name` says."""
+
+    def __init__(self, node: Node, message_type, name=TOPIC_PARAMETER, on_rewire=None):
+        self._message_type = message_type
+        super().__init__(node, name, on_rewire)
+
+    def _create(self, full_topic: str):
+        return self._node.create_publisher(self._message_type, full_topic, 10)
+
+    def _destroy(self, publisher):
+        self._node.destroy_publisher(publisher)
+
+    def publish(self, message):
+        self._endpoint.publish(message)

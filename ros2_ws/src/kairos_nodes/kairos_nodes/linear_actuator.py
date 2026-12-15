@@ -3,19 +3,15 @@ import math
 
 from geometry_msgs.msg import TransformStamped
 from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor
-import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Float64
 from tf2_ros import TransformBroadcaster
 
 from kairos_nodes.servo import BASE_FRAME
-from kairos_nodes.topics import (
-    full_topic_name,
-    on_topic_changed,
-    reject_invalid_topic,
-    TOPIC_PARAMETER,
-)
+from kairos_nodes.spin import spin_node
+from kairos_nodes.stopwatch import Stopwatch
+from kairos_nodes.topics import RewirableSubscription, TOPIC_PARAMETER
 
 __all__ = ['BASE_FRAME', 'STROKE_M', 'VirtualLinearActuatorNode']
 
@@ -57,25 +53,13 @@ class VirtualLinearActuatorNode(Node):
         self.declare_parameter(
             TOPIC_PARAMETER, DEFAULT_TOPIC, ParameterDescriptor(description='Input topic')
         )
-        self.add_on_set_parameters_callback(lambda params: reject_invalid_topic(self, params))
-        self.add_post_set_parameters_callback(
-            lambda params: on_topic_changed(params, self._rewire)
-        )
         self._target = 0.0
         self._position = 0.0
-        self._last_tick = None
-        self._subscription = None
-        self._rewire(self.get_parameter(TOPIC_PARAMETER).value)
+        self._stopwatch = Stopwatch(self, 1.0 / PUBLISH_RATE_HZ)
+        self._input = RewirableSubscription(self, Float64, self._on_command)
         self._joint_states = self.create_publisher(JointState, JOINT_STATES_TOPIC, 10)
         self._tf_broadcaster = TransformBroadcaster(self)
         self.create_timer(1.0 / PUBLISH_RATE_HZ, self._step)
-
-    def _rewire(self, topic: str):
-        if self._subscription is not None:
-            self.destroy_subscription(self._subscription)
-        self._subscription = self.create_subscription(
-            Float64, full_topic_name(self, topic), self._on_command, 10
-        )
 
     def _on_command(self, msg: Float64):
         if not math.isfinite(msg.data):
@@ -83,11 +67,7 @@ class VirtualLinearActuatorNode(Node):
         self._target = max(0.0, min(STROKE_M, msg.data))
 
     def _step(self):
-        now = self.get_clock().now()
-        dt = 1.0 / PUBLISH_RATE_HZ
-        if self._last_tick is not None:
-            dt = (now - self._last_tick).nanoseconds / 1e9
-        self._last_tick = now
+        now, dt = self._stopwatch.lap()
 
         speed = float(self.get_parameter('speed').value)
         remaining = self._target - self._position
@@ -124,12 +104,4 @@ class VirtualLinearActuatorNode(Node):
 
 
 def main(args=None):
-    rclpy.init(args=args)
-    node = VirtualLinearActuatorNode()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    spin_node(VirtualLinearActuatorNode, args)

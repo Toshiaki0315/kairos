@@ -1,8 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { MessageTypes, SAFETY_CONTROLLER_NODE, type RangeMessage } from '../ros/graph';
-import type { ParameterValue, RosClient } from '../ros/types';
+import type { RosClient } from '../ros/types';
 import { errorMessage } from './errors';
-import { LatestValueSender } from './LatestValueSender';
+import { useNumberParameter } from './useNumberParameter';
 
 const DEFAULT_THRESHOLD = 20;
 /** The controller's default sensor_timeout (s): readings older than this are not used. */
@@ -17,8 +17,8 @@ function ageText(ageMs: number): string {
   return ageMs < JUST_ARRIVED_MS ? 'いま' : `${(ageMs / 1000).toFixed(1)} 秒前`;
 }
 const NO_INPUTS: SensorInput[] = [];
-/** The parameters the card sets, none of them changed here yet. */
-const UNTOUCHED = { enabled: false, threshold: false, sensor_timeout: false, stop_on_silence: false };
+/** The switches the card sets, none of them flipped here yet. */
+const UNTOUCHED = { enabled: false, stop_on_silence: false };
 
 /** A topic the controller reads a distance from. */
 export interface SensorInput {
@@ -76,52 +76,33 @@ export function SafetyControllerCard({
   onError,
 }: SafetyControllerCardProps) {
   const [enabled, setEnabled] = useState(true);
-  const [threshold, setThreshold] = useState(DEFAULT_THRESHOLD);
-  const [sensorTimeout, setSensorTimeout] = useState(DEFAULT_SENSOR_TIMEOUT);
   const [stopOnSilence, setStopOnSilence] = useState(false);
   const [wiring, setWiring] = useState<{ sensors: string; motors: string; loading?: boolean } | null>(null);
   const live = connected && running;
-  // What the person has set since the controller was last asked for its parameters. The answer
-  // is older than that, so it must not put the control back.
+  // The switches the person has flipped since the controller was last asked for them. The answer
+  // is older than that, so it must not put a switch back.
   const touched = useRef({ ...UNTOUCHED });
 
-  const thresholdSender = useMemo(
-    () =>
-      new LatestValueSender<number>(
-        (value) => client.setParameter(SAFETY_CONTROLLER_NODE, 'threshold', value),
-        (e) => onError(e.message),
-      ),
-    [client, onError],
+  const [threshold, setThreshold] = useNumberParameter(client, SAFETY_CONTROLLER_NODE, 'threshold', DEFAULT_THRESHOLD, live, onError);
+  const [sensorTimeout, setSensorTimeout] = useNumberParameter(
+    client,
+    SAFETY_CONTROLLER_NODE,
+    'sensor_timeout',
+    DEFAULT_SENSOR_TIMEOUT,
+    live,
+    onError,
   );
 
-  const sensorTimeoutSender = useMemo(
-    () =>
-      new LatestValueSender<number>(
-        (value) => client.setParameter(SAFETY_CONTROLLER_NODE, 'sensor_timeout', value),
-        (e) => onError(e.message),
-      ),
-    [client, onError],
-  );
-
-  // Reflect the controller's current parameters; a restarted controller starts from its defaults.
+  // Reflect the controller's current switches; a restarted controller starts from its defaults.
   useEffect(() => {
     if (!live) return;
     let cancelled = false;
     touched.current = { ...UNTOUCHED };
-    const load = async <T extends ParameterValue>(
-      name: keyof typeof UNTOUCHED,
-      apply: (value: T) => void,
-      isType: (v: unknown) => boolean,
-    ) => {
+    const load = async (name: keyof typeof UNTOUCHED, apply: (value: boolean) => void) => {
       const value = await client.getParameter(SAFETY_CONTROLLER_NODE, name);
-      if (!cancelled && !touched.current[name] && isType(value)) apply(value as T);
+      if (!cancelled && !touched.current[name] && typeof value === 'boolean') apply(value);
     };
-    Promise.all([
-      load<boolean>('enabled', setEnabled, (v) => typeof v === 'boolean'),
-      load<number>('threshold', setThreshold, (v) => typeof v === 'number'),
-      load<number>('sensor_timeout', setSensorTimeout, (v) => typeof v === 'number'),
-      load<boolean>('stop_on_silence', setStopOnSilence, (v) => typeof v === 'boolean'),
-    ]).catch((e: unknown) => {
+    Promise.all([load('enabled', setEnabled), load('stop_on_silence', setStopOnSilence)]).catch((e: unknown) => {
       if (!cancelled) onError(errorMessage(e));
     });
     return () => {
@@ -244,12 +225,7 @@ export function SafetyControllerCard({
               value={threshold}
               disabled={!live}
               aria-label="しきい値"
-              onChange={(e) => {
-                const value = Number(e.target.value);
-                touched.current.threshold = true;
-                setThreshold(value);
-                thresholdSender.push(value);
-              }}
+              onChange={(e) => setThreshold(Number(e.target.value))}
             />
             <span className="value">{threshold.toFixed(0)} cm</span>
           </label>
@@ -264,12 +240,7 @@ export function SafetyControllerCard({
               disabled={!live}
               aria-label="センサー値の有効時間"
               title="この秒数より古いセンサー値は使わない（sensor_timeout）"
-              onChange={(e) => {
-                const value = Number(e.target.value);
-                touched.current.sensor_timeout = true;
-                setSensorTimeout(value);
-                sensorTimeoutSender.push(value);
-              }}
+              onChange={(e) => setSensorTimeout(Number(e.target.value))}
             />
             <span className="value">{sensorTimeout.toFixed(1)} 秒</span>
           </label>

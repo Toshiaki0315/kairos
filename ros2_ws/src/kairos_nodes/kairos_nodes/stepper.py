@@ -2,17 +2,13 @@
 import math
 
 from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor
-import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
 from std_msgs.msg import Int32
 
-from kairos_nodes.topics import (
-    full_topic_name,
-    on_topic_changed,
-    reject_invalid_topic,
-    TOPIC_PARAMETER,
-)
+from kairos_nodes.spin import spin_node
+from kairos_nodes.stopwatch import Stopwatch
+from kairos_nodes.topics import RewirableSubscription, TOPIC_PARAMETER
 
 STEPPER_NAMESPACE = '/steppers'
 DEFAULT_STEPPER_NAME = 'table'
@@ -52,37 +48,21 @@ class VirtualStepperNode(Node):
         self.declare_parameter(
             TOPIC_PARAMETER, DEFAULT_TOPIC, ParameterDescriptor(description='Input topic')
         )
-        self.add_on_set_parameters_callback(lambda params: reject_invalid_topic(self, params))
-        self.add_post_set_parameters_callback(
-            lambda params: on_topic_changed(params, self._rewire)
-        )
         # Steps counted so far, and where the steps sent so far add up to.
         self._position = 0
         self._target = 0
         # Steps it may take but has not yet: the rate rarely fits a tick exactly.
         self._budget = 0.0
-        self._last_tick = None
-        self._subscription = None
-        self._rewire(self.get_parameter(TOPIC_PARAMETER).value)
+        self._stopwatch = Stopwatch(self, 1.0 / PUBLISH_RATE_HZ)
+        self._input = RewirableSubscription(self, Int32, self._on_steps)
         self._joint_states = self.create_publisher(JointState, JOINT_STATES_TOPIC, 10)
         self.create_timer(1.0 / PUBLISH_RATE_HZ, self._step)
-
-    def _rewire(self, topic: str):
-        if self._subscription is not None:
-            self.destroy_subscription(self._subscription)
-        self._subscription = self.create_subscription(
-            Int32, full_topic_name(self, topic), self._on_steps, 10
-        )
 
     def _on_steps(self, msg: Int32):
         self._target += msg.data
 
     def _step(self):
-        now = self.get_clock().now()
-        dt = 1.0 / PUBLISH_RATE_HZ
-        if self._last_tick is not None:
-            dt = (now - self._last_tick).nanoseconds / 1e9
-        self._last_tick = now
+        now, dt = self._stopwatch.lap()
         rate = float(self.get_parameter('step_rate').value)
 
         remaining = self._target - self._position
@@ -107,12 +87,4 @@ class VirtualStepperNode(Node):
 
 
 def main(args=None):
-    rclpy.init(args=args)
-    node = VirtualStepperNode()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    spin_node(VirtualStepperNode, args)

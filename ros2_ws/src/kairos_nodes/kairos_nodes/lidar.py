@@ -1,19 +1,16 @@
 """Virtual 2D LiDAR: scans a virtual room with one pillar and publishes sensor_msgs/LaserScan."""
 import math
+import random
 
 from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor
-import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import LaserScan
 
 from kairos_nodes.beat import Beat
 from kairos_nodes.mount import Mount
 from kairos_nodes.sensor_output import SensorOutput
-from kairos_nodes.topics import (
-    on_topic_changed,
-    reject_invalid_topic,
-    TOPIC_PARAMETER,
-)
+from kairos_nodes.spin import spin_node
+from kairos_nodes.topics import follow_topic, TOPIC_PARAMETER
 from kairos_nodes.world import cast_ray, Pillar, RunStart, World
 
 LIDAR_NAMESPACE = '/lidars'
@@ -69,10 +66,16 @@ class VirtualLidarNode(Node):
 
     On a base or not, `noise` (m) is the standard deviation of what it reads, and `delay` (s) how
     long after measuring it sends; the time in the header is when it measured. `dropout` is the
-    share of the rounds that get lost, see SensorOutput.
+    share of the rounds that get lost, see SensorOutput, which also says what `rng` is for.
     """
 
-    def __init__(self, name: str = DEFAULT_LIDAR_NAME, world: World = None, **kwargs):
+    def __init__(
+        self,
+        name: str = DEFAULT_LIDAR_NAME,
+        world: World = None,
+        rng: random.Random = None,
+        **kwargs,
+    ):
         super().__init__(name, namespace=LIDAR_NAMESPACE, **kwargs)
         self._frame_id = f'{name}_laser'
         self.declare_parameter(
@@ -98,15 +101,11 @@ class VirtualLidarNode(Node):
             ),
         )
         self._mount = Mount(self, world, self._frame_id)
-        self._output = SensorOutput(self, LaserScan, PUBLISH_RATE_HZ, see_nothing)
+        self._output = SensorOutput(self, LaserScan, PUBLISH_RATE_HZ, see_nothing, rng)
         self.declare_parameter(
             TOPIC_PARAMETER, DEFAULT_TOPIC, ParameterDescriptor(description='Output topic')
         )
-        self.add_on_set_parameters_callback(lambda params: reject_invalid_topic(self, params))
-        self.add_post_set_parameters_callback(
-            lambda params: on_topic_changed(params, self._output.rewire)
-        )
-        self._output.rewire(self.get_parameter(TOPIC_PARAMETER).value)
+        follow_topic(self, self._output.rewire)
         self._beat = Beat(self, 1.0 / PUBLISH_RATE_HZ, self._publish)
         self._mount.world.join_runs(self.get_fully_qualified_name(), self._begin_run)
 
@@ -151,12 +150,4 @@ class VirtualLidarNode(Node):
 
 
 def main(args=None):
-    rclpy.init(args=args)
-    node = VirtualLidarNode()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    spin_node(VirtualLidarNode, args)

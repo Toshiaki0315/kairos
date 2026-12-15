@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { errorMessage } from '../errorMessage';
 import type { FileSaveResult } from '../ipc';
 
 const FILE_NAME = 'kairos-trial.csv';
@@ -30,7 +31,7 @@ export class TrialFiles {
     try {
       await this.writeFile(picked.filePath, csv);
     } catch (e) {
-      return { ok: false, error: e instanceof Error ? e.message : String(e) };
+      return { ok: false, error: errorMessage(e) };
     }
     this.lastFolder = path.dirname(picked.filePath);
     return { ok: true, path: picked.filePath };

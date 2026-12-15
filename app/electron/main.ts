@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, Menu, type IpcMainInvokeEvent, type MessageBoxOptions, type OpenDialogOptions, type SaveDialogOptions } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, type MessageBoxOptions, type OpenDialogOptions, type SaveDialogOptions } from 'electron';
 import { readFile, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -7,14 +7,15 @@ import { ContainerConsole } from './console/ContainerConsole';
 import { ContainerManager } from './container/ContainerManager';
 import { listenForDevRestart } from './devRestart';
 import { regularFileSize } from './fileSize';
-import { LAUNCH_COMMAND, LAUNCH_FILE, LaunchLog } from './launch/LaunchLog';
+import { LaunchLog } from './launch/LaunchLog';
 import { menuTemplate } from './menu';
 import { SAMPLES } from '../src/emulator/samples';
 import { NodeCommandRunner } from './container/NodeCommandRunner';
 import { resolveComposePath } from './composePath';
 import { NodeFiles } from './nodes/NodeFiles';
 import { PythonNodeManager } from './nodes/PythonNodeManager';
-import { IpcChannels, type ConsoleOutcome, type IpcResult, type LaunchFileResult, type LaunchLinesResult, type RecordingsResult, type SetupMenuCommand } from './ipc';
+import { IpcChannels, type SetupMenuCommand } from './ipc';
+import { registerIpcHandlers, type IpcListener } from './ipcHandlers';
 import { createQuitHandler, describeColimaStop, shouldKeepBackend, shutdownBackend } from './quitFlow';
 import { RecentSetups } from './setup/RecentSetups';
 import { SetupFiles } from './setup/SetupFiles';
@@ -42,45 +43,32 @@ const composePath = resolveComposePath({
 
 const containerManager = new ContainerManager({ runner: commandRunner, composePath });
 
-const containerConsole = new ContainerConsole({
+// What everything that runs a command in the ROS 2 container is made from.
+const inContainer = {
   streamer: commandRunner,
   runner: commandRunner,
   composePath,
   env: () => containerManager.commandEnv(),
-});
+};
+/** A console of its own for each user: a console runs one command at a time. */
+const createConsole = () => new ContainerConsole(inContainer);
+
+const containerConsole = createConsole();
 
 // Every node written in the app runs through a console of its own, so nodes run side by side
 // and none of them blocks the console tab.
-const pythonNodes = new PythonNodeManager(
-  () =>
-    new ContainerConsole({
-      streamer: commandRunner,
-      runner: commandRunner,
-      composePath,
-      env: () => containerManager.commandEnv(),
-    }),
-);
+const pythonNodes = new PythonNodeManager(createConsole);
 
 const bags = new Bags({
-  console: new ContainerConsole({
-    streamer: commandRunner,
-    runner: commandRunner,
-    composePath,
-    env: () => containerManager.commandEnv(),
-  }),
-  runner: commandRunner,
+  console: createConsole(),
+  runner: inContainer.runner,
   composePath,
-  env: () => containerManager.commandEnv(),
+  env: inContainer.env,
 });
 /** A recording has to be closed before its container goes; a failure must not keep that from stopping. */
 const endBag = () => bags.stop().catch(() => undefined);
 
-const launchLog = new LaunchLog({
-  streamer: commandRunner,
-  runner: commandRunner,
-  composePath,
-  env: () => containerManager.commandEnv(),
-});
+const launchLog = new LaunchLog(inContainer);
 
 containerManager.onStateChange((state) => {
   mainWindow?.webContents.send(IpcChannels.containerStateChanged, state);
@@ -125,113 +113,12 @@ const nodeFiles = new NodeFiles(
   () => app.getPath('documents'),
 );
 
-const messageOf = (error: unknown) => (error instanceof Error ? error.message : String(error));
-
-async function toIpcResult(task: () => Promise<void>): Promise<IpcResult> {
-  try {
-    await task();
-    return { ok: true };
-  } catch (error) {
-    return { ok: false, error: messageOf(error) };
-  }
-}
-
 /** ipcMain.handle, answering only the app's own page. */
-function handle(channel: string, listener: (event: IpcMainInvokeEvent, ...args: unknown[]) => unknown): void {
+function handle(channel: string, listener: IpcListener): void {
   ipcMain.handle(channel, (event, ...args: unknown[]) => {
     if (!trustedSender(event, appUrl)) throw new Error(`${channel}: not from the app's page`);
     return listener(event, ...args);
   });
-}
-
-function registerIpcHandlers(): void {
-  handle(IpcChannels.containerGetState, () => containerManager.getState());
-  handle(IpcChannels.containerStart, () => toIpcResult(() => containerManager.start()));
-  handle(IpcChannels.containerStop, () => 
-    toIpcResult(async () => {
-      await endBag();
-      await containerManager.stop();
-    }),
-  );
-  handle(IpcChannels.consoleRun, async (event, commandLine: unknown): Promise<ConsoleOutcome> => {
-    try {
-      const { exitCode } = await containerConsole.run(String(commandLine), (chunk) => {
-        if (!event.sender.isDestroyed()) event.sender.send(IpcChannels.consoleOutput, chunk);
-      });
-      return { ok: true, exitCode };
-    } catch (error) {
-      return { ok: false, error: messageOf(error) };
-    }
-  });
-  handle(IpcChannels.consoleStop, () => containerConsole.stop());
-  handle(IpcChannels.nodeRun, async (event, name: unknown, code: unknown): Promise<ConsoleOutcome> => {
-    try {
-      const nodeName = String(name);
-      const { exitCode } = await pythonNodes.run(nodeName, String(code), (chunk) => {
-        if (!event.sender.isDestroyed()) event.sender.send(IpcChannels.nodeOutput, nodeName, chunk);
-      });
-      return { ok: true, exitCode };
-    } catch (error) {
-      return { ok: false, error: messageOf(error) };
-    }
-  });
-  handle(IpcChannels.nodeStop, (_event, name: unknown) => pythonNodes.stop(String(name)));
-  handle(IpcChannels.launchReadFile, async (): Promise<LaunchFileResult> => {
-    try {
-      return { ok: true, command: LAUNCH_COMMAND, path: LAUNCH_FILE, text: await launchLog.readFile() };
-    } catch (error) {
-      return { ok: false, error: messageOf(error) };
-    }
-  });
-  handle(IpcChannels.launchLifecycle, async (): Promise<LaunchLinesResult> => {
-    try {
-      return { ok: true, lines: await launchLog.lifecycle() };
-    } catch (error) {
-      return { ok: false, error: messageOf(error) };
-    }
-  });
-  handle(IpcChannels.launchFollow, (event) =>
-    toIpcResult(() =>
-      launchLog.follow((chunk) => {
-        if (!event.sender.isDestroyed()) event.sender.send(IpcChannels.launchOutput, chunk);
-      }),
-    ),
-  );
-  handle(IpcChannels.launchUnfollow, () => launchLog.unfollow());
-  handle(IpcChannels.setupSave, (_event, text: unknown) =>
-    typeof text === 'string' ? setupFiles.save(text) : { ok: false, error: 'text must be a string' },
-  );
-  handle(IpcChannels.nodeSave, (_event, name: unknown, code: unknown) =>
-    typeof name === 'string' && typeof code === 'string' ? nodeFiles.save(name, code) : { ok: false, error: 'name and code must be strings' },
-  );
-  handle(IpcChannels.nodeOpen, () => nodeFiles.open());
-  handle(IpcChannels.trialSave, (_event, csv: unknown) =>
-    typeof csv === 'string' ? trialFiles.save(csv) : { ok: false, error: 'csv must be a string' },
-  );
-  handle(IpcChannels.bagList, async (): Promise<RecordingsResult> => {
-    try {
-      return { ok: true, recordings: await bags.list() };
-    } catch (error) {
-      return { ok: false, error: messageOf(error) };
-    }
-  });
-  handle(IpcChannels.bagRecord, (event, note: unknown) =>
-    toIpcResult(() =>
-      bags.record(String(note), () => {
-        if (!event.sender.isDestroyed()) event.sender.send(IpcChannels.bagStarted);
-      }),
-    ),
-  );
-  handle(IpcChannels.bagPlay, (_event, id: unknown) => toIpcResult(() => bags.play(String(id))));
-  handle(IpcChannels.bagStop, () => endBag());
-  handle(IpcChannels.bagRemove, (_event, id: unknown) => toIpcResult(() => bags.remove(String(id))));
-  handle(IpcChannels.setupOpen, () => setupFiles.open());
-  handle(IpcChannels.setupOpenDropped, (_event, file: unknown) =>
-    typeof file === 'string' ? setupFiles.openDropped(file) : { ok: false, error: 'path must be a string' },
-  );
-  handle(IpcChannels.setupOpenRecent, (_event, file: unknown) =>
-    typeof file === 'string' ? setupFiles.openRecent(file) : { ok: false, error: 'path must be a string' },
-  );
 }
 
 /** Ends the console's command and the nodes written in the app: interrupt, then kill what is still there. */
@@ -297,7 +184,17 @@ app.whenReady().then(async () => {
   setMenu();
   recentSetups.onChange(setMenu);
   app.setAboutPanelOptions({ applicationName: APP_NAME, applicationVersion: app.getVersion() });
-  registerIpcHandlers();
+  registerIpcHandlers(handle, {
+    containerManager,
+    containerConsole,
+    pythonNodes,
+    launchLog,
+    setupFiles,
+    nodeFiles,
+    trialFiles,
+    bags,
+    endBag,
+  });
   createWindow();
   // The stack may already be running from a previous session or the CLI.
   void containerManager.refresh();

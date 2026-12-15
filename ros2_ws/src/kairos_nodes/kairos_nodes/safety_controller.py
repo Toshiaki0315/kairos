@@ -3,7 +3,6 @@ import math
 
 from geometry_msgs.msg import Twist
 from rcl_interfaces.msg import ParameterDescriptor, SetParametersResult
-import rclpy
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.validate_full_topic_name import validate_full_topic_name
@@ -24,6 +23,7 @@ from kairos_nodes.safety_logic import (
     silent_sensors,
     ultrasonic_name_from_topic,
 )
+from kairos_nodes.spin import spin_node
 
 DISCOVERY_PERIOD_S = 0.5
 PUBLISH_RATE_HZ = 10.0
@@ -221,12 +221,4 @@ class SafetyControllerNode(Node):
 
 
 def main(args=None):
-    rclpy.init(args=args)
-    node = SafetyControllerNode()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    spin_node(SafetyControllerNode, args)

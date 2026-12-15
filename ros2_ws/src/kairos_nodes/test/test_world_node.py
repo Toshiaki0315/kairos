@@ -1,4 +1,5 @@
 import math
+import random
 
 from geometry_msgs.msg import Twist
 from nav_msgs.msg import Odometry
@@ -145,7 +146,10 @@ def spread(value):
 
 def test_a_run_starts_the_base_at_rest_near_the_middle_and_its_odometry_at_0(ros):
     world = World()
-    nodes = [ros.add(WorldNode(world=world)), ros.add(VirtualDiffDriveNode('rover', world=world))]
+    nodes = [
+        ros.add(WorldNode(world=world, rng=random.Random(1))),
+        ros.add(VirtualDiffDriveNode('rover', world=world)),
+    ]
     assert nodes[0].get_parameter('start_spread').value == 0.03
     starter = ros.add(Starter())
     assert spin_until([*nodes, starter], lambda: starter.command.get_subscription_count() > 0)

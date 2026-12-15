@@ -1,5 +1,6 @@
 """The delay, noise and dropouts of the ultrasonic sensor and the LiDAR, on a base or not."""
 import math
+import random
 
 import pytest
 from rclpy.node import Node
@@ -22,6 +23,7 @@ class Probe(Node):
 
     def __init__(self, message_type, topic):
         super().__init__('test_probe')
+        self.topic = topic
         self.messages = []
         self.ages = []
         self.create_subscription(message_type, topic, self._on_message, 10)
@@ -36,6 +38,11 @@ class Probe(Node):
     def forget(self):
         self.messages.clear()
         self.ages.clear()
+
+
+def readings(message):
+    """Return the distances in a Range or a LaserScan."""
+    return [message.range] if isinstance(message, Range) else list(message.ranges)
 
 
 @pytest.mark.parametrize('make, message_type, topic', SENSORS)
@@ -77,8 +84,12 @@ def test_what_was_on_its_way_is_dropped_when_the_topic_moves(ros):
     assert first >= moved
 
 
+# Any seed does: with one, a test sees the same noise and the same dropouts every time.
+SEED = 8
+
+
 def test_an_ultrasonic_reads_around_the_distance_when_it_has_noise(ros):
-    sensor = ros.add(VirtualUltrasonicNode('front'))
+    sensor = ros.add(VirtualUltrasonicNode('front', rng=random.Random(SEED)))
     probe = ros.add(Probe(Range, '/ultrasonics/front/range'))
     nodes = [sensor, probe]
     assert sensor.get_parameter('noise').value == 0.0
@@ -95,8 +106,27 @@ def test_an_ultrasonic_reads_around_the_distance_when_it_has_noise(ros):
     assert max(ranges) - min(ranges) > 0.05
 
 
+@pytest.mark.parametrize('make, message_type, topic', SENSORS)
+def test_sensors_given_the_same_random_numbers_read_the_same_noise(
+    ros, make, message_type, topic
+):
+    noisy = [Parameter('noise', value=0.05)]
+    probes = []
+    for name in ('front', 'rear'):
+        sensor = ros.add(make(name, rng=random.Random(SEED), parameter_overrides=noisy))
+        probe = ros.add(Probe(message_type, topic.replace('front', name)))
+        # Not spun, the sensor measures nothing until its probe listens: none is missed.
+        assert spin_until([probe], lambda: sensor.count_subscribers(probe.topic) > 0)
+        assert spin_until([sensor, probe], lambda: len(probe.messages) >= 3)
+        probes.append(probe)
+
+    front, rear = ([readings(m) for m in probe.messages[:3]] for probe in probes)
+    assert front == rear
+    assert front[0] != front[1]
+
+
 def test_every_beam_of_a_lidar_has_its_own_noise_and_the_far_ones_stay_infinite(ros):
-    sensor = ros.add(VirtualLidarNode('front', parameter_overrides=[
+    sensor = ros.add(VirtualLidarNode('front', rng=random.Random(SEED), parameter_overrides=[
         Parameter('noise', value=0.02),
     ]))
     exact = ros.add(VirtualLidarNode('exact'))
@@ -141,7 +171,9 @@ def gaps_between(messages):
 def test_a_dropout_keeps_readings_from_coming_for_as_long_as_told(
     ros, make, message_type, topic
 ):
-    sensor = ros.add(make('front'))
+    # With these random numbers the second gap is over after 14 readings; left to chance it
+    # can take many times that.
+    sensor = ros.add(make('front', rng=random.Random(SEED)))
     probe = ros.add(Probe(message_type, topic))
     nodes = [sensor, probe]
     assert sensor.get_parameter('dropout').value == 0.0
@@ -154,7 +186,7 @@ def test_a_dropout_keeps_readings_from_coming_for_as_long_as_told(
     assert all(result.successful for result in results)
     probe.forget()
     assert spin_until(
-        nodes, lambda: sum(gap > 0.3 for gap in gaps_between(probe.messages)) >= 2, timeout=30.0
+        nodes, lambda: sum(gap > 0.3 for gap in gaps_between(probe.messages)) >= 2, timeout=10.0
     )
 
     # Five readings in a row at least, so the next one is 0.6 s after the last.

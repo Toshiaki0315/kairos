@@ -3,17 +3,13 @@ import math
 
 from geometry_msgs.msg import Twist
 from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor, SetParametersResult
-import rclpy
 from rclpy.node import Node
 from std_msgs.msg import Float32
 
 from kairos_nodes.imperfections import change_speed, MAX_ACCELERATION_LIMIT
-from kairos_nodes.topics import (
-    full_topic_name,
-    on_topic_changed,
-    reject_invalid_topic,
-    TOPIC_PARAMETER,
-)
+from kairos_nodes.spin import spin_node
+from kairos_nodes.stopwatch import Stopwatch
+from kairos_nodes.topics import full_topic_name, RewirableSubscription, TOPIC_PARAMETER
 
 MOTOR_NAMESPACE = '/motors'
 DEFAULT_MOTOR_NAME = 'main'
@@ -47,7 +43,7 @@ class VirtualMotorNode(Node):
             TOPIC_PARAMETER, DEFAULT_TOPIC, ParameterDescriptor(description='Input topic')
         )
         self._speed = 0.0
-        self._last_speed_tick = None
+        self._stopwatch = Stopwatch(self, SPEED_PERIOD_S)
         self.declare_parameter(
             'max_acceleration',
             0.0,
@@ -65,14 +61,9 @@ class VirtualMotorNode(Node):
                 description='Seconds without a command before the motor stops (0 = never)'
             ),
         )
-        self.add_on_set_parameters_callback(lambda params: reject_invalid_topic(self, params))
         self.add_on_set_parameters_callback(self._reject_negative_timeout)
-        self.add_post_set_parameters_callback(
-            lambda params: on_topic_changed(params, self._rewire)
-        )
-        self._subscription = None
         self._last_command = None
-        self._rewire(self.get_parameter(TOPIC_PARAMETER).value)
+        self._input = RewirableSubscription(self, Twist, self._on_cmd_vel)
         self.create_timer(WATCHDOG_PERIOD_S, self._watchdog)
         self._speed_publisher = self.create_publisher(
             Float32, full_topic_name(self, SPEED_TOPIC), 10
@@ -90,13 +81,6 @@ class VirtualMotorNode(Node):
                 )
         return SetParametersResult(successful=True)
 
-    def _rewire(self, topic: str):
-        if self._subscription is not None:
-            self.destroy_subscription(self._subscription)
-        self._subscription = self.create_subscription(
-            Twist, full_topic_name(self, topic), self._on_cmd_vel, 10
-        )
-
     def _on_cmd_vel(self, msg: Twist):
         if not math.isfinite(msg.linear.x):
             return  # NaN or infinity is no command, as for the other things that move
@@ -106,11 +90,7 @@ class VirtualMotorNode(Node):
         self.linear_x = msg.linear.x
 
     def _publish_speed(self):
-        now = self.get_clock().now()
-        dt = SPEED_PERIOD_S
-        if self._last_speed_tick is not None:
-            dt = max(0.0, (now - self._last_speed_tick).nanoseconds / 1e9)
-        self._last_speed_tick = now
+        _, dt = self._stopwatch.lap()
         limit = float(self.get_parameter('max_acceleration').value)
         self._speed, _ = change_speed(self._speed, self.linear_x, limit, dt)
         self._speed_publisher.publish(Float32(data=float(self._speed)))
@@ -129,12 +109,4 @@ class VirtualMotorNode(Node):
 
 
 def main(args=None):
-    rclpy.init(args=args)
-    node = VirtualMotorNode()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    spin_node(VirtualMotorNode, args)

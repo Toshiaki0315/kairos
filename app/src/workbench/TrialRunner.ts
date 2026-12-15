@@ -4,9 +4,10 @@ import { driversProblem } from '../ros/drivers';
 import { clearanceTopic, diffDriveTopic, WORLD_NODE } from '../ros/devices';
 import { MessageTypes, type Float32Message, type OdometryMessage, type TwistMessage } from '../ros/graph';
 import type { RosClient } from '../ros/types';
+import { answered } from './answered';
 import { poseOf } from './drivingWorld';
-import { changedConditions, RunJudge, type RunEnd, type Trial, type TrialSettings } from './trial';
-import { DRIVER, type TrialConditions } from './trialConditions';
+import { changedConditions, CONDITION_NAMES, RunJudge, type RunEnd, type Trial, type TrialSettings } from './trial';
+import type { TrialConditions } from './trialConditions';
 
 const TICK_MS = 100;
 /** A slider moved just before the trial began has reached its node by then. */
@@ -65,6 +66,8 @@ export class TrialRunner {
   private nodeEnd: NodeEnd | null = null;
   /** What the plan's node is called in the graph; its code decides that. */
   private nodeInGraph: string | null = null;
+  /** Aborted when the trial is stopped: the answers waited for then are no longer needed. */
+  private readonly stopped = new AbortController();
 
   constructor(
     private readonly client: RosClient,
@@ -97,6 +100,7 @@ export class TrialRunner {
     if (!this.isRunning) return;
     this.judge = null;
     this.change({ state: 'stopped', reason });
+    this.stopped.abort();
     this.wake?.();
   }
 
@@ -244,10 +248,10 @@ export class TrialRunner {
     let read: TrialConditions | null = null;
     const reading = async () => {
       try {
-        read = await this.plan.readConditions();
+        read = await answered(this.plan.readConditions(), this.stopped.signal);
         const { node } = this.plan;
         // It is stopped when they are read first, and the graph calls it by another name.
-        if (node) read = { ...read, conditions: [[DRIVER, node.label], ...read.conditions.filter(([name]) => name !== DRIVER)] };
+        if (node) read = { ...read, conditions: [[CONDITION_NAMES.driver, node.label], ...read.conditions.filter(([name]) => name !== CONDITION_NAMES.driver)] };
       } catch (e) {
         this.stop(`いまの設定を読めません: ${errorMessage(e)}`);
       }
@@ -258,10 +262,9 @@ export class TrialRunner {
 
   private async startRun(): Promise<void> {
     try {
-      const { success, message } = await this.client.callService<{ success: boolean; message: string }>(
-        `${WORLD_NODE}/start_run`,
-        'std_srvs/srv/Trigger',
-        {},
+      const { success, message } = await answered(
+        this.client.callService<{ success: boolean; message: string }>(`${WORLD_NODE}/start_run`, 'std_srvs/srv/Trigger', {}),
+        this.stopped.signal,
       );
       if (!success) this.stop(`走行を始められません: ${message}`);
     } catch (e) {

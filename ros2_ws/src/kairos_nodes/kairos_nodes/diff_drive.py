@@ -5,7 +5,6 @@ import math
 from geometry_msgs.msg import TransformStamped, Twist
 from nav_msgs.msg import Odometry
 from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor
-import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import JointState
 from std_srvs.srv import Trigger
@@ -13,12 +12,9 @@ from tf2_ros import TransformBroadcaster
 
 from kairos_nodes.beat import Beat
 from kairos_nodes.imperfections import change_speed, MAX_ACCELERATION_LIMIT
-from kairos_nodes.topics import (
-    full_topic_name,
-    on_topic_changed,
-    reject_invalid_topic,
-    TOPIC_PARAMETER,
-)
+from kairos_nodes.spin import spin_node
+from kairos_nodes.stopwatch import Stopwatch
+from kairos_nodes.topics import RewirableSubscription, TOPIC_PARAMETER
 from kairos_nodes.world import RunStart, World
 
 DIFF_DRIVE_NAMESPACE = '/diff_drives'
@@ -131,17 +127,13 @@ class VirtualDiffDriveNode(Node):
         self.declare_parameter(
             TOPIC_PARAMETER, DEFAULT_TOPIC, ParameterDescriptor(description='Input topic')
         )
-        self.add_on_set_parameters_callback(lambda params: reject_invalid_topic(self, params))
-        self.add_post_set_parameters_callback(
-            lambda params: on_topic_changed(params, self._rewire)
-        )
         self._linear = 0.0
         self._angular = 0.0
         self._last_command = None
-        self._last_tick = None
+        # Never 0: the speeds it reports are what it went in a step, divided by its time.
+        self._stopwatch = Stopwatch(self, 1.0 / PUBLISH_RATE_HZ, least=1e-6)
         self._reset()
-        self._subscription = None
-        self._rewire(self.get_parameter(TOPIC_PARAMETER).value)
+        self._input = RewirableSubscription(self, Twist, self._on_cmd_vel)
         self._odom = self.create_publisher(Odometry, ODOM_TOPIC, 10)
         self._truth = self.create_publisher(Odometry, GROUND_TRUTH_TOPIC, 10)
         self._joint_states = self.create_publisher(JointState, JOINT_STATES_TOPIC, 10)
@@ -155,7 +147,7 @@ class VirtualDiffDriveNode(Node):
         self._reset()
         self._real.x, self._real.y = start.x, start.y
         self._last_command = None
-        self._last_tick = None
+        self._stopwatch.restart()
         self._beat.shift(start.beat / PUBLISH_RATE_HZ)
 
     def _reset(self):
@@ -164,13 +156,6 @@ class VirtualDiffDriveNode(Node):
         self._world.add_body(self.get_name(), self._real)
         self._wheel_angles = [0.0, 0.0]
         self._wheel_speeds = [0.0, 0.0]  # left and right, over the floor, in m/s
-
-    def _rewire(self, topic: str):
-        if self._subscription is not None:
-            self.destroy_subscription(self._subscription)
-        self._subscription = self.create_subscription(
-            Twist, full_topic_name(self, topic), self._on_cmd_vel, 10
-        )
 
     def _on_cmd_vel(self, msg: Twist):
         if not (math.isfinite(msg.linear.x) and math.isfinite(msg.angular.z)):
@@ -190,12 +175,7 @@ class VirtualDiffDriveNode(Node):
         return response
 
     def _step(self):
-        now = self.get_clock().now()
-        dt = 1.0 / PUBLISH_RATE_HZ
-        if self._last_tick is not None:
-            # Never 0 or less, even if the system clock is set back in between.
-            dt = max(1e-6, (now - self._last_tick).nanoseconds / 1e9)
-        self._last_tick = now
+        now, dt = self._stopwatch.lap()
         if self._last_command is None or (
             (now - self._last_command).nanoseconds / 1e9 > CMD_VEL_TIMEOUT
         ):
@@ -264,12 +244,4 @@ class VirtualDiffDriveNode(Node):
 
 
 def main(args=None):
-    rclpy.init(args=args)
-    node = VirtualDiffDriveNode()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    spin_node(VirtualDiffDriveNode, args)

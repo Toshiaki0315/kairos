@@ -31,10 +31,13 @@ class WorldNode(Node):
     The service ~/start_run (std_srvs/Trigger) begins a run for trying the same thing many times:
     it puts every base at rest within `start_spread` (m) of the origin, along x and along y, and
     moves the timers of the bases and of the sensors on them. Without that, all runs would end at
-    the same place, and near misses would look safe.
+    the same place, and near misses would look safe. Where and when a run starts comes from
+    `rng`, which a test gives to get the same runs every time.
     """
 
-    def __init__(self, name: str = WORLD_NAME, world: World = None, **kwargs):
+    def __init__(
+        self, name: str = WORLD_NAME, world: World = None, rng: random.Random = None, **kwargs
+    ):
         super().__init__(name, **kwargs)
         self._world = world if world is not None else World()
         self._clearance_publishers = {}
@@ -53,7 +56,7 @@ class WorldNode(Node):
                 ],
             ),
         )
-        self._random = random.Random()
+        self._random = rng if rng is not None else random.Random()
         self.create_service(Trigger, '~/start_run', self._on_start_run)
         self.add_on_set_parameters_callback(self._reject_bad_pillars)
         self.add_post_set_parameters_callback(self._on_parameters_set)

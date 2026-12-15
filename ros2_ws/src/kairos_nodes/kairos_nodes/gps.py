@@ -2,16 +2,11 @@
 import math
 
 from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor, SetParametersResult
-import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import NavSatFix, NavSatStatus
 
-from kairos_nodes.topics import (
-    full_topic_name,
-    on_topic_changed,
-    reject_invalid_topic,
-    TOPIC_PARAMETER,
-)
+from kairos_nodes.spin import spin_node
+from kairos_nodes.topics import RewirablePublisher, TOPIC_PARAMETER
 
 GPS_NAMESPACE = '/gps'
 DEFAULT_GPS_NAME = 'roof'
@@ -79,18 +74,8 @@ class VirtualGpsNode(Node):
             TOPIC_PARAMETER, DEFAULT_TOPIC, ParameterDescriptor(description='Output topic')
         )
         self.add_on_set_parameters_callback(reject_unknown_fix)
-        self.add_on_set_parameters_callback(lambda params: reject_invalid_topic(self, params))
-        self.add_post_set_parameters_callback(
-            lambda params: on_topic_changed(params, self._rewire)
-        )
-        self._publisher = None
-        self._rewire(self.get_parameter(TOPIC_PARAMETER).value)
+        self._output = RewirablePublisher(self, NavSatFix)
         self.create_timer(1.0 / PUBLISH_RATE_HZ, self._publish)
-
-    def _rewire(self, topic: str):
-        if self._publisher is not None:
-            self.destroy_publisher(self._publisher)
-        self._publisher = self.create_publisher(NavSatFix, full_topic_name(self, topic), 10)
 
     def _publish(self):
         status, sigma = FIXES[self.get_parameter(FIX_PARAMETER).value]
@@ -113,16 +98,8 @@ class VirtualGpsNode(Node):
                 0.0, 0.0, up ** 2,
             ]
             fix.position_covariance_type = NavSatFix.COVARIANCE_TYPE_DIAGONAL_KNOWN
-        self._publisher.publish(fix)
+        self._output.publish(fix)
 
 
 def main(args=None):
-    rclpy.init(args=args)
-    node = VirtualGpsNode()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    spin_node(VirtualGpsNode, args)

@@ -2,16 +2,12 @@
 import math
 
 from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor
-import rclpy
 from rclpy.node import Node
 from sensor_msgs.msg import Imu
 
-from kairos_nodes.topics import (
-    full_topic_name,
-    on_topic_changed,
-    reject_invalid_topic,
-    TOPIC_PARAMETER,
-)
+from kairos_nodes.spin import spin_node
+from kairos_nodes.stopwatch import Stopwatch
+from kairos_nodes.topics import RewirablePublisher, TOPIC_PARAMETER
 
 IMU_NAMESPACE = '/imus'
 DEFAULT_IMU_NAME = 'body'
@@ -72,21 +68,11 @@ class VirtualImuNode(Node):
         self.declare_parameter(
             TOPIC_PARAMETER, DEFAULT_TOPIC, ParameterDescriptor(description='Output topic')
         )
-        self.add_on_set_parameters_callback(lambda params: reject_invalid_topic(self, params))
-        self.add_post_set_parameters_callback(
-            lambda params: on_topic_changed(params, self._rewire)
-        )
-        self._publisher = None
-        self._rewire(self.get_parameter(TOPIC_PARAMETER).value)
+        self._output = RewirablePublisher(self, Imu)
         # Where it is now, in degrees. A device started tilted is already there.
         self._attitude = self._target()
-        self._last_tick = None
+        self._stopwatch = Stopwatch(self, 1.0 / PUBLISH_RATE_HZ)
         self.create_timer(1.0 / PUBLISH_RATE_HZ, self._publish)
-
-    def _rewire(self, topic: str):
-        if self._publisher is not None:
-            self.destroy_publisher(self._publisher)
-        self._publisher = self.create_publisher(Imu, full_topic_name(self, topic), 10)
 
     def _target(self):
         return [float(self.get_parameter(angle).value) for angle, _, _ in ANGLES]
@@ -102,11 +88,7 @@ class VirtualImuNode(Node):
         return rates
 
     def _publish(self):
-        now = self.get_clock().now()
-        dt = 1.0 / PUBLISH_RATE_HZ
-        if self._last_tick is not None:
-            dt = (now - self._last_tick).nanoseconds / 1e9
-        self._last_tick = now
+        now, dt = self._stopwatch.lap()
         roll_rate, pitch_rate, yaw_rate = self._turn(dt)
         roll, pitch, yaw = (math.radians(a) for a in self._attitude)
 
@@ -128,16 +110,8 @@ class VirtualImuNode(Node):
         message.orientation_covariance = diagonal(ORIENTATION_VARIANCE)
         message.angular_velocity_covariance = diagonal(ANGULAR_VELOCITY_VARIANCE)
         message.linear_acceleration_covariance = diagonal(LINEAR_ACCELERATION_VARIANCE)
-        self._publisher.publish(message)
+        self._output.publish(message)
 
 
 def main(args=None):
-    rclpy.init(args=args)
-    node = VirtualImuNode()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    spin_node(VirtualImuNode, args)

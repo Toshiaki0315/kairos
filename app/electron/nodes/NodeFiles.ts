@@ -1,4 +1,5 @@
 import path from 'node:path';
+import { errorMessage } from '../errorMessage';
 import type { FileOpenResult, FileSaveResult } from '../ipc';
 import { MAX_CODE_BYTES, NODE_NAME } from './PythonNodeRunner';
 
@@ -25,8 +26,6 @@ export interface NodeFileSystem {
   /** The size of the file in bytes. */
   size(file: string): Promise<number>;
 }
-
-const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 /** The text, or null when the bytes are not UTF-8. */
 function decode(bytes: Uint8Array): string | null {
@@ -61,7 +60,7 @@ export class NodeFiles {
     try {
       await this.fs.writeFile(picked.filePath, code);
     } catch (e) {
-      return { ok: false, error: message(e) };
+      return { ok: false, error: errorMessage(e) };
     }
     this.lastFolder = path.dirname(picked.filePath);
     return { ok: true, path: picked.filePath };
@@ -84,7 +83,7 @@ export class NodeFiles {
       const text = decode(await this.fs.readFile(file));
       return text === null ? { ok: false, error: 'UTF-8 のテキストではありません' } : { ok: true, path: file, text };
     } catch (e) {
-      return { ok: false, error: message(e) };
+      return { ok: false, error: errorMessage(e) };
     }
   }
 

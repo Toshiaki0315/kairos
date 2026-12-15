@@ -140,19 +140,49 @@ describe('TrialRunner', () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
-  it('reads what was set before the first run, and can be stopped while it does', async () => {
+  it('reads what was set before the first run', async () => {
     const { runner, last, drive } = setup();
     void runner.run();
     await drive(0.9);
     expect(last()).toMatchObject({ conditions: [['停止距離', '20 cm']], facts: FACTS });
     runner.stop('もういい');
+  });
 
-    const slow = setup(3, () => new Promise(() => {}));
-    const ended = slow.runner.run();
-    slow.runner.stop('切れた');
+  it('ends at once when stopped while what was set is being read, whatever becomes of the read', async () => {
+    const read = vi.fn(() => new Promise<Condition[]>(() => {}));
+    const { runner, last, starts } = setup(3, read);
+    const ended = runner.run();
+    await vi.advanceTimersByTimeAsync(400);
+    expect(read).toHaveBeenCalledTimes(1);
+
+    runner.stop('切れた');
+
     await ended;
-    expect(slow.starts).not.toHaveBeenCalled();
-    expect(slow.last()).toMatchObject({ state: 'stopped', reason: '切れた' });
+    expect(starts).not.toHaveBeenCalled();
+    expect(last()).toMatchObject({ state: 'stopped', reason: '切れた' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not wait for ever for what was set, as when the connection is gone', async () => {
+    const { runner, last, starts } = setup(3, () => new Promise(() => {}));
+    const ended = runner.run();
+    await vi.advanceTimersByTimeAsync(3400);
+    await ended;
+
+    expect(starts).not.toHaveBeenCalled();
+    expect(last()).toMatchObject({ state: 'stopped', runs: [], reason: 'いまの設定を読めません: 応答がありません' });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('does not wait for ever for a run to start either', async () => {
+    const { client, runner, last } = setup();
+    client.services.set('/world/start_run', () => new Promise(() => {}));
+    const ended = runner.run();
+    await vi.advanceTimersByTimeAsync(3400);
+    await ended;
+
+    expect(last()).toMatchObject({ state: 'stopped', runs: [], reason: '走行を始められません: 応答がありません' });
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('waits a moment before it reads them, as a slider just moved may not have reached the node', async () => {

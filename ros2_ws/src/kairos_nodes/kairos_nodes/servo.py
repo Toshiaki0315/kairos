@@ -3,7 +3,6 @@ import math
 
 from geometry_msgs.msg import TransformStamped
 from rcl_interfaces.msg import ParameterDescriptor
-import rclpy
 from rclpy.action import ActionServer, CancelResponse, GoalResponse
 from rclpy.node import Node
 from rclpy.task import Future
@@ -11,12 +10,8 @@ from std_msgs.msg import Float32
 from tf2_ros import TransformBroadcaster
 
 from kairos_interfaces.action import MoveServo
-from kairos_nodes.topics import (
-    full_topic_name,
-    on_topic_changed,
-    reject_invalid_topic,
-    TOPIC_PARAMETER,
-)
+from kairos_nodes.spin import spin_node
+from kairos_nodes.topics import full_topic_name, RewirableSubscription, TOPIC_PARAMETER
 
 SERVO_NAMESPACE = '/servos'
 DEFAULT_SERVO_NAME = 'arm'
@@ -63,12 +58,7 @@ class VirtualServoNode(Node):
         self.declare_parameter(
             TOPIC_PARAMETER, DEFAULT_TOPIC, ParameterDescriptor(description='Input topic')
         )
-        self.add_on_set_parameters_callback(lambda params: reject_invalid_topic(self, params))
-        self.add_post_set_parameters_callback(
-            lambda params: on_topic_changed(params, self._rewire)
-        )
-        self._subscription = None
-        self._rewire(self.get_parameter(TOPIC_PARAMETER).value)
+        self._input = RewirableSubscription(self, Float32, self._on_angle)
         self._position_publisher = self.create_publisher(
             Float32, full_topic_name(self, POSITION_TOPIC), 10
         )
@@ -90,13 +80,6 @@ class VirtualServoNode(Node):
     def destroy_node(self):
         self._action_server.destroy()
         return super().destroy_node()
-
-    def _rewire(self, topic: str):
-        if self._subscription is not None:
-            self.destroy_subscription(self._subscription)
-        self._subscription = self.create_subscription(
-            Float32, full_topic_name(self, topic), self._on_angle, 10
-        )
 
     def _on_goal(self, goal: MoveServo.Goal):
         reachable = MIN_ANGLE <= goal.angle <= MAX_ANGLE  # False for NaN too
@@ -190,12 +173,4 @@ class VirtualServoNode(Node):
 
 
 def main(args=None):
-    rclpy.init(args=args)
-    node = VirtualServoNode()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    spin_node(VirtualServoNode, args)

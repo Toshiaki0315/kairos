@@ -1,17 +1,12 @@
 """Virtual color sensor: tells the color in front of it, or of the light it is wired to."""
 from rcl_interfaces.msg import ParameterDescriptor
-import rclpy
 from rclpy.duration import Duration
 from rclpy.node import Node
 from std_msgs.msg import ColorRGBA, String
 
 from kairos_nodes.colors import COLOR_PARAMETER, COLORS, nearest_color, reject_unknown_color
-from kairos_nodes.topics import (
-    full_topic_name,
-    on_topic_changed,
-    reject_invalid_topic,
-    TOPIC_PARAMETER,
-)
+from kairos_nodes.spin import spin_node
+from kairos_nodes.topics import RewirablePublisher, RewirableSubscription, TOPIC_PARAMETER
 
 COLOR_SENSOR_NAMESPACE = '/color_sensors'
 DEFAULT_COLOR_SENSOR_NAME = 'eye'
@@ -54,37 +49,18 @@ class ColorSensorNode(Node):
             DEFAULT_OUTPUT_TOPIC,
             ParameterDescriptor(description='Output topic'),
         )
-        topic_names = (TOPIC_PARAMETER, OUTPUT_TOPIC_PARAMETER)
         self.add_on_set_parameters_callback(lambda params: reject_unknown_color(params, COLORS))
-        self.add_on_set_parameters_callback(
-            lambda params: reject_invalid_topic(self, params, topic_names)
-        )
-        self.add_post_set_parameters_callback(
-            lambda params: on_topic_changed(params, self._rewire_input)
-        )
-        self.add_post_set_parameters_callback(
-            lambda params: on_topic_changed(params, self._rewire_output, OUTPUT_TOPIC_PARAMETER)
-        )
-        self._subscription = None
-        self._publisher = None
         self._light = None
-        self._rewire_input(self.get_parameter(TOPIC_PARAMETER).value)
-        self._rewire_output(self.get_parameter(OUTPUT_TOPIC_PARAMETER).value)
+        self._input = RewirableSubscription(
+            self, ColorRGBA, self._on_light, on_rewire=self._forget_light
+        )
+        self._output = RewirablePublisher(self, ColorRGBA, OUTPUT_TOPIC_PARAMETER)
         self._name_publisher = self.create_publisher(String, NAME_TOPIC, 10)
         self.create_timer(1.0 / PUBLISH_RATE_HZ, self._publish)
 
-    def _rewire_input(self, topic: str):
-        if self._subscription is not None:
-            self.destroy_subscription(self._subscription)
+    def _forget_light(self):
+        # What the old topic showed is not in front of it any more.
         self._light = None
-        self._subscription = self.create_subscription(
-            ColorRGBA, full_topic_name(self, topic), self._on_light, 10
-        )
-
-    def _rewire_output(self, topic: str):
-        if self._publisher is not None:
-            self.destroy_publisher(self._publisher)
-        self._publisher = self.create_publisher(ColorRGBA, full_topic_name(self, topic), 10)
 
     def _on_light(self, msg: ColorRGBA):
         self._light = ((msg.r, msg.g, msg.b), self.get_clock().now())
@@ -98,17 +74,9 @@ class ColorSensorNode(Node):
 
     def _publish(self):
         r, g, b = self._seen()
-        self._publisher.publish(ColorRGBA(r=r, g=g, b=b, a=1.0))
+        self._output.publish(ColorRGBA(r=r, g=g, b=b, a=1.0))
         self._name_publisher.publish(String(data=nearest_color(r, g, b)))
 
 
 def main(args=None):
-    rclpy.init(args=args)
-    node = ColorSensorNode()
-    try:
-        rclpy.spin(node)
-    except KeyboardInterrupt:
-        pass
-    finally:
-        node.destroy_node()
-        rclpy.try_shutdown()
+    spin_node(ColorSensorNode, args)

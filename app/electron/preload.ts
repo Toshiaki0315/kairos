@@ -2,7 +2,17 @@ import { contextBridge, ipcRenderer, webUtils, type IpcRendererEvent } from 'ele
 import { IpcChannels, type KairosApi } from './ipc';
 import type { ContainerState } from './container/types';
 import type { SetupMenuCommand, SetupOpenResult } from './ipc';
+import { afterItsOutput } from './endOfOutput';
 import { droppedFilePath } from './setup/drop';
+
+/** Hears the marks the main process sends on `channel` after the last output of a call. */
+const onEnded = (channel: string) => (listener: (token: string) => void) => {
+  const handler = (_event: IpcRendererEvent, token: string) => listener(token);
+  ipcRenderer.on(channel, handler);
+  return () => {
+    ipcRenderer.removeListener(channel, handler);
+  };
+};
 
 // A setup file dropped on the window opens like one picked from the menu. The path comes from
 // the drop here, in the preload's own world: the page gets what was read, and cannot name a file.
@@ -36,7 +46,9 @@ const api: KairosApi = {
     },
   },
   console: {
-    run: (commandLine) => ipcRenderer.invoke(IpcChannels.consoleRun, commandLine),
+    // Answered once the output is all there: see afterItsOutput.
+    run: (commandLine) =>
+      afterItsOutput(onEnded(IpcChannels.consoleEnded), (token) => ipcRenderer.invoke(IpcChannels.consoleRun, commandLine, token)),
     stop: () => ipcRenderer.invoke(IpcChannels.consoleStop),
     onOutput: (listener) => {
       const handler = (_event: IpcRendererEvent, chunk: string) => listener(chunk);
@@ -47,7 +59,8 @@ const api: KairosApi = {
     },
   },
   nodes: {
-    run: (name, code) => ipcRenderer.invoke(IpcChannels.nodeRun, name, code),
+    run: (name, code) =>
+      afterItsOutput(onEnded(IpcChannels.nodeEnded), (token) => ipcRenderer.invoke(IpcChannels.nodeRun, name, code, token)),
     stop: (name) => ipcRenderer.invoke(IpcChannels.nodeStop, name),
     onOutput: (listener) => {
       const handler = (_event: IpcRendererEvent, name: string, chunk: string) => listener(name, chunk);

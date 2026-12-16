@@ -69,6 +69,19 @@ export function registerIpcHandlers(handle: (channel: string, listener: IpcListe
     if (!event.sender.isDestroyed()) event.sender.send(channel, ...args);
   };
 
+  /**
+   * What `task` gives, after a mark on `channel` that the output it sent is at its end. The mark
+   * goes the way the output does, so the window, which is told the answer another way, can wait
+   * until the output is all there (see endOfOutput.ts). `token` is the window's, to know its mark by.
+   */
+  const thenMarkEnd = async <T>(event: IpcEvent, channel: string, token: unknown, task: () => Promise<T>): Promise<T> => {
+    try {
+      return await task();
+    } finally {
+      if (typeof token === 'string') send(event, channel, token);
+    }
+  };
+
   handle(IpcChannels.containerGetState, () => containerManager.getState());
   handle(IpcChannels.containerStart, () => answer(() => done(containerManager.start())));
   handle(IpcChannels.containerStop, () =>
@@ -78,25 +91,29 @@ export function registerIpcHandlers(handle: (channel: string, listener: IpcListe
       return { ok: true };
     }),
   );
-  handle(IpcChannels.consoleRun, (event, commandLine: unknown) =>
-    answer(async (): Promise<ConsoleOutcome> => {
-      const { exitCode } = await containerConsole.run(text(commandLine, 'commandLine'), (chunk) =>
-        send(event, IpcChannels.consoleOutput, chunk),
-      );
-      return { ok: true, exitCode };
-    }),
+  handle(IpcChannels.consoleRun, (event, commandLine: unknown, token: unknown) =>
+    thenMarkEnd(event, IpcChannels.consoleEnded, token, () =>
+      answer(async (): Promise<ConsoleOutcome> => {
+        const { exitCode } = await containerConsole.run(text(commandLine, 'commandLine'), (chunk) =>
+          send(event, IpcChannels.consoleOutput, chunk),
+        );
+        return { ok: true, exitCode };
+      }),
+    ),
   );
   handle(IpcChannels.consoleStop, () => containerConsole.stop());
-  handle(IpcChannels.nodeRun, (event, name: unknown, code: unknown) =>
-    answer(async (): Promise<ConsoleOutcome> => {
-      const nodeName = text(name, 'name');
-      let tail = '';
-      const { exitCode } = await pythonNodes.run(nodeName, text(code, 'code'), (chunk) => {
-        tail = (tail + chunk).slice(-TAIL_CHARS);
-        send(event, IpcChannels.nodeOutput, nodeName, chunk);
-      });
-      return { ok: true, exitCode, lastLine: tail.trimEnd().split('\n').at(-1) ?? '' };
-    }),
+  handle(IpcChannels.nodeRun, (event, name: unknown, code: unknown, token: unknown) =>
+    thenMarkEnd(event, IpcChannels.nodeEnded, token, () =>
+      answer(async (): Promise<ConsoleOutcome> => {
+        const nodeName = text(name, 'name');
+        let tail = '';
+        const { exitCode } = await pythonNodes.run(nodeName, text(code, 'code'), (chunk) => {
+          tail = (tail + chunk).slice(-TAIL_CHARS);
+          send(event, IpcChannels.nodeOutput, nodeName, chunk);
+        });
+        return { ok: true, exitCode, lastLine: tail.trimEnd().split('\n').at(-1) ?? '' };
+      }),
+    ),
   );
   // Stopping answers with nothing, so a refused name rejects the call.
   handle(IpcChannels.nodeStop, (_event, name: unknown) => pythonNodes.stop(text(name, 'name')));

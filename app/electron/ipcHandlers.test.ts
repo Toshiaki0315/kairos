@@ -73,7 +73,9 @@ describe('registerIpcHandlers', () => {
     const pushed: string[] = [
       IpcChannels.containerStateChanged,
       IpcChannels.consoleOutput,
+      IpcChannels.consoleEnded,
       IpcChannels.nodeOutput,
+      IpcChannels.nodeEnded,
       IpcChannels.launchOutput,
       IpcChannels.setupMenu,
       IpcChannels.bagStarted,
@@ -135,6 +137,34 @@ describe('registerIpcHandlers', () => {
       exitCode: 1,
       lastLine: 'SyntaxError: invalid syntax',
     });
+  });
+
+  it('marks the end of the output of a command and of a node, after all of it and before it answers', async () => {
+    // The window waits for the mark, which comes the way the output does: the answer may overtake it.
+    const { invoke, sent } = setup();
+
+    await invoke(IpcChannels.consoleRun, 'ros2 topic list', 'token-1');
+    await invoke(IpcChannels.nodeRun, 'talker', 'print("hi")', 'token-2');
+
+    expect(sent).toEqual([
+      [IpcChannels.consoleOutput, 'out\n'],
+      [IpcChannels.consoleEnded, 'token-1'],
+      [IpcChannels.nodeOutput, 'talker', 'hi\n'],
+      [IpcChannels.nodeEnded, 'token-2'],
+    ]);
+  });
+
+  it('marks the end also of what it refused to run or could not', async () => {
+    const { backend, invoke, sent } = setup();
+    vi.mocked(backend.pythonNodes.run).mockRejectedValueOnce(new Error('The code is empty.'));
+
+    expect(await invoke(IpcChannels.consoleRun, 42, 'token-1')).toEqual({ ok: false, error: 'commandLine must be a string' });
+    expect(await invoke(IpcChannels.nodeRun, 'talker', ' ', 'token-2')).toEqual({ ok: false, error: 'The code is empty.' });
+
+    expect(sent).toEqual([
+      [IpcChannels.consoleEnded, 'token-1'],
+      [IpcChannels.nodeEnded, 'token-2'],
+    ]);
   });
 
   it('sends nothing to a window that is gone', async () => {

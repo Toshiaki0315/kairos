@@ -1,6 +1,6 @@
 # The digest names the image itself: the tag alone would take whatever is pushed under it next.
 # Dependabot (.github/dependabot.yml) proposes the new digest when the image is rebuilt.
-FROM ros:jazzy-ros-base@sha256:c7f97b40c5f31c00622bad14535a1fda6cc4d650f3c4c1b21e898cb68e68f75c
+FROM ros:jazzy-ros-base@sha256:72ddfbf080e5aa3f12270626523dbfd8f38a2becb494ef19d40850196bf33adb
 
 ENV DEBIAN_FRONTEND=noninteractive
 

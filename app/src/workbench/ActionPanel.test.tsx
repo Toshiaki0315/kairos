@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
 import { ActionPanel } from './ActionPanel';
 
@@ -26,6 +26,8 @@ function pickAndSend(client: FakeRosClient, name = MOVE.name) {
   fireEvent.click(button('ゴールを送る'));
   return client.goals.at(-1)!;
 }
+
+afterEach(() => void vi.useRealTimers());
 
 describe('ActionPanel', () => {
   it('lists the actions in the graph and starts from an example goal for the one chosen', () => {
@@ -157,6 +159,56 @@ describe('ActionPanel', () => {
 
     expect(status()).toHaveTextContent('失敗');
     expect(screen.getByRole('alert')).toHaveTextContent('接続が切れました。ゴールの結果は受け取れません。');
+  });
+
+  it.each(['running', 'canceling'])('gives up on a goal (%s) when its action has left the graph for good', (phase) => {
+    vi.useFakeTimers();
+    const { client, rerender } = setup();
+    const sent = pickAndSend(client);
+    if (phase === 'canceling') fireEvent.click(button('キャンセル'));
+
+    rerender(<ActionPanel client={client} connected actions={[OTHER]} />);
+    act(() => void vi.advanceTimersByTime(2900));
+    expect(status()).not.toHaveTextContent('失敗');
+    act(() => void vi.advanceTimersByTime(100));
+
+    expect(status()).toHaveTextContent('失敗');
+    expect(screen.getByRole('alert')).toHaveTextContent('/servos/arm/move がなくなりました。ゴールの結果は受け取れません。');
+    expect(log()).toHaveTextContent('/servos/arm/move → 失敗');
+    fireEvent.change(picker(), { target: { value: OTHER.name } });
+    expect(button('ゴールを送る')).toBeEnabled();
+
+    // An answer that comes after all is not mixed into what is shown next.
+    act(() => sent.feedback({ angle: 95 }));
+    expect(screen.getByText('フィードバック 0 件')).toBeInTheDocument();
+  });
+
+  it('goes on waiting when the action was missing from the graph only for a moment', async () => {
+    vi.useFakeTimers();
+    const { client, rerender } = setup();
+    const sent = pickAndSend(client);
+
+    rerender(<ActionPanel client={client} connected actions={[]} />);
+    act(() => void vi.advanceTimersByTime(2000));
+    rerender(<ActionPanel client={client} connected actions={[MOVE]} />);
+    act(() => void vi.advanceTimersByTime(5000));
+
+    expect(status()).toHaveTextContent('実行中');
+    await act(async () => sent.finish({ status: 'succeeded', result: { angle: 30 } }));
+    expect(status()).toHaveTextContent('成功');
+  });
+
+  it('shows the result that a removed server still sent', async () => {
+    vi.useFakeTimers();
+    const { client, rerender } = setup();
+    const sent = pickAndSend(client);
+
+    rerender(<ActionPanel client={client} connected actions={[]} />);
+    await act(async () => sent.finish({ status: 'aborted', result: { angle: 60 } }));
+    act(() => void vi.advanceTimersByTime(5000));
+
+    expect(status()).toHaveTextContent('中断 (ABORTED)');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('keeps the choice when the action leaves the graph, but cannot send to it', () => {

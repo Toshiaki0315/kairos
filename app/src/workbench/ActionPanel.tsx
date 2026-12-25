@@ -33,6 +33,8 @@ const PHASE_LABELS: Record<Phase, string> = {
 const LOG_LABELS: Record<ActionStatus, string> = { succeeded: '成功', canceled: 'キャンセル', aborted: '中断' };
 
 const CONNECTION_LOST = '接続が切れました。ゴールの結果は受け取れません。';
+/** An action can be missing from the graph for a moment, and its last result can still be on the way. */
+const GONE_MS = 3000;
 
 const clock = () => new Date().toLocaleTimeString('ja-JP', { hour12: false });
 const show = (value: unknown) => JSON.stringify(value, null, 2);
@@ -65,6 +67,20 @@ export function ActionPanel({ client, connected, actions }: ActionPanelProps) {
     setPhase('failed');
     setFailure(CONNECTION_LOST);
   }, [connected]);
+
+  // Nor does it when whatever was to carry out the goal is gone.
+  const isGone = busy && actionType === '';
+  useEffect(() => {
+    if (!isGone) return;
+    const timer = setTimeout(() => {
+      current.current = null;
+      const error = `${action} がなくなりました。ゴールの結果は受け取れません。`;
+      setPhase('failed');
+      setFailure(error);
+      setLog((prev) => appendLog(prev, `${clock()} ${action} → 失敗: ${error}`));
+    }, GONE_MS);
+    return () => clearTimeout(timer);
+  }, [isGone, action]);
 
   const onPick = (name: string) => {
     setAction(name);

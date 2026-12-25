@@ -44,7 +44,8 @@ class VirtualServoNode(Node):
     The action /servos/<name>/move (kairos_interfaces/action/MoveServo) turns the arm to an angle
     at a speed instead of at once. It sends feedback while the arm turns, can be cancelled (the
     arm stops where it is), and rejects an angle outside 0-180. A new goal takes over from the
-    one in progress, which ends as aborted. Topic commands wait while a goal is in progress.
+    one in progress, which ends as aborted, as does one whose servo is removed. Topic commands
+    wait while a goal is in progress.
 
     It also publishes two coordinate frames on /tf, together with the position: `<name>_arm`,
     which sits on `base` and is turned by the arm's angle, and `<name>_tip`, the end of the arm,
@@ -64,7 +65,7 @@ class VirtualServoNode(Node):
         )
         self._tf_broadcaster = TransformBroadcaster(self)
         self.create_timer(POSITION_PERIOD_S, self._publish_position)
-        # The goal in progress and the future its execution waits on, or None.
+        # The goal in progress, the future its execution waits on and what carries it out, or None.
         self._move = None
         self._action_server = ActionServer(
             self,
@@ -78,7 +79,16 @@ class VirtualServoNode(Node):
         self.create_timer(STEP_PERIOD_S, self._step)
 
     def destroy_node(self):
-        self._action_server.destroy()
+        if self._move is None:
+            self._action_server.destroy()
+        else:
+            # Whoever sent the goal waits for its result, and gets none once the server is gone.
+            # The executor sends it in its next turn, so the server stays until after that.
+            goal_handle, done, executor = self._move
+            self._move = None
+            goal_handle.abort(MoveServo.Result(angle=float(self.angle)))
+            done.set_result('aborted')
+            executor.create_task(self._action_server.destroy)
         return super().destroy_node()
 
     def _on_goal(self, goal: MoveServo.Goal):
@@ -94,7 +104,7 @@ class VirtualServoNode(Node):
         if self._move is not None:
             # One arm cannot go two ways: the newer goal wins.
             self._move[1].set_result('aborted')
-        self._move = (goal_handle, Future())
+        self._move = (goal_handle, Future(), self.executor)
         goal_handle.execute()
 
     async def _execute(self, goal_handle):
@@ -104,14 +114,14 @@ class VirtualServoNode(Node):
             goal_handle.succeed()
         elif outcome == 'canceled':
             goal_handle.canceled()
-        else:
+        elif goal_handle.is_active:  # not when it ended already, together with the servo
             goal_handle.abort()
         return MoveServo.Result(angle=float(self.angle))
 
     def _step(self):
         if self._move is None:
             return
-        goal_handle, done = self._move
+        goal_handle, done, _executor = self._move
         if done.done():
             return
         if goal_handle.is_cancel_requested:

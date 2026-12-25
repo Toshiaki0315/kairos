@@ -170,3 +170,26 @@ def test_a_servo_can_be_removed_while_it_is_moving(ros):
     ros.destroy(servo)
 
     assert spin_until([mover], lambda: not mover.client.server_is_ready())
+
+
+def test_a_goal_ends_when_its_servo_is_removed(ros):
+    servo = ros.add(VirtualServoNode('arm'))
+    mover = ros.add(Mover())
+    nodes = [servo, mover]
+
+    handle = mover.send(nodes, 180.0, speed=SLOW)
+    result = handle.get_result_async()
+    assert spin_until(nodes, lambda: servo.angle > 92.0)
+    assert not result.done()
+    ros.destroy(servo)
+
+    # Whoever waits for the result would wait for good otherwise: the servo is gone.
+    assert spin_until([mover], result.done)
+    assert result.result().status == GoalStatus.STATUS_ABORTED
+    assert result.result().result.angle == servo.angle
+    assert 92.0 < servo.angle < 180.0
+
+    # Nothing of it is left behind that keeps the next servo of that name from working.
+    again = ros.add(VirtualServoNode('arm'))
+    status, _ = mover.result([again, mover], mover.send([again, mover], 30.0))
+    assert status == GoalStatus.STATUS_SUCCEEDED

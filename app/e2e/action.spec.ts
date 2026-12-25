@@ -65,6 +65,26 @@ test('a goal can be cancelled, and the servo stops where it is', async ({ kairos
   expect(stoppedAt).not.toBe('実際の角度: 180°');
 });
 
+test('a goal ends when its servo is removed on the way, and another servo can be sent one', async ({ kairos }) => {
+  const panel = await openMove(kairos);
+  await kairos.addDevice('servo', 'hand');
+  const status = panel.getByTestId('action-status');
+
+  await panel.getByRole('textbox', { name: 'ゴール (JSON)' }).fill('{ "angle": 180, "speed": 10 }');
+  await panel.getByRole('button', { name: 'ゴールを送る' }).click();
+  await expect(panel.getByLabel('フィードバック', { exact: true })).toContainText('"remaining"');
+  await kairos.button('サーボ arm を削除').click();
+
+  await expect(status).toHaveText('中断 (ABORTED)');
+  await expect(panel.getByLabel('結果', { exact: true })).toContainText('"angle"');
+
+  const action = panel.getByRole('combobox', { name: 'アクション' });
+  await expect(action.locator('option', { hasText: '/servos/hand/move' })).toBeAttached();
+  await action.selectOption('/servos/hand/move');
+  await panel.getByRole('button', { name: 'ゴールを送る' }).click();
+  await expect(status).toHaveText('成功 (SUCCEEDED)');
+});
+
 test('a goal the servo cannot reach is refused', async ({ kairos }) => {
   const panel = await openMove(kairos);
 

@@ -56,6 +56,43 @@ describe('TopicInjector', () => {
     expect(log()[0]).toHaveTextContent(/\/sensors\/front\/distance ← \{"data":15\}/);
   });
 
+  // What the browser reports as a number is typed: "" while there is no number yet, as after "-".
+  it.each([
+    [['', '-5'], -5],
+    [['', '-0', '-0.', '-0.3'], -0.3],
+    [['0', '0.', '0.0', '0.05'], 0.05],
+    [['1', '', '1e-3'], 0.001],
+  ])('leaves what is typed alone until it is a number: %j', (typed, sent) => {
+    const { client } = setup();
+    setTopic('/sensors/front/distance');
+    const field = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'data' });
+
+    for (const text of typed) {
+      fireEvent.change(field, { target: { value: text } });
+      // jsdom, like a browser, has no value for a number that is not finished ("0.").
+      expect(field.value).toBe(text.endsWith('.') ? '' : text);
+    }
+    fireEvent.click(button('単発送信'));
+
+    expect(client.published.map((p) => p.message)).toEqual([{ data: sent }]);
+  });
+
+  it('keeps the last number while the field is empty, and shows it again when it is left like that', () => {
+    const { client } = setup();
+    setTopic('/sensors/front/distance');
+    const field = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'data' });
+    fireEvent.change(field, { target: { value: '15' } });
+
+    fireEvent.change(field, { target: { value: '' } });
+    expect(field.value).toBe('');
+    expect(screen.getByTestId('message-preview')).toHaveTextContent('"data": 15');
+    fireEvent.blur(field);
+    expect(field.value).toBe('15');
+
+    fireEvent.click(button('単発送信'));
+    expect(client.published[0].message).toEqual({ data: 15 });
+  });
+
   it('sends a Twist built from the linear.x and angular.z sliders', () => {
     const { client } = setup();
     setTopic('/motors/main/cmd_vel');

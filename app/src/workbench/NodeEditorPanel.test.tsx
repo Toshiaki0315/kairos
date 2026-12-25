@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { FileOpenResult, FileSaveResult, NodeFileApi, NodeRunnerApi } from '../../electron/ipc';
 import { NodeEditorPanel as Panel } from './NodeEditorPanel';
-import { codeMark, MAX_SCRIPTS, SCRIPTS_STORAGE_KEY, parseScripts } from './nodeScripts';
+import { codeMark, MAX_CODE_BYTES, MAX_SCRIPTS, SCRIPTS_STORAGE_KEY, parseScripts } from './nodeScripts';
 import { STARTER_CODE, templateById } from './nodeTemplates';
 import { fakeNodeRunner } from './testing/fakeNodeRunner';
 import { useNodeScripts } from './useNodeScripts';
@@ -48,6 +48,7 @@ function addFrom(template: string) {
 }
 
 beforeEach(() => localStorage.clear());
+afterEach(() => void vi.unstubAllGlobals());
 
 describe('NodeEditorPanel', () => {
   it('starts with one small node that can be run as it is', () => {
@@ -199,6 +200,41 @@ describe('NodeEditorPanel', () => {
     fireEvent.change(code(), { target: { value: '  \n' } });
 
     expect(button('実行')).toBeDisabled();
+  });
+
+  it('does not run code that is too long, says so, and still has it the next time', () => {
+    const { api } = fakeNodeRunner();
+    const long = 'x'.repeat(MAX_CODE_BYTES + 1);
+    const first = render(<NodeEditorPanel api={api} connected />);
+    expect(screen.queryByText(/長すぎて/)).toBeNull();
+
+    fireEvent.change(code(), { target: { value: long } });
+
+    expect(button('実行')).toBeDisabled();
+    expect(screen.getByText(/コードが長すぎて実行できません/)).toBeInTheDocument();
+
+    first.unmount();
+    render(<NodeEditorPanel api={api} connected />);
+    expect(code()).toHaveValue(long);
+    fireEvent.change(code(), { target: { value: 'print(1)\n' } });
+    expect(button('実行')).toBeEnabled();
+    expect(screen.queryByText(/長すぎて/)).toBeNull();
+  });
+
+  it('warns while the nodes cannot be kept for the next time', () => {
+    render(<NodeEditorPanel api={fakeNodeRunner().api} connected />);
+    expect(screen.queryByRole('alert')).toBeNull();
+    const setItem = () => {
+      throw new DOMException('full', 'QuotaExceededError');
+    };
+    vi.stubGlobal('localStorage', { setItem });
+
+    fireEvent.change(code(), { target: { value: 'print(1)\n' } });
+    expect(screen.getByRole('alert')).toHaveTextContent('次に開いたときのために残せませんでした');
+
+    vi.unstubAllGlobals();
+    fireEvent.change(code(), { target: { value: 'print(2)\n' } });
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('removes a node only when asked twice, and never the last one or a running one', () => {

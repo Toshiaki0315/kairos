@@ -11,8 +11,8 @@ export interface NodeScript {
 
 export const SCRIPTS_STORAGE_KEY = 'kairos.nodes.scripts';
 export const MAX_SCRIPTS = 10;
-/** The same limit the runner has (PythonNodeRunner.MAX_CODE_BYTES), counted here in characters. */
-const MAX_CODE_CHARS = 64 * 1024;
+/** The limit of what runs the code (PythonNodeRunner.MAX_CODE_BYTES); longer code can still be kept. */
+export const MAX_CODE_BYTES = 64 * 1024;
 
 const newId = (scripts: readonly NodeScript[]) => {
   const taken = new Set(scripts.map((s) => s.id));
@@ -81,6 +81,19 @@ export function nameProblem(scripts: readonly NodeScript[], id: string, name: st
   return null;
 }
 
+/** Why code of this length cannot be run, or null when it can. */
+export function lengthProblem(code: string): string | null {
+  const bytes = new TextEncoder().encode(code).length;
+  if (bytes <= MAX_CODE_BYTES) return null;
+  // Rounded up, so that code just over the limit does not look as if it were within it.
+  const kib = Math.ceil((bytes / 1024) * 10) / 10;
+  return `コードが長すぎて実行できません（いま ${kib} KiB。${MAX_CODE_BYTES / 1024} KiB まで）`;
+}
+
+export function canRunCode(code: string): boolean {
+  return code.trim() !== '' && lengthProblem(code) === null;
+}
+
 /** Six digits that tell one version of some code from another (FNV-1a, folded to 24 bits). */
 export function codeMark(code: string): string {
   let hash = 0x811c9dc5;
@@ -92,7 +105,10 @@ export function serializeScripts(scripts: readonly NodeScript[]): string {
   return JSON.stringify(scripts.map(({ id, name, code }) => ({ id, name, code })));
 }
 
-/** Reads saved scripts, keeping only what is usable; the default when nothing usable is left. */
+/**
+ * Reads saved scripts, keeping only what is usable; the default when nothing usable is left. Code
+ * that is too long to run stays: what is left out here is gone for good once the rest is saved.
+ */
 export function parseScripts(stored: string | null): NodeScript[] {
   let entries: unknown;
   try {
@@ -106,7 +122,7 @@ export function parseScripts(stored: string | null): NodeScript[] {
     if (typeof entry !== 'object' || entry === null) continue;
     const { id, name, code } = entry as Record<string, unknown>;
     if (typeof id !== 'string' || typeof name !== 'string' || typeof code !== 'string') continue;
-    if (!NODE_NAME_PATTERN.test(name) || code.length > MAX_CODE_CHARS) continue;
+    if (!NODE_NAME_PATTERN.test(name)) continue;
     if (scripts.some((s) => s.id === id || s.name === name)) continue;
     scripts.push({ id, name, code });
   }

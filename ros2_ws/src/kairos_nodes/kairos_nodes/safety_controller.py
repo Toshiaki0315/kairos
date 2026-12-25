@@ -19,7 +19,7 @@ from kairos_nodes.safety_logic import (
     range_to_cm,
     receiver_from_topic,
     sensor_name_from_topic,
-    sensor_type,
+    sensor_types,
     silent_sensors,
     ultrasonic_name_from_topic,
 )
@@ -46,7 +46,8 @@ class SafetyControllerNode(Node):
     A sensor topic is listened to only while someone sends on it, as the type they
     send (Float32 in cm or Range in m): the device manager hosts the devices and the
     controller in one process, where a sender of another type could not be created on
-    a topic the controller already listens to.
+    a topic the controller already listens to. When both types are sent on a topic, the
+    controller goes on with the one it reads, and skips a type it cannot listen for.
 
     Parameters (changeable at runtime from the GUI):
       enabled (bool): when false the safety stop is bypassed.
@@ -93,6 +94,7 @@ class SafetyControllerNode(Node):
 
         self._sensor_subscriptions = {}
         self._sensor_types = {}
+        self._unread_types = set()
         self._readings = {}
         self._motor_publishers = {}
         self._refused_motor_topics = set()
@@ -136,31 +138,24 @@ class SafetyControllerNode(Node):
             if receiver and self._receiver_node_subscribes(*receiver, topic):
                 motor_topics.add(topic)
 
-        # Each topic someone sends a reading on, with the message type they send.
-        sensor_topics = {}
+        # Each topic someone sends a reading on, with the message types they send.
+        sent_types = {}
         for topic in candidates:
             senders = self.get_publishers_info_by_topic(topic)
-            kind = sensor_type(info.topic_type for info in senders)
-            if kind:
-                sensor_topics[topic] = _MESSAGE_TYPES[kind]
-        for topic, message_type in sensor_topics.items():
-            if topic in self._sensor_types and self._sensor_types[topic] is not message_type:
+            kinds = sensor_types(info.topic_type for info in senders)
+            if kinds:
+                sent_types[topic] = [_MESSAGE_TYPES[kind] for kind in kinds]
+        for topic in list(self._sensor_subscriptions):
+            if self._sensor_types[topic] not in sent_types.get(topic, []):
                 self._remove_sensor(topic)
-
-        for topic in sensor_topics.keys() - self._sensor_subscriptions.keys():
-            if sensor_topics[topic] is Range:
-                callback = (lambda msg, t=topic: self._on_reading(t, range_to_cm(msg.range)))
-            else:
-                callback = (
-                    lambda msg, t=topic: self._on_reading(t, distance_or_none(msg.data))
-                )
-            self._sensor_subscriptions[topic] = self.create_subscription(
-                sensor_topics[topic], topic, callback, 10
-            )
-            self._sensor_types[topic] = sensor_topics[topic]
-            self.get_logger().info(f'sensor topic added: {topic}')
-        for topic in self._sensor_subscriptions.keys() - sensor_topics.keys():
-            self._remove_sensor(topic)
+        self._unread_types &= {(topic, sent) for topic in sent_types for sent in sent_types[topic]}
+        for topic, message_types in sent_types.items():
+            if topic not in self._sensor_subscriptions:
+                self._add_sensor(topic, message_types)
+            for message_type in message_types:
+                if topic in self._sensor_types and self._sensor_types[topic] is not message_type:
+                    reading = self._sensor_types[topic].__name__
+                    self._say_unread(topic, message_type, f'reading the {reading} sent there')
 
         for topic in motor_topics - self._motor_publishers.keys() - self._refused_motor_topics:
             try:
@@ -175,6 +170,31 @@ class SafetyControllerNode(Node):
         for topic in self._motor_publishers.keys() - motor_topics:
             self.destroy_publisher(self._motor_publishers.pop(topic))
             self.get_logger().info(f'motor topic removed: {topic}')
+
+    def _add_sensor(self, topic: str, message_types):
+        """Listen for the first of the types that can be listened for; try again next round."""
+        for message_type in message_types:
+            if message_type is Range:
+                def callback(msg):
+                    self._on_reading(topic, range_to_cm(msg.range))
+            else:
+                def callback(msg):
+                    self._on_reading(topic, distance_or_none(msg.data))
+            try:
+                subscription = self.create_subscription(message_type, topic, callback, 10)
+            except Exception as error:  # this process has the topic with another type
+                self._say_unread(topic, message_type, error)
+                continue
+            self._sensor_subscriptions[topic] = subscription
+            self._sensor_types[topic] = message_type
+            self.get_logger().info(f'sensor topic added: {topic}')
+            return
+
+    def _say_unread(self, topic: str, message_type, reason):
+        # Said once, until the type is no longer sent there.
+        if (topic, message_type) not in self._unread_types:
+            self._unread_types.add((topic, message_type))
+            self.get_logger().error(f'not reading {message_type.__name__} on {topic}: {reason}')
 
     def _remove_sensor(self, topic: str):
         self.destroy_subscription(self._sensor_subscriptions.pop(topic))

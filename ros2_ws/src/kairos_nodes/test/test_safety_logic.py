@@ -9,7 +9,7 @@ from kairos_nodes.safety_logic import (
     range_to_cm,
     receiver_from_topic,
     sensor_name_from_topic,
-    sensor_type,
+    sensor_types,
     silent_sensors,
     ultrasonic_name_from_topic,
 )
@@ -101,11 +101,16 @@ def test_range_to_cm_keeps_what_the_sensor_says_beyond_its_reach():
 
 
 def test_a_sensor_topic_is_read_as_what_its_senders_send():
-    assert sensor_type(['std_msgs/msg/Float32']) == 'float32'
-    assert sensor_type(['sensor_msgs/msg/Range']) == 'range'
+    assert sensor_types(['std_msgs/msg/Float32']) == ['float32']
+    assert sensor_types(['sensor_msgs/msg/Range']) == ['range']
     # Nothing to read: nobody sends on it, or it carries something else.
-    assert sensor_type([]) is None
-    assert sensor_type(['std_msgs/msg/Bool']) is None
+    assert sensor_types([]) == []
+    assert sensor_types(['std_msgs/msg/Bool']) == []
+
+
+def test_a_sensor_topic_with_senders_of_two_types_can_be_read_as_either():
+    both = ['std_msgs/msg/Float32', 'sensor_msgs/msg/Range', 'std_msgs/msg/Float32']
+    assert sensor_types(both) == ['range', 'float32']
 
 
 def test_emergency_stop_overrides_everything():

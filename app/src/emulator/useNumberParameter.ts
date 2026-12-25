@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { RosClient } from '../ros/types';
-import { errorMessage } from './errors';
+import { errorMessage, reportUnread } from './errors';
 import { LatestValueSender } from './LatestValueSender';
 
 /**
@@ -24,7 +24,7 @@ export function useNumberParameter(
     () =>
       new LatestValueSender<number>(
         (next) => client.setParameter(node, parameter, next),
-        (e) => onError(e.message),
+        (e) => onError(errorMessage(e)),
       ),
     [client, node, onError, parameter],
   );
@@ -39,7 +39,7 @@ export function useNumberParameter(
         if (!cancelled && !touched.current && typeof current === 'number') setValue(current);
       })
       .catch((e: unknown) => {
-        if (!cancelled) onError(errorMessage(e));
+        if (!cancelled) reportUnread(e, onError);
       });
     return () => {
       cancelled = true;

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { ServiceConnectionLostError } from '../ros/types';
 import { LatestValueSender } from './LatestValueSender';
 
 function deferred() {
@@ -49,5 +50,23 @@ describe('LatestValueSender', () => {
 
     expect(onError).toHaveBeenCalledWith(expect.objectContaining({ message: 'boom' }));
     expect(send.mock.calls).toEqual([[1], [2]]);
+  });
+
+  it('forgets the pending value when the connection ended, and sends again afterwards', async () => {
+    const first = deferred();
+    const send = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValue(undefined);
+    const onError = vi.fn();
+    const sender = new LatestValueSender<number>(send, onError);
+
+    // On a new connection the control starts from the node's own value, so 2 would be old.
+    sender.push(1);
+    sender.push(2);
+    first.reject(new ServiceConnectionLostError('/sensors/front/set_parameters'));
+    await flush();
+    expect(send.mock.calls).toEqual([[1]]);
+    expect(onError).toHaveBeenCalledTimes(1);
+
+    sender.push(3);
+    expect(send.mock.calls).toEqual([[1], [3]]);
   });
 });

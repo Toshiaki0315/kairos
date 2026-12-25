@@ -1,6 +1,9 @@
+import { ServiceConnectionLostError } from '../ros/types';
+
 /**
  * Sends values one at a time, dropping intermediate values pushed while a send
- * is in flight. Keeps slider drags from flooding rosbridge with service calls.
+ * is in flight. Keeps slider drags from flooding rosbridge with service calls. A value that
+ * waited when the connection ended is dropped: it is not for whatever node answers next.
  */
 export class LatestValueSender<T> {
   private inFlight = false;
@@ -24,6 +27,7 @@ export class LatestValueSender<T> {
     try {
       await this.send(value);
     } catch (error) {
+      if (error instanceof ServiceConnectionLostError) this.pending = null;
       this.onError(error instanceof Error ? error : new Error(String(error)));
     } finally {
       this.inFlight = false;

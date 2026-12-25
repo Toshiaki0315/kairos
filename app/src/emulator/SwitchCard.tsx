@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { deviceNode, switchTopic } from '../ros/devices';
 import { MessageTypes, type BoolMessage } from '../ros/graph';
 import type { RosClient } from '../ros/types';
-import { errorMessage } from './errors';
+import { errorMessage, reportUnread } from './errors';
 import { RemapEditor } from './RemapEditor';
 import { useDeviceTopic } from './useDeviceTopic';
 
@@ -45,7 +45,7 @@ export function SwitchCard({ client, name, connected, onError, onRemove }: Switc
         if (!cancelled && !touched.current && typeof value === 'boolean') setPressed(value);
       })
       .catch((e: unknown) => {
-        if (!cancelled) onError(errorMessage(e));
+        if (!cancelled) reportUnread(e, onError);
       });
     return () => {
       cancelled = true;

@@ -33,6 +33,14 @@ export class ActionConnectionLostError extends Error {
   }
 }
 
+/** Why a service call rejects when the connection ended before its answer came: it may have been carried out or not. */
+export class ServiceConnectionLostError extends Error {
+  constructor(readonly service: string) {
+    super(`${service} failed: the connection ended before the answer`);
+    this.name = 'ServiceConnectionLostError';
+  }
+}
+
 /** A goal sent to an action server. */
 export interface ActionGoal<TResult> {
   /**
@@ -68,7 +76,11 @@ export interface RosClient {
   createPublisher(topic: string, messageType: string): RosPublisher;
   setParameter(node: string, name: string, value: ParameterValue): Promise<void>;
   getParameter(node: string, name: string): Promise<ParameterValue | undefined>;
-  /** Calls a ROS service by its full name, e.g. /device_manager/add_device. */
+  /**
+   * Calls a ROS service by its full name, e.g. /device_manager/add_device. Rejects with
+   * ServiceConnectionLostError when the connection ended before the answer, as do setParameter
+   * and getParameter.
+   */
   callService<T>(service: string, serviceType: string, request: Record<string, unknown>): Promise<T>;
   /** Sends a goal to an action by its full name, e.g. /servos/arm/move; feedback arrives while it runs. */
   sendActionGoal<TFeedback, TResult>(

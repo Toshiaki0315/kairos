@@ -118,6 +118,9 @@ GUI は rosbridge 経由で各ノードの `set_parameters` サービス（`rcl_
 
 ### 2.1 GUI 実装メモ
 - 通信層: `RosClient` インターフェース（`app/src/ros/types.ts`）で roslibjs（v2）を抽象化し、テストでは `FakeRosClient` を注入する。rosbridge (`ws://localhost:9090`) が切れた場合は 2 秒ごとに再接続する。
+- 切断時のサービス呼び出し: 返事を待っている間に接続が切れると、再接続しても返事は届かない。roslibjs は何も知らせないので、`RosClient` が `ServiceConnectionLostError` で終わらせる（パラメータの読み書きも同じ。アクションのゴールは `ActionConnectionLostError`）。
+  - 利用者の操作は「接続が切れました。…の結果は受け取れません。」と表示する。カードが自分で読んでいた値は、つながったときに読み直すので、何も表示しない。
+  - 送る順番を待っていたスライダーや柱の値は捨てる。組み合わせの読み込みは、そこでやめてその旨を表示する（次につながるのは別のコンテナかもしれず、残りだけを追加しない）。
 - Header: Colima/ROS 2 コンテナ状態（起動時に `ContainerManager.refresh()` で検出）と rosbridge 接続状態を別々に表示する。
 - ROS グラフ: 接続中は `useRosGraph` が 1 秒ごとに `/graph_inspector/get_graph` を呼ぶ。rosbridge・rosapi・`/device_manager`・`/graph_inspector`・名前が `_` で始まるノードと、`/rosout`・`/parameter_events` は表示しない。グラフが変わらないあいだは同じオブジェクトを返し、再描画や再購読を起こさない。デバイスの追加・削除の直後にも取り直す。
 - Emulator: センサー・モーターの一覧は ROS グラフのノード名（`/sensors/<name>`, `/motors/<name>`）から作る。スライダーは `/sensors/<name>` の `distance`、トグルは `/safety_controller` の `enabled` を `set_parameters` で更新する。ドラッグ中は送信中の要求が終わるまで最新値だけを保持して送る。接続時に `get_parameters` で現在値を読み込む。その答えが届く前にカードの操作や結線の変更（カードからでもグラフに線を引いてでも）があったときは、答えは変更前の値なので使わない。追加・削除は `/device_manager` のサービスを呼び、失敗理由を表示する。

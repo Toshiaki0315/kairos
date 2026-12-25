@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { RosClient } from '../ros/types';
-import { errorMessage } from './errors';
+import { errorMessage, reportUnread } from './errors';
 
 /**
  * A string parameter of a device node (an LED's color, say): read from the node once connected,
@@ -30,7 +30,7 @@ export function useStringParameter<T extends string>(
         if (!cancelled && !touched.current && accepts(current)) setValue(current);
       })
       .catch((e: unknown) => {
-        if (!cancelled) onError(errorMessage(e));
+        if (!cancelled) reportUnread(e, onError);
       });
     return () => {
       cancelled = true;

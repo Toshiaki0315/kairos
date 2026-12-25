@@ -1,7 +1,8 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { DeviceNames } from '../ros/devices';
 import { ParameterType, type RosParameterValue } from '../ros/parameters';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
+import { ServiceConnectionLostError } from '../ros/types';
 import {
   applySetup,
   captureSetup,
@@ -278,6 +279,27 @@ describe('applySetup', () => {
 
     expect(client.params.get('/sensors/rear:distance')).toBe(80);
     expect(problems).toEqual(['led desk のパラメータ color: unknown color "pink"']);
+  });
+
+  it.each(['remove', 'add', 'set'])('stops when the connection ends (%s): the rest is not for whatever answers next', async (step) => {
+    const client = new FakeRosClient();
+    const hosted = serveDeviceManager(client);
+    hosted.add('sensor/front');
+    const lose = (service: string) => {
+      throw new ServiceConnectionLostError(service);
+    };
+    if (step === 'remove') client.services.set('/device_manager/remove_device', () => lose('/device_manager/remove_device'));
+    if (step === 'add') client.services.set('/device_manager/add_device', () => lose('/device_manager/add_device'));
+    if (step === 'set') client.setParameter.mockImplementation(async (node) => lose(`${node}/set_parameters`));
+    const wait = vi.fn(async () => {});
+
+    await expect(applySetup(client, [{ kind: 'sensor', name: 'front' }], setup, { wait })).rejects.toThrow(
+      '接続が切れたため、読み込みを途中でやめました。つながったら、もう一度読み込んでください',
+    );
+
+    expect(wait).not.toHaveBeenCalled();
+    expect(client.callService).toHaveBeenCalledTimes({ remove: 1, add: 2, set: 3 }[step]!);
+    expect(client.setParameter).toHaveBeenCalledTimes(step === 'set' ? 1 : 0);
   });
 
   it('tells which devices it really removed and added, so the window can show what is there', async () => {

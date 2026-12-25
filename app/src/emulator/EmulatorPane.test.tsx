@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { describe, expect, it, vi } from 'vitest';
 import type { DeviceNames } from '../ros/devices';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
+import { ServiceConnectionLostError } from '../ros/types';
 import { EmulatorPane } from './EmulatorPane';
 import type { SetupFileApi, SetupMenuCommand, SetupOpenResult } from '../../electron/ipc';
 
@@ -458,6 +459,23 @@ describe('saving and loading the setup', () => {
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('sensor front を削除できません'));
     expect(screen.getByRole('region', { name: '距離センサー front' })).toBeInTheDocument();
     expect(screen.queryByRole('region', { name: 'DC モーター main' })).not.toBeInTheDocument();
+  });
+
+  it('stops a load whose connection ends, and loads again once asked', async () => {
+    const { client } = setup({ setupFiles: files() });
+    client.services.set('/device_manager/remove_device', () => {
+      throw new ServiceConnectionLostError('/device_manager/remove_device');
+    });
+
+    await menu({ type: 'sample', id: 'arm' });
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('接続が切れたため、読み込みを途中でやめました'));
+    expect(screen.queryByText('処理中…')).not.toBeInTheDocument();
+    expect(client.callService).toHaveBeenCalledTimes(1);
+
+    client.services.set('/device_manager/remove_device', () => ({ success: true, message: 'removed' }));
+    await menu({ type: 'sample', id: 'arm' });
+    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('アームロボット'));
   });
 
   it('says so when the menu names a sample it does not have', async () => {

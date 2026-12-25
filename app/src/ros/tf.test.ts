@@ -73,6 +73,17 @@ describe('applyTfMessage', () => {
     expect([...pruneStale(withGripper, 60_000).keys()]).toEqual(['gripper']);
   });
 
+  it('leaves out a transform with something that is no number, as tf2 does', () => {
+    const broken = stamped('base', 'arm_arm', 0, 0, 30);
+    const noPlace = { ...broken, transform: { ...broken.transform, translation: { x: null, y: 0 } } };
+    const noTurn = { ...broken, transform: { ...broken.transform, rotation: { x: 0, y: 0, z: null, w: 1 } } };
+
+    const tree = applyTfMessage(servo(90), { transforms: [noPlace, noTurn] }, 500);
+
+    expect(tree.get('arm_arm')).toMatchObject({ seenAt: 0 });
+    expect(tree.get('arm_arm')!.transform.yaw).toBeCloseTo(quarter, 6);
+  });
+
   it('reads frame names with or without a leading slash as the same frame', () => {
     const tree = applyTfMessage(EMPTY, message(stamped('/base', '/arm_arm', 0, 0, 0)), 0);
     expect(frameNames(tree)).toEqual(['arm_arm', 'base']);

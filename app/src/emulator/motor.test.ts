@@ -11,6 +11,10 @@ describe('advanceAngle', () => {
     expect(advanceAngle(123, 0, 1)).toBe(123);
   });
 
+  it('stays where it is while the speed is no number', () => {
+    expect(advanceAngle(123, NaN, 0.1)).toBe(123);
+  });
+
   it('wraps into the 0-360 range in both directions', () => {
     expect(advanceAngle(350, 0.5, 1)).toBeGreaterThanOrEqual(0);
     expect(advanceAngle(350, 0.5, 1)).toBeLessThan(360);
@@ -23,6 +27,7 @@ describe('describeMotion', () => {
     expect(describeMotion(0)).toBe('停止');
     expect(describeMotion(0.5)).toBe('前進');
     expect(describeMotion(-0.2)).toBe('後退');
+    expect(describeMotion(NaN)).toBe('値なし');
   });
 });
 

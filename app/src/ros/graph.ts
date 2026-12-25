@@ -18,8 +18,12 @@ export const MessageTypes = {
   string: 'std_msgs/msg/String',
 } as const;
 
+/** A float as rosbridge sends it: null where ROS has NaN or ±inf, because JSON has neither. */
+export type RosFloat = number | null;
+
+/** std_msgs/Float32; Float64 looks the same. */
 export interface Float32Message {
-  data: number;
+  data: RosFloat;
 }
 
 export interface BoolMessage {
@@ -35,29 +39,29 @@ export interface RangeMessage {
   /** 0 ULTRASOUND, 1 INFRARED. */
   radiation_type: number;
   /** Width of the cone it measures in, in radians. */
-  field_of_view: number;
-  min_range: number;
-  max_range: number;
-  range: number | null;
+  field_of_view: RosFloat;
+  min_range: RosFloat;
+  max_range: RosFloat;
+  range: RosFloat;
 }
 
 interface Vector3 {
-  x: number;
-  y: number;
-  z: number;
+  x: RosFloat;
+  y: RosFloat;
+  z: RosFloat;
 }
 
 /** sensor_msgs/Imu. Each covariance is a row-major 3×3 matrix. */
 export interface ImuMessage {
   header: { stamp: { sec: number; nanosec: number }; frame_id: string };
-  orientation: { x: number; y: number; z: number; w: number };
-  orientation_covariance: number[];
+  orientation: { x: RosFloat; y: RosFloat; z: RosFloat; w: RosFloat };
+  orientation_covariance: RosFloat[];
   /** rad/s, in the IMU's own axes. */
   angular_velocity: Vector3;
-  angular_velocity_covariance: number[];
+  angular_velocity_covariance: RosFloat[];
   /** m/s², in the IMU's own axes; at rest, only the push against gravity. */
   linear_acceleration: Vector3;
-  linear_acceleration_covariance: number[];
+  linear_acceleration_covariance: RosFloat[];
 }
 
 /**
@@ -66,15 +70,15 @@ export interface ImuMessage {
  */
 export interface LaserScanMessage {
   header: { stamp: { sec: number; nanosec: number }; frame_id: string };
-  angle_min: number;
-  angle_max: number;
-  angle_increment: number;
-  time_increment: number;
-  scan_time: number;
-  range_min: number;
-  range_max: number;
-  ranges: (number | null)[];
-  intensities: number[];
+  angle_min: RosFloat;
+  angle_max: RosFloat;
+  angle_increment: RosFloat;
+  time_increment: RosFloat;
+  scan_time: RosFloat;
+  range_min: RosFloat;
+  range_max: RosFloat;
+  ranges: RosFloat[];
+  intensities: RosFloat[];
 }
 
 /**
@@ -85,11 +89,11 @@ export interface NavSatFixMessage {
   header: { stamp: { sec: number; nanosec: number }; frame_id: string };
   /** status: -1 NO_FIX, 0 FIX, 1 SBAS_FIX, 2 GBAS_FIX. service: a bit per satellite system. */
   status: { status: number; service: number };
-  latitude: number | null;
-  longitude: number | null;
-  altitude: number | null;
+  latitude: RosFloat;
+  longitude: RosFloat;
+  altitude: RosFloat;
   /** m², row major, east-north-up. */
-  position_covariance: number[];
+  position_covariance: RosFloat[];
   /** 0 UNKNOWN, 1 APPROXIMATED, 2 DIAGONAL_KNOWN, 3 KNOWN. */
   position_covariance_type: number;
 }
@@ -99,9 +103,9 @@ export interface JointStateMessage {
   header: { stamp: { sec: number; nanosec: number }; frame_id: string };
   name: string[];
   /** rad for a joint that turns, m for one that slides. */
-  position: number[];
-  velocity: number[];
-  effort: number[];
+  position: RosFloat[];
+  velocity: RosFloat[];
+  effort: RosFloat[];
 }
 
 /** nav_msgs/Odometry: where a base thinks it is (pose, in frame_id) and how it moves (twist, in child_frame_id). */
@@ -110,20 +114,20 @@ export interface OdometryMessage {
   child_frame_id: string;
   pose: {
     pose: {
-      position: { x: number; y: number; z: number };
-      orientation: { x: number; y: number; z: number; w: number };
+      position: { x: RosFloat; y: RosFloat; z: RosFloat };
+      orientation: { x: RosFloat; y: RosFloat; z: RosFloat; w: RosFloat };
     };
-    covariance: number[];
+    covariance: RosFloat[];
   };
-  twist: { twist: TwistMessage; covariance: number[] };
+  twist: { twist: TwistMessage; covariance: RosFloat[] };
 }
 
 /** std_msgs/ColorRGBA: each channel from 0 to 1. */
 export interface ColorRGBAMessage {
-  r: number;
-  g: number;
-  b: number;
-  a: number;
+  r: RosFloat;
+  g: RosFloat;
+  b: RosFloat;
+  a: RosFloat;
 }
 
 export interface StringMessage {
@@ -131,8 +135,8 @@ export interface StringMessage {
 }
 
 export interface TwistMessage {
-  linear: { x: number; y: number; z: number };
-  angular: { x: number; y: number; z: number };
+  linear: { x: RosFloat; y: RosFloat; z: RosFloat };
+  angular: { x: RosFloat; y: RosFloat; z: RosFloat };
 }
 
 export const ROSBRIDGE_URL = 'ws://localhost:9090';

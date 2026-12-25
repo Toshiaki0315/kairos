@@ -1,3 +1,6 @@
+import type { RosFloat } from './graph';
+import { orNaN } from './numbers';
+
 /**
  * Coordinate frames as tf2 publishes them on /tf, reduced to the plane: KaiRos devices lie on
  * a table, so a transform is a shift (x, y) and a turn about the z axis (yaw).
@@ -35,8 +38,8 @@ export interface TfMessage {
     header: { frame_id: string };
     child_frame_id: string;
     transform: {
-      translation: { x: number; y: number };
-      rotation: { x: number; y: number; z: number; w: number };
+      translation: { x: RosFloat; y: RosFloat };
+      rotation: { x: RosFloat; y: RosFloat; z: RosFloat; w: RosFloat };
     };
   }[];
 }
@@ -69,15 +72,20 @@ export function invert(t: Transform2D): Transform2D {
 const frameId = (name: string) => name.replace(/^\/+/, '');
 
 /** The turn about z in a quaternion. */
-const yawOf = (q: { x: number; y: number; z: number; w: number }) =>
-  Math.atan2(2 * (q.w * q.z + q.x * q.y), 1 - 2 * (q.y * q.y + q.z * q.z));
+function yawOf(q: TfMessage['transforms'][number]['transform']['rotation']): number {
+  const [x, y, z, w] = [orNaN(q.x), orNaN(q.y), orNaN(q.z), orNaN(q.w)];
+  return Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z));
+}
 
+/** Like tf2, it leaves out a transform with something in it that is no number. */
 export function applyTfMessage(tree: TfTree, message: TfMessage, now: number, fixed = false): TfTree {
   const next = new Map(tree);
   for (const { header, child_frame_id, transform } of message.transforms) {
+    const placed = { x: orNaN(transform.translation.x), y: orNaN(transform.translation.y), yaw: yawOf(transform.rotation) };
+    if (!Object.values(placed).every(Number.isFinite)) continue;
     next.set(frameId(child_frame_id), {
       parent: frameId(header.frame_id),
-      transform: { x: transform.translation.x, y: transform.translation.y, yaw: yawOf(transform.rotation) },
+      transform: placed,
       seenAt: now,
       fixed,
     });

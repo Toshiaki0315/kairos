@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { deviceNode, imuTopic } from '../ros/devices';
-import { MessageTypes, type ImuMessage } from '../ros/graph';
+import { MessageTypes, type ImuMessage, type RosFloat } from '../ros/graph';
 import { rpyFromQuaternion } from '../ros/quaternion';
+import { fixed, orNaN } from '../ros/numbers';
 import type { RosClient } from '../ros/types';
 import { RemapEditor } from './RemapEditor';
 import { useDeviceTopic } from './useDeviceTopic';
@@ -51,8 +52,8 @@ function AngleSlider({ client, node, device, angle, connected, onError }: AngleS
   );
 }
 
-const xyz = (v: { x: number; y: number; z: number }, digits: number) =>
-  `x ${v.x.toFixed(digits)}・y ${v.y.toFixed(digits)}・z ${v.z.toFixed(digits)}`;
+const xyz = (v: { x: RosFloat; y: RosFloat; z: RosFloat }, digits: number) =>
+  `x ${fixed(v.x, digits)}・y ${fixed(v.y, digits)}・z ${fixed(v.z, digits)}`;
 
 /**
  * One virtual IMU (/imus/<name>). The sliders set the attitude it turns to; the card shows the
@@ -72,8 +73,8 @@ export function ImuCard({ client, name, connected, onError, onRemove }: ImuCardP
     [client, topic],
   );
 
-  const attitude = message && rpyFromQuaternion(message.orientation);
   const q = message?.orientation;
+  const attitude = q ? rpyFromQuaternion({ x: orNaN(q.x), y: orNaN(q.y), z: orNaN(q.z), w: orNaN(q.w) }) : null;
 
   return (
     <section className="device" aria-label={device}>
@@ -101,13 +102,13 @@ export function ImuCard({ client, name, connected, onError, onRemove }: ImuCardP
         <strong data-testid={`imu-attitude-${name}`}>
           {attitude === null
             ? '—'
-            : `ロール ${attitude.roll.toFixed(1)}°・ピッチ ${attitude.pitch.toFixed(1)}°・ヨー ${attitude.yaw.toFixed(1)}°`}
+            : `ロール ${fixed(attitude.roll, 1, '°')}・ピッチ ${fixed(attitude.pitch, 1, '°')}・ヨー ${fixed(attitude.yaw, 1, '°')}`}
         </strong>
       </p>
       {message && q && (
         <>
           <p className="reading range-how" data-testid={`imu-orientation-${name}`}>
-            向き（クォータニオン） x {q.x.toFixed(4)}・y {q.y.toFixed(4)}・z {q.z.toFixed(4)}・w {q.w.toFixed(4)}
+            向き（クォータニオン） {xyz(q, 4)}・w {fixed(q.w, 4)}
           </p>
           <p className="reading range-how" data-testid={`imu-angular-${name}`}>
             角速度 {xyz(message.angular_velocity, 2)} rad/s
@@ -116,9 +117,9 @@ export function ImuCard({ client, name, connected, onError, onRemove }: ImuCardP
             加速度 {xyz(message.linear_acceleration, 2)} m/s²
           </p>
           <p className="reading range-how" data-testid={`imu-covariance-${name}`}>
-            共分散（対角） 向き {message.orientation_covariance[0].toFixed(4)}・角速度{' '}
-            {message.angular_velocity_covariance[0].toFixed(4)}・加速度{' '}
-            {message.linear_acceleration_covariance[0].toFixed(4)}・座標系 <code>{message.header.frame_id}</code>
+            共分散（対角） 向き {fixed(message.orientation_covariance[0], 4)}・角速度{' '}
+            {fixed(message.angular_velocity_covariance[0], 4)}・加速度{' '}
+            {fixed(message.linear_acceleration_covariance[0], 4)}・座標系 <code>{message.header.frame_id}</code>
           </p>
         </>
       )}

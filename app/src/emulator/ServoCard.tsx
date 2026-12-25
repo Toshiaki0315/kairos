@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { deviceNode, servoPositionTopic, servoTopic } from '../ros/devices';
 import { MessageTypes, type Float32Message } from '../ros/graph';
+import { fixed, orNaN } from '../ros/numbers';
 import type { RosClient } from '../ros/types';
 import { RemapEditor } from './RemapEditor';
 import { useDeviceTopic } from './useDeviceTopic';
@@ -30,13 +31,13 @@ export function ServoCard({ client, name, connected, onError, onRemove }: ServoC
   const command = input?.topic === topic ? input.value : null;
   const outOfRange = command !== null && (command < MIN_ANGLE || command > MAX_ANGLE);
   const [position, setPosition] = useState<number | null>(null);
-  // Until the servo reports, draw the arm where a servo starts.
-  const angle = position ?? START_ANGLE;
+  // Until the servo reports an angle, draw the arm where a servo starts.
+  const angle = position === null || Number.isNaN(position) ? START_ANGLE : position;
 
   useEffect(
     () =>
       client.subscribe<Float32Message>(topic, MessageTypes.float32, (message) =>
-        setInput({ topic, value: message.data }),
+        setInput({ topic, value: orNaN(message.data) }),
       ),
     [client, topic],
   );
@@ -44,7 +45,7 @@ export function ServoCard({ client, name, connected, onError, onRemove }: ServoC
   useEffect(
     () =>
       client.subscribe<Float32Message>(servoPositionTopic(name), MessageTypes.float32, (message) =>
-        setPosition(message.data),
+        setPosition(orNaN(message.data)),
       ),
     [client, name],
   );
@@ -68,10 +69,10 @@ export function ServoCard({ client, name, connected, onError, onRemove }: ServoC
         </svg>
         <div>
           <p data-testid="servo-command" className="reading">
-            指令: {command === null ? '—' : `${command.toFixed(1)}°${outOfRange ? '（範囲外）' : ''}`}
+            指令: {command === null ? '—' : `${fixed(command, 1, '°')}${outOfRange ? '（範囲外）' : ''}`}
           </p>
           <p data-testid="servo-angle" className="reading">
-            実際の角度: {position === null ? '—' : `${position.toFixed(0)}°`}
+            実際の角度: {position === null ? '—' : fixed(position, 0, '°')}
           </p>
         </div>
       </div>

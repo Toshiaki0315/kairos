@@ -1,4 +1,5 @@
 import type { OdometryMessage } from '../ros/graph';
+import { orNaN } from '../ros/numbers';
 
 /**
  * The room the diff drives run in (/world) as the app shows it: its pillars, and what each base
@@ -25,9 +26,11 @@ export interface Pose {
   yaw: number;
 }
 
-/** Where a nav_msgs/Odometry message has its base. */
-export function poseOf({ pose: { pose } }: OdometryMessage): Pose {
-  return { x: pose.position.x, y: pose.position.y, yaw: 2 * Math.atan2(pose.orientation.z, pose.orientation.w) };
+/** Where a nav_msgs/Odometry message has its base, or null when some of that is no number. */
+export function poseOf({ pose: { pose } }: OdometryMessage): Pose | null {
+  const [x, y] = [orNaN(pose.position.x), orNaN(pose.position.y)];
+  const yaw = 2 * Math.atan2(orNaN(pose.orientation.z), orNaN(pose.orientation.w));
+  return [x, y, yaw].every(Number.isFinite) ? { x, y, yaw } : null;
 }
 
 /** Reads the `pillars` parameter: one "x, y, radius" each. */

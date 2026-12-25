@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { deviceNode, type HardwareKind } from '../ros/devices';
 import { MessageTypes, type Float32Message } from '../ros/graph';
+import { fixed, orNaN } from '../ros/numbers';
 import type { RosClient } from '../ros/types';
 import { RemapEditor } from './RemapEditor';
 import { useDeviceTopic } from './useDeviceTopic';
@@ -57,7 +58,7 @@ export function ScalarSensorCard({
   useEffect(
     () =>
       client.subscribe<Float32Message>(topic, MessageTypes.float32, (message) =>
-        setReading({ topic, value: message.data }),
+        setReading({ topic, value: orNaN(message.data) }),
       ),
     [client, topic],
   );
@@ -90,7 +91,7 @@ export function ScalarSensorCard({
       <p className="reading">
         受信値:{' '}
         <strong data-testid={`measured-${parameter}-${name}`}>
-          {measured === null ? '—' : `${measured.toFixed(sensor.readingDigits)} ${unit}`}
+          {measured === null ? '—' : fixed(measured, sensor.readingDigits, ` ${unit}`)}
         </strong>
       </p>
       <RemapEditor device={device} role="出力トピック" topic={topic} connected={connected} onApply={remap} />

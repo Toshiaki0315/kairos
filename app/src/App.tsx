@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react';
+import { ErrorBoundary } from './ErrorBoundary';
 import { ContainerHeader } from './container/ContainerHeader';
 import type { AppMode } from './container/ModeSwitch';
 import { DropHint } from './emulator/DropHint';
@@ -38,33 +39,39 @@ export function App() {
     <div className="app">
       <ContainerHeader rosState={rosState} graph={graph} mode={mode} onModeChange={changeMode} />
       {mode === 'mission' && (
-        <MissionPanel client={client} graph={graph} serviceCalls={serviceCalls} tests={tests} onOpenSample={openSample} />
+        <ErrorBoundary part="ミッション">
+          <MissionPanel client={client} graph={graph} serviceCalls={serviceCalls} tests={tests} onOpenSample={openSample} />
+        </ErrorBoundary>
       )}
       <main className="panes">
         <section className="pane">
           <h2>Emulator</h2>
-          <EmulatorPane
-            client={client}
-            connectionState={rosState}
-            devices={devices}
-            controllerRunning={nodeNames ? hasSafetyController(nodeNames) : false}
-            worldRunning={nodeNames ? hasWorld(nodeNames) : false}
-            senders={graph?.senders}
-            controllerInputs={controllerInputs}
-            setupFiles={setupCommands.api}
-            onDevicesChanged={() => void refresh()}
-          />
+          <ErrorBoundary part="Emulator">
+            <EmulatorPane
+              client={client}
+              connectionState={rosState}
+              devices={devices}
+              controllerRunning={nodeNames ? hasSafetyController(nodeNames) : false}
+              worldRunning={nodeNames ? hasWorld(nodeNames) : false}
+              senders={graph?.senders}
+              controllerInputs={controllerInputs}
+              setupFiles={setupCommands.api}
+              onDevicesChanged={() => void refresh()}
+            />
+          </ErrorBoundary>
         </section>
         <section className="pane visualizer-pane">
           <h2>Visualizer</h2>
-          <VisualizerPane
-            client={client}
-            graph={graph}
-            connected={rosState === 'connected'}
-            onRewired={() => void refresh()}
-            onServiceCalled={(call) => setServiceCalls((calls) => [...calls, call])}
-            onTested={(test) => setTests((before) => [...before, test])}
-          />
+          <ErrorBoundary part="Visualizer">
+            <VisualizerPane
+              client={client}
+              graph={graph}
+              connected={rosState === 'connected'}
+              onRewired={() => void refresh()}
+              onServiceCalled={(call) => setServiceCalls((calls) => [...calls, call])}
+              onTested={(test) => setTests((before) => [...before, test])}
+            />
+          </ErrorBoundary>
         </section>
       </main>
       {setupCommands.api && <DropHint />}

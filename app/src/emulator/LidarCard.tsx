@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { deviceNode, lidarTopic } from '../ros/devices';
 import { MessageTypes, type LaserScanMessage } from '../ros/graph';
+import { fixed, orNaN } from '../ros/numbers';
 import type { RosClient } from '../ros/types';
 import { SensorImperfections } from './ImperfectionSliders';
 import { MountEditor, useMount } from './MountEditor';
@@ -25,19 +26,23 @@ const NO_BASES: readonly string[] = [];
 /** Half the drawing's width, in its own units; range_max reaches the edge. */
 const RADIUS = 100;
 
-/** Where each beam ended, in the drawing: forward (+x) is up and left (+y) is left. */
+/**
+ * Where each beam ended, in the drawing: forward (+x) is up and left (+y) is left. There are no
+ * points when what it takes to place them is no number.
+ */
 function scanPoints(scan: LaserScanMessage): { x: number; y: number }[] {
-  const scale = RADIUS / scan.range_max;
+  const [scale, first, step] = [RADIUS / orNaN(scan.range_max), orNaN(scan.angle_min), orNaN(scan.angle_increment)];
+  if (![scale, first, step].every(Number.isFinite)) return [];
   return scan.ranges.flatMap((range, i) => {
     if (range === null) return [];
-    const angle = scan.angle_min + i * scan.angle_increment;
+    const angle = first + i * step;
     return [{ x: -range * Math.sin(angle) * scale, y: -range * Math.cos(angle) * scale }];
   });
 }
 
 /** The range of the beam nearest straight ahead (0 rad), or undefined when no beam points there. */
 function frontRange(scan: LaserScanMessage): number | null | undefined {
-  const index = Math.round((0 - scan.angle_min) / scan.angle_increment);
+  const index = Math.round((0 - orNaN(scan.angle_min)) / orNaN(scan.angle_increment));
   return scan.ranges[index];
 }
 
@@ -131,7 +136,7 @@ export function LidarCard({ client, name, connected, bases = NO_BASES, worldRunn
       <p className="reading range-how" data-testid={`lidar-summary-${name}`}>
         {scan === null
           ? '—'
-          : `${scan.ranges.length} 本・角度の刻み ${((scan.angle_increment * 180) / Math.PI).toFixed(2)}°（${scan.angle_increment.toFixed(4)} rad）・測れる距離 ${scan.range_min.toFixed(2)}〜${scan.range_max.toFixed(2)} m・範囲外 ${outOfRange} 本（null）・座標系 ${scan.header.frame_id}`}
+          : `${scan.ranges.length} 本・角度の刻み ${fixed((orNaN(scan.angle_increment) * 180) / Math.PI, 2, '°')}（${fixed(scan.angle_increment, 4, ' rad')}）・測れる距離 ${fixed(scan.range_min, 2)}〜${fixed(scan.range_max, 2, ' m')}・範囲外 ${outOfRange} 本（null）・座標系 ${scan.header.frame_id}`}
       </p>
       <p className="device-note">
         {mount === ''

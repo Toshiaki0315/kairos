@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { deviceNode, gpsTopic } from '../ros/devices';
 import { MessageTypes, type NavSatFixMessage } from '../ros/graph';
+import { fixed, orNaN } from '../ros/numbers';
 import type { RosClient } from '../ros/types';
 import { RemapEditor } from './RemapEditor';
 import { useDeviceTopic } from './useDeviceTopic';
@@ -51,9 +52,9 @@ type Field = (typeof FIELDS)[number]['parameter'];
 function certainty(fix: NavSatFixMessage): string {
   const type = COVARIANCE_TYPES[fix.position_covariance_type] ?? String(fix.position_covariance_type);
   if (fix.position_covariance_type === 0) return `分からない（${type}）`;
-  const across = Math.sqrt(fix.position_covariance[0]);
-  const up = Math.sqrt(fix.position_covariance[8]);
-  return `水平 ±${across.toFixed(2)} m・垂直 ±${up.toFixed(2)} m（${type}）`;
+  const across = Math.sqrt(orNaN(fix.position_covariance[0]));
+  const up = Math.sqrt(orNaN(fix.position_covariance[8]));
+  return `水平 ±${fixed(across, 2, ' m')}・垂直 ±${fixed(up, 2, ' m')}（${type}）`;
 }
 
 /**
@@ -162,7 +163,7 @@ export function GpsCard({ client, name, connected, onError, onRemove }: GpsCardP
           <p className="reading range-how" data-testid={`gps-position-${name}`}>
             {fix.latitude === null || fix.longitude === null
               ? '位置なし（NaN → null）'
-              : `緯度 ${fix.latitude.toFixed(6)}°・経度 ${fix.longitude.toFixed(6)}°・高度 ${fix.altitude === null ? '—' : fix.altitude.toFixed(1)} m`}
+              : `緯度 ${fix.latitude.toFixed(6)}°・経度 ${fix.longitude.toFixed(6)}°・高度 ${fixed(fix.altitude, 1, ' m')}`}
           </p>
           <p className="reading range-how" data-testid={`gps-certainty-${name}`}>
             位置の確かさ {certainty(fix)}・座標系 <code>{fix.header.frame_id}</code>

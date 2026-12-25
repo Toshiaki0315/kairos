@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { MessageTypes, SAFETY_CONTROLLER_NODE, type RangeMessage } from '../ros/graph';
+import { MessageTypes, SAFETY_CONTROLLER_NODE, type Float32Message, type RangeMessage } from '../ros/graph';
+import { fixed } from '../ros/numbers';
 import type { RosClient } from '../ros/types';
 import { errorMessage } from './errors';
 import { useNumberParameter } from './useNumberParameter';
@@ -27,7 +28,7 @@ export interface SensorInput {
   type: string;
 }
 
-/** The latest reading on a sensor topic: what came, in cm (null when out of range), and when. */
+/** The latest reading on a sensor topic: what came, in cm (null when out of range or no number), and when. */
 interface Reading {
   shown: string;
   cm: number | null;
@@ -40,8 +41,8 @@ function readingOf(type: string, message: unknown): Omit<Reading, 'receivedAt'> 
     // rosbridge sends ±inf as null: out of range, nearer or farther cannot be told.
     return range === null ? { shown: '範囲外', cm: null } : { shown: `${range.toFixed(3)} m → ${(range * 100).toFixed(1)} cm`, cm: range * 100 };
   }
-  const data = (message as { data: number }).data;
-  return { shown: `${data.toFixed(1)} cm`, cm: data };
+  const data = (message as Float32Message).data;
+  return { shown: fixed(data, 1, ' cm'), cm: data };
 }
 
 export interface SafetyControllerCardProps {

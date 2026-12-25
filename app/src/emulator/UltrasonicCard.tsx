@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { deviceNode, ultrasonicTopic } from '../ros/devices';
 import { MessageTypes, type RangeMessage } from '../ros/graph';
+import { fixed, orNaN } from '../ros/numbers';
 import type { RosClient } from '../ros/types';
 import { SensorImperfections } from './ImperfectionSliders';
 import { MountAngle, MountEditor, useMount } from './MountEditor';
@@ -25,7 +26,7 @@ export interface UltrasonicCardProps {
   onRemove: () => void;
 }
 
-const degrees = (radians: number) => `${((radians * 180) / Math.PI).toFixed(0)}°`;
+const degrees = (radians: number) => fixed((radians * 180) / Math.PI, 0, '°');
 
 /**
  * One virtual ultrasonic sensor (/ultrasonics/<name>). The slider sets how far the obstacle is;
@@ -89,7 +90,7 @@ export function UltrasonicCard({ client, name, connected, bases = NO_BASES, worl
       {message && (
         <p className="reading range-how" data-testid={`ultrasonic-how-${name}`}>
           {RADIATION[message.radiation_type] ?? `radiation_type ${message.radiation_type}`}・測れる範囲{' '}
-          {message.min_range.toFixed(2)}〜{message.max_range.toFixed(2)} m・広がり {degrees(message.field_of_view)}・座標系{' '}
+          {fixed(message.min_range, 2)}〜{fixed(message.max_range, 2, ' m')}・広がり {degrees(orNaN(message.field_of_view))}・座標系{' '}
           <code>{message.header.frame_id}</code>
         </p>
       )}

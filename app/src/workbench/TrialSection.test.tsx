@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NodeRunnerApi } from '../../electron/ipc';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
 import { serveGraph } from '../ros/testing/serveGraph';
-import { codeMark } from './nodeScripts';
+import { codeMark, MAX_CODE_BYTES, SCRIPTS_STORAGE_KEY, serializeScripts } from './nodeScripts';
 import { STARTER_CODE } from './nodeTemplates';
 import { fakeNodeRunner } from './testing/fakeNodeRunner';
 import { useNodeScripts } from './useNodeScripts';
@@ -403,6 +403,20 @@ describe('the trial section of WorldPanel', () => {
 
       expect(section().getByRole('status')).toHaveTextContent('my_node が、車体が走り出す前に終わりました（終了コード 1: SyntaxError: invalid syntax）');
       expect(button('試験を始める')).toBeEnabled();
+    });
+
+    it('does not begin with a node whose code is too long to run, and says so', () => {
+      const code = 'x'.repeat(MAX_CODE_BYTES + 1);
+      localStorage.setItem(SCRIPTS_STORAGE_KEY, serializeScripts([{ id: '1', name: 'huge', code }, { id: '2', name: 'small', code: 'pass' }]));
+      withNode();
+
+      choose('動かすもの', '1');
+      expect(button('試験を始める')).toBeDisabled();
+      expect(section().getByText(/コードが長すぎて実行できません/)).toBeInTheDocument();
+
+      choose('動かすもの', '2');
+      expect(button('試験を始める')).toBeEnabled();
+      expect(section().queryByText(/長すぎて/)).toBeNull();
     });
 
     it('does not offer to vary what only the safety controller goes by', () => {

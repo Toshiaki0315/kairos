@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { ConsoleOutcome, NodeRunnerApi } from '../../electron/ipc';
 import { errorMessage } from '../emulator/errors';
 import { appendOutput, describeOutcome } from './console';
-import { codeMark, parseScripts, SCRIPTS_STORAGE_KEY, serializeScripts, type NodeScript } from './nodeScripts';
+import { canRunCode, codeMark, parseScripts, SCRIPTS_STORAGE_KEY, serializeScripts, type NodeScript } from './nodeScripts';
 import type { NodeEnd, TrialNode } from './TrialRunner';
 
 /** What a script is doing right now; not saved. */
@@ -23,6 +23,8 @@ export interface NodeScripts {
   isAvailable: boolean;
   scripts: readonly NodeScript[];
   change: (change: (scripts: readonly NodeScript[]) => NodeScript[]) => void;
+  /** Whether the scripts, as they are now, will be there the next time. */
+  isSaved: boolean;
   /** By the id of the script; one that never ran is not in there. */
   runs: Readonly<Record<string, ScriptRun>>;
   start: (script: NodeScript) => void;
@@ -56,12 +58,25 @@ function loadScripts(): NodeScript[] {
   }
 }
 
+/** Returns whether it worked: storage may be full or unavailable. */
+function saveScripts(scripts: readonly NodeScript[]): boolean {
+  try {
+    localStorage.setItem(SCRIPTS_STORAGE_KEY, serializeScripts(scripts));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The nodes of the learner's own and what they are doing: for the tab they are written in, and
  * for the trials that run them. What was written is kept between sessions.
  */
 export function useNodeScripts(api: NodeRunnerApi | undefined): NodeScripts {
   const [scripts, setScripts] = useState<readonly NodeScript[]>(loadScripts);
+  // Two changes can come before the next render: the second builds on the first.
+  const latest = useRef(scripts);
+  const [isSaved, setIsSaved] = useState(true);
   const [runs, setRuns] = useState<Record<string, ScriptRun>>({});
   const [claimedId, setClaimedId] = useState<string | null>(null);
   // By the node's name, as that is what its output comes with.
@@ -71,13 +86,11 @@ export function useNodeScripts(api: NodeRunnerApi | undefined): NodeScripts {
   const patchRun = (id: string, change: (run: ScriptRun) => ScriptRun) =>
     setRuns((prev) => ({ ...prev, [id]: change(prev[id] ?? IDLE) }));
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(SCRIPTS_STORAGE_KEY, serializeScripts(scripts));
-    } catch {
-      // Storage may be full or unavailable; the scripts then last for this session only.
-    }
-  }, [scripts]);
+  const change = (next: (scripts: readonly NodeScript[]) => NodeScript[]) => {
+    latest.current = next(latest.current);
+    setScripts(latest.current);
+    setIsSaved(saveScripts(latest.current));
+  };
 
   useEffect(() => {
     if (!api) return;
@@ -145,7 +158,7 @@ export function useNodeScripts(api: NodeRunnerApi | undefined): NodeScripts {
 
   const claim = (id: string): ClaimedNode | null => {
     const script = scripts.find((s) => s.id === id);
-    if (!api || !script || script.code.trim() === '') return null;
+    if (!api || !script || !canRunCode(script.code)) return null;
     setClaimedId(id);
     return {
       name: script.name,
@@ -159,7 +172,8 @@ export function useNodeScripts(api: NodeRunnerApi | undefined): NodeScripts {
   return {
     isAvailable: api !== undefined,
     scripts,
-    change: setScripts,
+    change,
+    isSaved,
     runs,
     start: (script) => void launch(script),
     stop: (script) => interrupt(script.name),

@@ -1,10 +1,14 @@
 import { describe, expect, it } from 'vitest';
+import { MAX_CODE_BYTES as RUNNER_LIMIT } from '../../electron/nodes/PythonNodeRunner';
 import {
+  MAX_CODE_BYTES,
   MAX_SCRIPTS,
   addFile,
   addScript,
+  canRunCode,
   codeMark,
   defaultScripts,
+  lengthProblem,
   nameProblem,
   parseScripts,
   removeScript,
@@ -147,23 +151,54 @@ describe('parseScripts / serializeScripts', () => {
     expect(parseScripts(stored)).toEqual(defaultScripts());
   });
 
-  it('drops entries that are not scripts, have a bad name, repeat a name or an id, or are too long', () => {
+  it('drops entries that are not scripts, have a bad name, or repeat a name or an id', () => {
     const stored = JSON.stringify([
       script('a', 'one'),
       { id: 'b', name: 'two' },
       script('c', 'Bad Name'),
       script('d', 'one'),
       script('a', 'three'),
-      script('e', 'huge', 'x'.repeat(70_000)),
       'text',
       script('f', 'four'),
     ]);
     expect(parseScripts(stored).map((s) => s.name)).toEqual(['one', 'four']);
   });
 
+  it('keeps a script that is too long to run: it can still be shortened or saved to a file', () => {
+    const scripts = [script('a', 'huge', 'x'.repeat(MAX_CODE_BYTES + 1)), script('b', 'small')];
+    expect(parseScripts(serializeScripts(scripts))).toEqual(scripts);
+  });
+
   it('keeps at most the limit', () => {
     const many = Array.from({ length: MAX_SCRIPTS + 5 }, (_, i) => script(`id${i}`, `node_${i}`));
     expect(parseScripts(JSON.stringify(many))).toHaveLength(MAX_SCRIPTS);
+  });
+});
+
+describe('lengthProblem / canRunCode', () => {
+  it('has the limit of what runs the code', () => {
+    expect(MAX_CODE_BYTES).toBe(RUNNER_LIMIT);
+  });
+
+  it('accepts code up to the limit', () => {
+    const fits = 'x'.repeat(MAX_CODE_BYTES);
+    expect(lengthProblem(fits)).toBeNull();
+    expect(canRunCode(fits)).toBe(true);
+  });
+
+  it('says how long code beyond the limit is, never as if it were within it', () => {
+    const over = 'x'.repeat(MAX_CODE_BYTES + 1);
+    expect(lengthProblem(over)).toBe('コードが長すぎて実行できません（いま 64.1 KiB。64 KiB まで）');
+    expect(canRunCode(over)).toBe(false);
+  });
+
+  it('counts bytes, as the runner does', () => {
+    expect(lengthProblem('あ'.repeat(MAX_CODE_BYTES / 2))).toContain('いま 96 KiB');
+  });
+
+  it('does not run code with nothing in it', () => {
+    expect(canRunCode(' \n')).toBe(false);
+    expect(lengthProblem(' \n')).toBeNull();
   });
 });
 

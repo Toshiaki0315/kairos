@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { TrialFileApi } from '../../electron/ipc';
 import { errorMessage } from '../emulator/errors';
+import { canRunCode, lengthProblem } from './nodeScripts';
 import { SweepResult } from './SweepResult';
 import { SWEEPS, sweepCsv, sweepValues, type SweepParameter } from './sweep';
 import {
@@ -105,10 +106,11 @@ export function TrialSection({ trials: { trials, sweep, isRunning, start, startS
   // What can be varied belongs to the safety controller, which a node of one's own replaces.
   const parameter = node === null ? varied : null;
   const base = picked !== null && bases.includes(picked) ? picked : bases[0];
-  const isValid = (node === null || node.code.trim() !== '') && FIELDS.every(({ key, min, max }) => {
+  const isValid = (node === null || canRunCode(node.code)) && FIELDS.every(({ key, min, max }) => {
     const value = Number(drafts[key]);
     return drafts[key].trim() !== '' && value >= min && value <= max && (key !== 'count' || Number.isInteger(value));
   });
+  const tooLong = node === null ? null : lengthProblem(node.code);
   const draft = parameter === null ? null : sweepDrafts[parameter];
   const values = parameter === null || draft === null ? null : sweepValues(parameter, numberOf(draft.from), numberOf(draft.to), numberOf(draft.step));
   const runs = (values?.length ?? 0) * Number(drafts.count);
@@ -266,6 +268,7 @@ export function TrialSection({ trials: { trials, sweep, isRunning, start, startS
       {node !== null && !isRunning && (
         <p className="device-note">「ノード作成」の {node.name} を、1 回ごとに起動し直して走らせる。ほかに車体へ指令を送るノードがあるときは始められない。</p>
       )}
+      {tooLong && !isRunning && <p className="device-note trial-reason">{node?.name}: {tooLong}</p>}
       {parameter !== null && !isRunning && (
         <p className="device-note">
           {values === null

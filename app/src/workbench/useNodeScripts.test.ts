@@ -2,7 +2,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { NodeRunnerApi } from '../../electron/ipc';
-import { codeMark, updateScript } from './nodeScripts';
+import { codeMark, MAX_CODE_BYTES, parseScripts, SCRIPTS_STORAGE_KEY, updateScript } from './nodeScripts';
 import { STARTER_CODE } from './nodeTemplates';
 import { fakeNodeRunner } from './testing/fakeNodeRunner';
 import type { NodeEnd } from './TrialRunner';
@@ -21,6 +21,21 @@ function setup() {
   act(() => void (node = result.current.claim(result.current.scripts[0].id)!));
   return { ...runner, result, node };
 }
+
+describe('the nodes kept between sessions', () => {
+  it('are not written over by opening them, only by a change', () => {
+    localStorage.setItem(SCRIPTS_STORAGE_KEY, '{ from a newer version');
+    const { result } = renderHook(() => useNodeScripts(fakeNodeRunner().api));
+    expect(localStorage.getItem(SCRIPTS_STORAGE_KEY)).toBe('{ from a newer version');
+
+    act(() => {
+      result.current.change((scripts) => updateScript(scripts, scripts[0].id, { name: 'mine' }));
+      result.current.change((scripts) => updateScript(scripts, scripts[0].id, { code: 'pass' }));
+    });
+    expect(parseScripts(localStorage.getItem(SCRIPTS_STORAGE_KEY))).toMatchObject([{ name: 'mine', code: 'pass' }]);
+    expect(result.current.scripts).toMatchObject([{ name: 'mine', code: 'pass' }]);
+  });
+});
 
 describe('a node claimed for a trial', () => {
   it('goes by its name and the mark of its code, and is the claimed one until it is released', () => {
@@ -92,13 +107,15 @@ describe('a node claimed for a trial', () => {
     expect(api.stop).not.toHaveBeenCalled();
   });
 
-  it('is none without the app, without code, or when there is no such node', () => {
+  it('is none without the app, without code that can run, or when there is no such node', () => {
     const { result } = renderHook(() => useNodeScripts(undefined as NodeRunnerApi | undefined));
     expect(result.current.claim(result.current.scripts[0].id)).toBeNull();
 
     const { result: other } = renderHook(() => useNodeScripts(fakeNodeRunner().api));
     expect(other.current.claim('gone')).toBeNull();
     act(() => other.current.change((scripts) => updateScript(scripts, scripts[0].id, { code: ' \n' })));
+    expect(other.current.claim(other.current.scripts[0].id)).toBeNull();
+    act(() => other.current.change((scripts) => updateScript(scripts, scripts[0].id, { code: 'x'.repeat(MAX_CODE_BYTES + 1) })));
     expect(other.current.claim(other.current.scripts[0].id)).toBeNull();
   });
 });

@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { NodeFileApi } from '../../electron/ipc';
 import { errorMessage } from '../emulator/errors';
 import { CodeEditor } from './CodeEditor';
-import { addFile, addScript, codeMark, MAX_SCRIPTS, nameProblem, removeScript, updateScript } from './nodeScripts';
+import { addFile, addScript, canRunCode, codeMark, lengthProblem, MAX_SCRIPTS, nameProblem, removeScript, updateScript } from './nodeScripts';
 import { NODE_TEMPLATES, templateById } from './nodeTemplates';
 import { IDLE, type NodeScripts } from './useNodeScripts';
 
@@ -62,7 +62,8 @@ export function NodeEditorPanel({ nodes, connected, files }: NodeEditorPanelProp
 
   const shownName = nameDraft ?? selected.name;
   const problem = nameProblem(scripts, selected.id, shownName);
-  const canRun = nodes.isAvailable && connected && !isLocked && problem === null && selected.code.trim() !== '';
+  const canRun = nodes.isAvailable && connected && !isLocked && problem === null && canRunCode(selected.code);
+  const tooLong = lengthProblem(selected.code);
 
   const select = (id: string) => {
     setSelectedId(id);
@@ -227,7 +228,13 @@ export function NodeEditorPanel({ nodes, connected, files }: NodeEditorPanelProp
         </button>
         <span title="コードが違えば、この印も変わる。繰り返し試験の結果に、どのコードのものかを残す">コード {codeMark(selected.code)}</span>
         {problem && <span className="node-editor-problem">{problem}</span>}
+        {tooLong && <span className="node-editor-problem">{tooLong}</span>}
       </div>
+      {!nodes.isSaved && (
+        <p role="alert" className="error-message">
+          書いたノードを、次に開いたときのために残せませんでした。アプリを閉じると消えるので、ファイルに保存してください。
+        </p>
+      )}
       {fileNote && (
         <p role={fileNote.failed ? 'alert' : undefined} className={fileNote.failed ? 'error-message' : 'console-notice'}>
           {fileNote.text}

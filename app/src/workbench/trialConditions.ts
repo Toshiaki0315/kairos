@@ -4,6 +4,9 @@ import { fetchRosGraph } from '../ros/rosGraph';
 import type { RosClient } from '../ros/types';
 import { CONDITION_NAMES, type Condition, type SensorFacts, type TrialFacts } from './trial';
 
+/** An ultrasonic and a LiDAR can have the same name, and conditions are told apart by theirs. */
+const SENSOR_KINDS: Record<SensorFacts['kind'], string> = { ultrasonic: '超音波', lidar: 'LiDAR' };
+
 export interface TrialConditions {
   /** To go with the results, and to notice when something is set differently. */
   conditions: Condition[];
@@ -60,7 +63,7 @@ export async function readConditions(client: RosClient, base: string): Promise<T
       return other;
     }
   };
-  const sensor = async (kind: 'ultrasonic' | 'lidar', name: string): Promise<{ condition: Condition; facts: SensorFacts } | null> => {
+  const sensor = async (kind: SensorFacts['kind'], name: string): Promise<{ condition: Condition; facts: SensorFacts } | null> => {
     const node = deviceNode(kind, name);
     if ((await client.getParameter(node, 'mount')) !== base) return null;
     const [delay, noise, dropout, duration, reading] = await Promise.all([
@@ -77,7 +80,7 @@ export async function readConditions(client: RosClient, base: string): Promise<T
       const gap = duration > 0 ? `${duration} 秒ずつ` : '1 回分ずつ';
       traits.push(`欠測 ${Math.round(dropout * 100)}%（${gap}、${isSilent ? '届かない' : '何もないと読む'}）`);
     }
-    return { condition: [name, traits.join('・')], facts: { kind, name, delay, dropout, dropoutDuration: duration, isSilent } };
+    return { condition: [`${SENSOR_KINDS[kind]} ${name}`, traits.join('・')], facts: { kind, name, delay, dropout, dropoutDuration: duration, isSilent } };
   };
   const pillars = async (): Promise<Condition> => {
     const value = await client.getParameter(WORLD_NODE, 'pillars');

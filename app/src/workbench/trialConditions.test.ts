@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { FakeRosClient } from '../ros/testing/FakeRosClient';
 import { serveGraph } from '../ros/testing/serveGraph';
+import { changedConditions } from './trial';
 import { readConditions } from './trialConditions';
 
 const INPUT = '/diff_drives/rover/cmd_vel';
@@ -37,8 +38,8 @@ describe('readConditions', () => {
       ['停止距離', '42 cm'],
       ['有効時間', '0.3 秒'],
       ['加速の限界', '0.5 m/s²'],
-      ['front', '遅れ 0.2 秒・ノイズ 2 cm'],
-      ['top', '遅れなし・ノイズなし'],
+      ['超音波 front', '遅れ 0.2 秒・ノイズ 2 cm'],
+      ['LiDAR top', '遅れなし・ノイズなし'],
       ['柱', '(1.50, 0.00, 0.25)'],
     ]);
   });
@@ -116,8 +117,26 @@ describe('readConditions', () => {
 
     const { conditions } = await readConditions(fake, 'rover');
 
-    expect(conditions).toContainEqual(['front', '遅れなし・ノイズなし・欠測 30%（1 秒ずつ、届かない）']);
-    expect(conditions).toContainEqual(['top', '遅れなし・ノイズなし・欠測 7%（1 回分ずつ、何もないと読む）']);
+    expect(conditions).toContainEqual(['超音波 front', '遅れなし・ノイズなし・欠測 30%（1 秒ずつ、届かない）']);
+    expect(conditions).toContainEqual(['LiDAR top', '遅れなし・ノイズなし・欠測 7%（1 回分ずつ、何もないと読む）']);
+  });
+
+  it('tells an ultrasonic and a LiDAR of the same name apart, so that a change to either is noticed', async () => {
+    const values = {
+      '/ultrasonics/front:mount': 'rover',
+      '/ultrasonics/front:delay': 0,
+      '/lidars/front:mount': 'rover',
+      '/lidars/front:delay': 0,
+      '/world:pillars': [],
+    };
+    const nodes = { '/diff_drives/rover': [], '/ultrasonics/front': [], '/lidars/front': [], '/world': [] };
+    const read = async (changed: Record<string, number>) =>
+      (await readConditions(client({ ...values, ...changed }, nodes), 'rover')).conditions;
+    const before = await read({});
+
+    expect(changedConditions(before, await read({}))).toEqual([]);
+    expect(changedConditions(before, await read({ '/ultrasonics/front:delay': 0.5 }))).toEqual(['超音波 front']);
+    expect(changedConditions(before, await read({ '/lidars/front:delay': 0.5 }))).toEqual(['LiDAR front']);
   });
 
   it('tells how long the sensors on the base can be silent at a time', async () => {

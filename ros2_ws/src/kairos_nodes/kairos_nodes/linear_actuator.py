@@ -10,6 +10,7 @@ from tf2_ros import TransformBroadcaster
 
 from kairos_nodes.servo import BASE_FRAME
 from kairos_nodes.spin import spin_node
+from kairos_nodes.steady import create_steady_timer
 from kairos_nodes.stopwatch import Stopwatch
 from kairos_nodes.topics import RewirableSubscription, TOPIC_PARAMETER
 
@@ -59,7 +60,7 @@ class VirtualLinearActuatorNode(Node):
         self._input = RewirableSubscription(self, Float64, self._on_command)
         self._joint_states = self.create_publisher(JointState, JOINT_STATES_TOPIC, 10)
         self._tf_broadcaster = TransformBroadcaster(self)
-        self.create_timer(1.0 / PUBLISH_RATE_HZ, self._step)
+        create_steady_timer(self, 1.0 / PUBLISH_RATE_HZ, self._step)
 
     def _on_command(self, msg: Float64):
         if not math.isfinite(msg.data):

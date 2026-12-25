@@ -4,6 +4,7 @@ from rclpy.node import Node
 from std_msgs.msg import Bool
 
 from kairos_nodes.spin import spin_node
+from kairos_nodes.steady import create_steady_timer
 from kairos_nodes.topics import RewirablePublisher, TOPIC_PARAMETER
 
 SWITCH_NAMESPACE = '/switches'
@@ -28,7 +29,7 @@ class VirtualSwitchNode(Node):
             TOPIC_PARAMETER, DEFAULT_TOPIC, ParameterDescriptor(description='Output topic')
         )
         self._output = RewirablePublisher(self, Bool)
-        self.create_timer(1.0 / PUBLISH_RATE_HZ, self._publish)
+        create_steady_timer(self, 1.0 / PUBLISH_RATE_HZ, self._publish)
 
     def _publish(self):
         self._output.publish(Bool(data=bool(self.get_parameter('pressed').value)))

@@ -7,6 +7,7 @@ from std_msgs.msg import Float32
 from std_srvs.srv import Trigger
 
 from kairos_nodes.devices import WORLD_NAME
+from kairos_nodes.steady import create_steady_timer
 from kairos_nodes.world import parse_pillars, World
 
 PILLARS_PARAMETER = 'pillars'
@@ -61,7 +62,7 @@ class WorldNode(Node):
         self.add_on_set_parameters_callback(self._reject_bad_pillars)
         self.add_post_set_parameters_callback(self._on_parameters_set)
         self._world.build(parse_pillars(self.get_parameter(PILLARS_PARAMETER).value))
-        self.create_timer(1.0 / PUBLISH_RATE_HZ, self._publish)
+        create_steady_timer(self, 1.0 / PUBLISH_RATE_HZ, self._publish)
 
     @staticmethod
     def _reject_bad_pillars(params) -> SetParametersResult:

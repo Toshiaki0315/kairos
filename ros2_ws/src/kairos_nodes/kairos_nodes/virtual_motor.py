@@ -1,5 +1,6 @@
 """Virtual motor: follows the speed commands sent to it, and stops when they stop coming."""
 import math
+import time
 
 from geometry_msgs.msg import Twist
 from rcl_interfaces.msg import FloatingPointRange, ParameterDescriptor, SetParametersResult
@@ -8,6 +9,7 @@ from std_msgs.msg import Float32
 
 from kairos_nodes.imperfections import change_speed, MAX_ACCELERATION_LIMIT
 from kairos_nodes.spin import spin_node
+from kairos_nodes.steady import create_steady_timer
 from kairos_nodes.stopwatch import Stopwatch
 from kairos_nodes.topics import full_topic_name, RewirableSubscription, TOPIC_PARAMETER
 
@@ -64,11 +66,11 @@ class VirtualMotorNode(Node):
         self.add_on_set_parameters_callback(self._reject_negative_timeout)
         self._last_command = None
         self._input = RewirableSubscription(self, Twist, self._on_cmd_vel)
-        self.create_timer(WATCHDOG_PERIOD_S, self._watchdog)
+        create_steady_timer(self, WATCHDOG_PERIOD_S, self._watchdog)
         self._speed_publisher = self.create_publisher(
             Float32, full_topic_name(self, SPEED_TOPIC), 10
         )
-        self.create_timer(SPEED_PERIOD_S, self._publish_speed)
+        create_steady_timer(self, SPEED_PERIOD_S, self._publish_speed)
 
     @staticmethod
     def _reject_negative_timeout(params) -> SetParametersResult:
@@ -84,7 +86,7 @@ class VirtualMotorNode(Node):
     def _on_cmd_vel(self, msg: Twist):
         if not math.isfinite(msg.linear.x):
             return  # NaN or infinity is no command, as for the other things that move
-        self._last_command = self.get_clock().now()
+        self._last_command = time.monotonic()
         if msg.linear.x != self.linear_x:
             self.get_logger().info(f'linear.x changed: {self.linear_x:.2f} -> {msg.linear.x:.2f}')
         self.linear_x = msg.linear.x
@@ -99,7 +101,7 @@ class VirtualMotorNode(Node):
         timeout = self.get_parameter(CMD_TIMEOUT_PARAMETER).value
         if timeout <= 0 or self._last_command is None or self.linear_x == 0.0:
             return
-        silent = (self.get_clock().now() - self._last_command).nanoseconds / 1e9
+        silent = time.monotonic() - self._last_command
         if silent >= timeout:
             self.get_logger().warning(
                 f'no command for {silent:.1f} s: '

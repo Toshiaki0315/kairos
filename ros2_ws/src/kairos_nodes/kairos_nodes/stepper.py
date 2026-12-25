@@ -7,6 +7,7 @@ from sensor_msgs.msg import JointState
 from std_msgs.msg import Int32
 
 from kairos_nodes.spin import spin_node
+from kairos_nodes.steady import create_steady_timer
 from kairos_nodes.stopwatch import Stopwatch
 from kairos_nodes.topics import RewirableSubscription, TOPIC_PARAMETER
 
@@ -56,7 +57,7 @@ class VirtualStepperNode(Node):
         self._stopwatch = Stopwatch(self, 1.0 / PUBLISH_RATE_HZ)
         self._input = RewirableSubscription(self, Int32, self._on_steps)
         self._joint_states = self.create_publisher(JointState, JOINT_STATES_TOPIC, 10)
-        self.create_timer(1.0 / PUBLISH_RATE_HZ, self._step)
+        create_steady_timer(self, 1.0 / PUBLISH_RATE_HZ, self._step)
 
     def _on_steps(self, msg: Int32):
         self._target += msg.data

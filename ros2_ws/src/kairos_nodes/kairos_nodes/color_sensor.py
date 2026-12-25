@@ -1,11 +1,13 @@
 """Virtual color sensor: tells the color in front of it, or of the light it is wired to."""
+import time
+
 from rcl_interfaces.msg import ParameterDescriptor
-from rclpy.duration import Duration
 from rclpy.node import Node
 from std_msgs.msg import ColorRGBA, String
 
 from kairos_nodes.colors import COLOR_PARAMETER, COLORS, nearest_color, reject_unknown_color
 from kairos_nodes.spin import spin_node
+from kairos_nodes.steady import create_steady_timer
 from kairos_nodes.topics import RewirablePublisher, RewirableSubscription, TOPIC_PARAMETER
 
 COLOR_SENSOR_NAMESPACE = '/color_sensors'
@@ -17,7 +19,7 @@ NAME_TOPIC = '~/name'
 DEFAULT_COLOR = 'white'
 PUBLISH_RATE_HZ = 10.0
 # Light older than this has stopped (the LED was removed or rewired): look at the object again.
-LIGHT_TIMEOUT = Duration(seconds=0.5)
+LIGHT_TIMEOUT_S = 0.5
 
 
 class ColorSensorNode(Node):
@@ -56,19 +58,19 @@ class ColorSensorNode(Node):
         )
         self._output = RewirablePublisher(self, ColorRGBA, OUTPUT_TOPIC_PARAMETER)
         self._name_publisher = self.create_publisher(String, NAME_TOPIC, 10)
-        self.create_timer(1.0 / PUBLISH_RATE_HZ, self._publish)
+        create_steady_timer(self, 1.0 / PUBLISH_RATE_HZ, self._publish)
 
     def _forget_light(self):
         # What the old topic showed is not in front of it any more.
         self._light = None
 
     def _on_light(self, msg: ColorRGBA):
-        self._light = ((msg.r, msg.g, msg.b), self.get_clock().now())
+        self._light = ((msg.r, msg.g, msg.b), time.monotonic())
 
     def _seen(self):
         if self._light is not None:
             rgb, received = self._light
-            if self.get_clock().now() - received <= LIGHT_TIMEOUT:
+            if time.monotonic() - received <= LIGHT_TIMEOUT_S:
                 return rgb
         return COLORS[self.get_parameter(COLOR_PARAMETER).value]
 

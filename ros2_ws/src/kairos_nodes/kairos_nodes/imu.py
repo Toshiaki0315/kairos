@@ -6,6 +6,7 @@ from rclpy.node import Node
 from sensor_msgs.msg import Imu
 
 from kairos_nodes.spin import spin_node
+from kairos_nodes.steady import create_steady_timer
 from kairos_nodes.stopwatch import Stopwatch
 from kairos_nodes.topics import RewirablePublisher, TOPIC_PARAMETER
 
@@ -72,7 +73,7 @@ class VirtualImuNode(Node):
         # Where it is now, in degrees. A device started tilted is already there.
         self._attitude = self._target()
         self._stopwatch = Stopwatch(self, 1.0 / PUBLISH_RATE_HZ)
-        self.create_timer(1.0 / PUBLISH_RATE_HZ, self._publish)
+        create_steady_timer(self, 1.0 / PUBLISH_RATE_HZ, self._publish)
 
     def _target(self):
         return [float(self.get_parameter(angle).value) for angle, _, _ in ANGLES]

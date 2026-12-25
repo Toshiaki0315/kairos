@@ -5,6 +5,7 @@ from std_msgs.msg import Bool, ColorRGBA
 
 from kairos_nodes.colors import COLOR_PARAMETER, COLORS, LED_COLORS, reject_unknown_color
 from kairos_nodes.spin import spin_node
+from kairos_nodes.steady import create_steady_timer
 from kairos_nodes.topics import RewirableSubscription, TOPIC_PARAMETER
 
 LED_NAMESPACE = '/leds'
@@ -41,7 +42,7 @@ class VirtualLedNode(Node):
         )
         self._input = RewirableSubscription(self, Bool, self._on_message)
         self._light = self.create_publisher(ColorRGBA, LIGHT_TOPIC, 10)
-        self.create_timer(1.0 / PUBLISH_RATE_HZ, self._give_off_light)
+        create_steady_timer(self, 1.0 / PUBLISH_RATE_HZ, self._give_off_light)
 
     def _on_message(self, msg: Bool):
         if msg.data != self.on:

@@ -11,6 +11,7 @@ from rcl_interfaces.msg import (
 from rclpy.node import Node
 
 from kairos_nodes.imperfections import add_noise, DelayLine, Dropout
+from kairos_nodes.steady import create_steady_timer
 from kairos_nodes.topics import full_topic_name
 
 MAX_DELAY_S = 1.0
@@ -81,7 +82,7 @@ class SensorOutput:
         )
         node.add_on_set_parameters_callback(reject_unknown_reading)
         # Runs only while something is on its way.
-        self._timer = node.create_timer(CHECK_PERIOD_S, self._send_due)
+        self._timer = create_steady_timer(node, CHECK_PERIOD_S, self._send_due)
         self._timer.cancel()
 
     def _declare(self, name: str, most: float, description: str):

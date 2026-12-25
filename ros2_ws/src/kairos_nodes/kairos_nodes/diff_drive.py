@@ -1,6 +1,7 @@
 """Virtual differential drive base: two wheels, a Twist to drive it, and odometry that drifts."""
 import copy
 import math
+import time
 
 from geometry_msgs.msg import TransformStamped, Twist
 from nav_msgs.msg import Odometry
@@ -167,7 +168,7 @@ class VirtualDiffDriveNode(Node):
             return
         self._linear = max(-MAX_LINEAR, min(MAX_LINEAR, msg.linear.x))
         self._angular = max(-MAX_ANGULAR, min(MAX_ANGULAR, msg.angular.z))
-        self._last_command = self.get_clock().now()
+        self._last_command = time.monotonic()
 
     def _on_reset(self, request, response):
         self._start_over()
@@ -182,7 +183,7 @@ class VirtualDiffDriveNode(Node):
     def _step(self):
         now, dt = self._stopwatch.lap()
         if self._last_command is None or (
-            (now - self._last_command).nanoseconds / 1e9 > CMD_VEL_TIMEOUT
+            time.monotonic() - self._last_command > CMD_VEL_TIMEOUT
         ):
             self._linear = 0.0
             self._angular = 0.0

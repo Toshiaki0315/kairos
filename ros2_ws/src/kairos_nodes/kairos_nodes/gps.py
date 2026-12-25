@@ -6,6 +6,7 @@ from rclpy.node import Node
 from sensor_msgs.msg import NavSatFix, NavSatStatus
 
 from kairos_nodes.spin import spin_node
+from kairos_nodes.steady import create_steady_timer
 from kairos_nodes.topics import RewirablePublisher, TOPIC_PARAMETER
 
 GPS_NAMESPACE = '/gps'
@@ -75,7 +76,7 @@ class VirtualGpsNode(Node):
         )
         self.add_on_set_parameters_callback(reject_unknown_fix)
         self._output = RewirablePublisher(self, NavSatFix)
-        self.create_timer(1.0 / PUBLISH_RATE_HZ, self._publish)
+        create_steady_timer(self, 1.0 / PUBLISH_RATE_HZ, self._publish)
 
     def _publish(self):
         status, sigma = FIXES[self.get_parameter(FIX_PARAMETER).value]

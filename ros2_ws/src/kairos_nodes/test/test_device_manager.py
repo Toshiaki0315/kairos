@@ -8,7 +8,7 @@ from rclpy.parameter import Parameter
 from std_msgs.msg import Bool, Float32
 
 from kairos_interfaces.srv import AddDevice, ListDevices, RemoveDevice
-from kairos_nodes.device_manager import DEVICE_CLASSES, DeviceManagerNode
+from kairos_nodes.device_manager import DEVICE_FACTORIES, DeviceManagerNode
 from kairos_nodes.devices import FIXED_NAMES
 
 
@@ -358,7 +358,7 @@ def test_removed_device_stops(harness):
     assert harness.devices() == (['front'], ['left', 'right'])
 
 
-@pytest.mark.parametrize('kind', sorted(DEVICE_CLASSES))
+@pytest.mark.parametrize('kind', sorted(DEVICE_FACTORIES))
 def test_removed_device_leaves_no_service_behind(harness, kind):
     # Jazzy's rclpy never takes a node's ~/get_type_description service off the graph, so each
     # removed device used to leave one behind. Re-creating a device under the same name piled

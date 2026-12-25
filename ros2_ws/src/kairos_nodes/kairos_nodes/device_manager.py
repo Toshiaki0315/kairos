@@ -31,7 +31,7 @@ from kairos_nodes.virtual_motor import VirtualMotorNode
 from kairos_nodes.world import World
 from kairos_nodes.world_node import WorldNode
 
-DEVICE_CLASSES = {
+DEVICE_FACTORIES = {
     'sensor': DistanceSensorNode,
     'motor': VirtualMotorNode,
     'switch': VirtualSwitchNode,
@@ -135,7 +135,7 @@ class DeviceManagerNode(Node):
         super().__init__('device_manager', **kwargs)
         self._add_node = add_node
         self._remove_node = remove_node
-        self._devices = {kind: {} for kind in DEVICE_CLASSES}
+        self._devices = {kind: {} for kind in DEVICE_FACTORIES}
         self._world = World()
 
         self.declare_parameter(
@@ -172,7 +172,7 @@ class DeviceManagerNode(Node):
         own_name = () if kind == 'controller' else (name,)
         try:
             node = start_node(
-                DEVICE_CLASSES[kind], *own_name, parameter_overrides=DEVICE_PARAMETERS, **shared
+                DEVICE_FACTORIES[kind], *own_name, parameter_overrides=DEVICE_PARAMETERS, **shared
             )
         except Exception as error:  # e.g. its topic already carries another type of message
             return f'could not start {kind} "{name}": {error}'

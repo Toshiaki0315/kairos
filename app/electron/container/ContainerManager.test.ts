@@ -5,6 +5,10 @@ import type { CommandRunner, CommandResult, ContainerState } from './types';
 const HOME = '/fake/home';
 const COMPOSE_PATH = '/fake/app/docker/docker-compose.yml';
 
+/** What `colima list --json` prints: a line for each profile. */
+const STOPPED = '{"name":"default","status":"Stopped","arch":"aarch64","cpus":4,"memory":8589934592}\n';
+const CREATE = 'colima start --vm-type vz --cpu 2 --memory 4';
+
 type Call = { command: string; args: string[]; env: NodeJS.ProcessEnv };
 
 /**
@@ -115,7 +119,7 @@ describe('ContainerManager', () => {
   });
 
   it('starts Colima before docker compose when Colima is stopped', async () => {
-    const { runner, lines } = createRunner(['colima status']);
+    const { runner, lines } = createRunner(['colima status'], { 'colima list --json': STOPPED });
     const manager = createManager(runner);
 
     await manager.start();
@@ -124,10 +128,35 @@ describe('ContainerManager', () => {
       'which colima',
       'which docker',
       'colima status',
-      'colima start --vm-type vz --cpu 2 --memory 4',
+      'colima list --json',
+      'colima start',
       `docker compose -f ${COMPOSE_PATH} up -d --build`,
     ]);
     expect(manager.getState()).toBe('running');
+  });
+
+  // Colima writes the size it is given into the settings of the VM.
+  it.each([
+    ['there is no VM at all', ''],
+    ['only another profile has one', '{"name":"work","status":"Stopped"}\n'],
+  ])('gives a size only to a new VM: when %s', async (_label, listed) => {
+    const { runner, lines } = createRunner(['colima status'], { 'colima list --json': listed });
+
+    await createManager(runner).start();
+
+    expect(lines().filter((line) => line.startsWith('colima start'))).toEqual([CREATE]);
+  });
+
+  it.each([
+    ['it stands among others', { 'colima list --json': `{"name":"work","status":"Running"}\n${STOPPED}` }, []],
+    ['it cannot be told whether there is one', {}, ['colima list --json']],
+    ['the list cannot be read', { 'colima list --json': 'PROFILE STATUS\ndefault Stopped' }, []],
+  ])('leaves the size of the VM alone when %s', async (_label, stdout, failing) => {
+    const { runner, lines } = createRunner(['colima status', ...failing], stdout);
+
+    await createManager(runner).start();
+
+    expect(lines().filter((line) => line.startsWith('colima start'))).toEqual(['colima start']);
   });
 
   it('skips colima start when Colima is already running', async () => {
@@ -136,7 +165,7 @@ describe('ContainerManager', () => {
 
     await manager.start();
 
-    expect(lines()).not.toContain('colima start --vm-type vz --cpu 2 --memory 4');
+    expect(lines().filter((line) => line.startsWith('colima start'))).toEqual([]);
     expect(lines().at(-1)).toBe(`docker compose -f ${COMPOSE_PATH} up -d --build`);
     expect(manager.getState()).toBe('running');
   });
@@ -218,7 +247,7 @@ describe('ContainerManager', () => {
     });
 
     it('does not claim Colima when colima start fails', async () => {
-      const { runner } = createRunner(['colima status', 'colima start --vm-type vz --cpu 2 --memory 4']);
+      const { runner } = createRunner(['colima status', CREATE]);
       const manager = createManager(runner);
 
       await expect(manager.start()).rejects.toThrow();

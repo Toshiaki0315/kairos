@@ -36,7 +36,10 @@ export interface CommandRunner {
   - `which colima` と `which docker` を実行して存在確認する。
 - `start(): Promise<void>`
   1. `colima status` を実行。
-  2. 終了コードが非0（停止中）なら `colima start --vm-type vz --cpu 2 --memory 4` を実行。成功したら「このアプリが Colima を起動した」ことを記憶する。
+  2. 終了コードが非0（停止中）なら `colima list --json`（1 行に 1 プロファイルの JSON）で `default` の VM があるかを調べ、Colima を起動する。
+     - まだなければ `colima start --vm-type vz --cpu 2 --memory 4` で作る。
+     - すでにあれば `colima start` だけを実行する。大きさを渡すと、Colima はそれを VM の設定に書き込む（`--save-config` が既定）ので、利用者が決めた CPU とメモリが失われる。あるかどうか分からないときも、同じく大きさを渡さない。
+     - 成功したら「このアプリが Colima を起動した」ことを記憶する。
   3. `docker compose -f <composePath> up -d --build` を実行（ROS 2 ノードはイメージに組み込むため、ソース更新を反映する。キャッシュが効くので通常は数秒）。
   4. 状態を `'running'` に更新。
 - `stop(): Promise<void>`
@@ -65,7 +68,7 @@ Cmd+Q などでアプリを終了するとき、`before-quit` で終了を保留
 ## 7. TDD テストケース（Vitest で最初に Red を作る項目）
 1. **環境変数付与の検証**: コマンド実行時、`env.PATH` に `/opt/homebrew/bin` が含まれ、`env.DOCKER_HOST` が Colima のソケットパスになっていること。
 2. **未インストール検知**: `which colima` が失敗した場合、状態が `'error'` になり、Homebrew でのインストール案内を含むエラーを投げること。
-3. **Colima 停止時の自動起動**: `colima status` が失敗した場合、`colima start --vm-type vz --cpu 2 --memory 4` が呼ばれ、その後 `docker compose up -d --build` が呼ばれること。
+3. **Colima 停止時の自動起動**: `colima status` が失敗した場合、`colima start` が呼ばれ、その後 `docker compose up -d --build` が呼ばれること。大きさ（`--vm-type vz --cpu 2 --memory 4`）は、`default` の VM がまだないときだけ渡すこと。VM があるとき、一覧を読めないときは渡さないこと。
 4. **Colima 起動済み時のスキップ**: `colima status` が成功した場合、`colima start` を呼ばずに直接 `docker compose up -d --build` が呼ばれること。
 5. **終了処理**: `stop()` を呼ぶと `docker compose down` が実行され、状態が `'idle'` に戻ること。
 6. **Colima 起動の記憶**: `colima start` を実行して成功したときだけ `didStartColima()` が `true` になること。起動済みだった場合や `colima start` が失敗した場合は `false` のままであること。

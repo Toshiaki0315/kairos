@@ -16,7 +16,10 @@ export interface ContainerManagerOptions {
 
 export type StateListener = (state: ContainerState) => void;
 
-const COLIMA_START_ARGS = ['start', '--vm-type', 'vz', '--cpu', '2', '--memory', '4'];
+/** The Colima profile whose socket DOCKER_HOST names. */
+const COLIMA_PROFILE = 'default';
+/** What a new VM gets. Never given to one that exists: Colima would write it into its settings. */
+const NEW_VM_ARGS = ['--vm-type', 'vz', '--cpu', '2', '--memory', '4'];
 
 /** Long enough for a slow shutdown, short enough that quitting the app never hangs for good. */
 const COMPOSE_DOWN_TIMEOUT_MS = 60_000;
@@ -84,7 +87,7 @@ export class ContainerManager {
 
       if (!(await this.succeeds('colima', ['status']))) {
         this.setState('starting_colima');
-        await this.exec('colima', COLIMA_START_ARGS);
+        await this.exec('colima', ['start', ...((await this.isColimaNew()) ? NEW_VM_ARGS : [])]);
         this.startedColima = true;
       }
 
@@ -150,6 +153,16 @@ export class ContainerManager {
       return toLines(all.stdout).filter((name) => !ownNames.has(name));
     } catch {
       return [];
+    }
+  }
+
+  /** Whether there is no VM yet. When that cannot be told, there may be one with a size of its own. */
+  private async isColimaNew(): Promise<boolean> {
+    try {
+      const { stdout } = await this.exec('colima', ['list', '--json']);
+      return !toLines(stdout).some((line) => (JSON.parse(line) as { name?: unknown }).name === COLIMA_PROFILE);
+    } catch {
+      return false;
     }
   }
 

@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { RoslibRosClient, type RoslibLike } from './RoslibRosClient';
-import type { RosConnectionState } from './types';
+import { ServiceConnectionLostError, type RosConnectionState } from './types';
 
 /** Minimal stand-ins for the roslib classes the adapter uses. */
 function createFakeRoslib() {
@@ -296,6 +296,71 @@ describe('RoslibRosClient', () => {
     fake.services[0].fail('timeout');
 
     await expect(pending).rejects.toThrow('/rosapi/nodes failed: timeout');
+  });
+
+  describe('a service call whose connection ends before the answer', () => {
+    function call() {
+      const fake = createFakeRoslib();
+      const client = new RoslibRosClient(fake.lib);
+      const ros = fake.rosInstances[0];
+      ros.emit('connection');
+      const answer = client.callService('/device_manager/list_devices', 'kairos_interfaces/srv/ListDevices', {});
+      return { client, ros, service: fake.services[0], answer };
+    }
+    const listeners = (client: RoslibRosClient) => (client as unknown as { listeners: Set<unknown> }).listeners.size;
+
+    it.each(['close', 'error'])('rejects (%s), since the answer never comes on a new connection', async (event) => {
+      const { client, ros, answer } = call();
+
+      ros.emit(event);
+
+      await expect(answer).rejects.toBeInstanceOf(ServiceConnectionLostError);
+      await expect(answer).rejects.toThrow('/device_manager/list_devices failed: the connection ended before the answer');
+      expect(ros.handlers.get('close')).toHaveLength(1);
+      expect(ros.handlers.get('error')).toHaveLength(1);
+      expect(listeners(client)).toBe(0);
+    });
+
+    it('rejects when the client connects again without a close event', async () => {
+      const { client, answer } = call();
+
+      client.connect('ws://localhost:9090');
+
+      await expect(answer).rejects.toBeInstanceOf(ServiceConnectionLostError);
+    });
+
+    it('rejects reading and setting a parameter too', async () => {
+      const { client, ros, answer } = call();
+      const read = client.getParameter('/world', 'pillars');
+      const set = client.setParameter('/world', 'pillars', []);
+
+      ros.emit('close');
+
+      for (const pending of [answer, read, set]) await expect(pending).rejects.toBeInstanceOf(ServiceConnectionLostError);
+    });
+
+    it.each(['respond', 'fail'] as const)('watches the connection no longer once the call has ended (%s)', async (end) => {
+      const { client, ros, service, answer } = call();
+
+      service[end]('done');
+      await answer.catch(() => {});
+
+      expect(ros.handlers.get('close')).toHaveLength(1);
+      expect(ros.handlers.get('error')).toHaveLength(1);
+      expect(listeners(client)).toBe(0);
+    });
+
+    it('keeps a call made before the connection while it is being made', async () => {
+      const fake = createFakeRoslib();
+      const client = new RoslibRosClient(fake.lib);
+      const answer = client.callService('/world/reset', 'std_srvs/srv/Trigger', {});
+
+      client.connect('ws://localhost:9090');
+      fake.rosInstances[0].emit('connection');
+      fake.services[0].respond({ success: true });
+
+      await expect(answer).resolves.toEqual({ success: true });
+    });
   });
 
   it('creates a publisher that publishes on its topic and unadvertises when closed', () => {

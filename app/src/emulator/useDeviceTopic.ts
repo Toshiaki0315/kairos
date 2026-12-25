@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { resolveTopic } from '../ros/devices';
 import type { RosClient } from '../ros/types';
 import { onDeviceTopicChanged, setDeviceTopic } from '../ros/wiring';
-import { errorMessage } from './errors';
+import { errorMessage, reportUnread } from './errors';
 
 /**
  * The topic a device node publishes or listens on, read from its `topic` parameter
@@ -32,7 +32,7 @@ export function useDeviceTopic(
         if (!cancelled && !rewired.current && typeof value === 'string') setTopic(resolveTopic(node, value));
       })
       .catch((e: unknown) => {
-        if (!cancelled) onError(errorMessage(e));
+        if (!cancelled) reportUnread(e, onError);
       });
     return () => {
       cancelled = true;

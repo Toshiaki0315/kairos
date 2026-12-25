@@ -3,7 +3,7 @@ import { converterInputTopic, converterOutputTopic, deviceNode } from '../ros/de
 import { MessageTypes, type BoolMessage, type Float32Message } from '../ros/graph';
 import { fixed, orNaN } from '../ros/numbers';
 import type { RosClient } from '../ros/types';
-import { errorMessage } from './errors';
+import { errorMessage, reportUnread } from './errors';
 import { RemapEditor } from './RemapEditor';
 import { useDeviceTopic } from './useDeviceTopic';
 
@@ -79,7 +79,7 @@ export function ConverterCard({ client, name, connected, onError, onRemove }: Co
         if (isMode(modeValue) && !touched.current.mode) setMode(modeValue);
       })
       .catch((e: unknown) => {
-        if (!cancelled) onError(errorMessage(e));
+        if (!cancelled) reportUnread(e, onError);
       });
     return () => {
       cancelled = true;

@@ -1,7 +1,7 @@
 import { errorMessage } from '../emulator/errors';
 import { LatestValueSender } from '../emulator/LatestValueSender';
 import { WORLD_NODE } from '../ros/devices';
-import type { RosClient } from '../ros/types';
+import { ServiceConnectionLostError, type RosClient } from '../ros/types';
 import { formatPillar, parsePillars, type Pillar } from './drivingWorld';
 
 const PARAMETER = 'pillars';
@@ -55,6 +55,8 @@ export class PillarSync {
     }
     if (refused === undefined) return;
     this.onError(errorMessage(refused));
+    // The sender then drops what waited; they are read again once connected.
+    if (refused instanceof ServiceConnectionLostError) throw refused;
     await this.read();
   }
 }

@@ -2,6 +2,7 @@ import * as ROSLIB from 'roslib';
 import { fromParameterValue, toParameterValue, type RosParameterValue } from './parameters';
 import {
   ActionConnectionLostError,
+  ServiceConnectionLostError,
   type ActionGoal,
   type ActionOutcome,
   type ActionStatus,
@@ -191,12 +192,46 @@ export class RoslibRosClient implements RosClient {
   callService<T>(name: string, serviceType: string, request: Record<string, unknown>): Promise<T> {
     const handle = new this.lib.Service({ ros: this.ros, name, serviceType });
     return new Promise<T>((resolve, reject) => {
+      const unwatch = this.onceConnectionLost(() => reject(new ServiceConnectionLostError(name)));
       handle.callService(
         request,
-        (response) => resolve(response as T),
-        (error) => reject(new Error(`${name} failed: ${String(error)}`)),
+        (response) => {
+          unwatch();
+          resolve(response as T);
+        },
+        (error) => {
+          unwatch();
+          reject(new Error(`${name} failed: ${String(error)}`));
+        },
       );
     });
+  }
+
+  /**
+   * Calls `lost` once when the connection ends, and returns how to stop waiting for that. The Ros
+   * is reused after a reconnect, where the answer to what was asked before never comes. A new
+   * connect can also end the connection with no close or error from roslib, so the client's own
+   * state counts too; what was asked while not connected yet is kept while the connection is made.
+   */
+  private onceConnectionLost(lost: () => void): () => void {
+    const end = () => {
+      unwatch();
+      lost();
+    };
+    let last = this.state;
+    const unwatchState = this.onConnectionChange((state) => {
+      const was = last;
+      last = state;
+      if (was === 'connected') end();
+    });
+    const unwatch = () => {
+      this.ros.off('close', end);
+      this.ros.off('error', end);
+      unwatchState();
+    };
+    this.ros.on('close', end);
+    this.ros.on('error', end);
+    return unwatch;
   }
 
   /**
@@ -215,8 +250,6 @@ export class RoslibRosClient implements RosClient {
       const end = () => {
         ended = true;
         this.ros.off(id, handler);
-        this.ros.off('close', lost);
-        this.ros.off('error', lost);
         unwatch();
       };
       const handler = (event: unknown) => {
@@ -231,24 +264,11 @@ export class RoslibRosClient implements RosClient {
         if (message.result && status) resolve({ status, result: message.values as TResult });
         else reject(new Error(`${action} failed: ${describeFailure(message.values)}`));
       };
-      // The Ros is reused after a reconnect, where the result of this goal never comes: without
-      // this the handler would stay registered for good.
-      const lost = () => {
-        if (ended) return;
+      const unwatch = this.onceConnectionLost(() => {
         end();
         reject(new ActionConnectionLostError(action));
-      };
-      // The workbench gives up on the goal once the client is not connected, which a new connect
-      // can bring about with no close or error from roslib: give up here at the same moment.
-      let last = this.state;
-      const unwatch = this.onConnectionChange((state) => {
-        const was = last;
-        last = state;
-        if (was === 'connected') lost();
       });
       this.ros.on(id, handler);
-      this.ros.on('close', lost);
-      this.ros.on('error', lost);
     });
     this.ros.callOnConnection({ op: 'send_action_goal', id, action, action_type: actionType, args: goal, feedback: true });
     return {

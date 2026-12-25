@@ -10,7 +10,7 @@ import {
   type HardwareKind,
 } from '../ros/devices';
 import { listParameters, ParameterType } from '../ros/parameters';
-import type { ParameterValue, RosClient } from '../ros/types';
+import { ServiceConnectionLostError, type ParameterValue, type RosClient } from '../ros/types';
 import { errorMessage } from './errors';
 
 /** What the first fields of a setup file say, so another JSON file is not mistaken for one. */
@@ -159,6 +159,8 @@ export function parseSetup(text: string): ParsedSetup {
   return { ok: true, setup: { format: SETUP_FORMAT, version: SETUP_VERSION, devices } };
 }
 
+const INTERRUPTED = '接続が切れたため、読み込みを途中でやめました。つながったら、もう一度読み込んでください';
+
 async function setWithRetries(
   client: RosClient,
   node: string,
@@ -172,7 +174,7 @@ async function setWithRetries(
       await client.setParameter(node, name, value);
       return;
     } catch (e) {
-      if (attempt >= retries) throw e;
+      if (attempt >= retries || e instanceof ServiceConnectionLostError) throw e;
       await wait(RETRY_MS);
     }
   }
@@ -190,8 +192,9 @@ export interface Applied {
 
 /**
  * Removes the devices running now, adds those of the setup and sets their parameters. Says what
- * could not be done; the rest goes ahead. The safety controller drives whatever it finds, so it
- * comes last, when the others are as the setup says.
+ * could not be done; the rest goes ahead, unless the connection ended: what answers next may be
+ * another container, which is not to get half a setup. The safety controller drives whatever it
+ * finds, so it comes last, when the others are as the setup says.
  */
 export async function applySetup(
   client: RosClient,
@@ -202,12 +205,16 @@ export async function applySetup(
   const problems: string[] = [];
   const removed: DeviceRef[] = [];
   const running: DeviceRef[] = [];
+  const note = (what: string, e: unknown) => {
+    if (e instanceof ServiceConnectionLostError) throw new Error(INTERRUPTED);
+    problems.push(`${what}: ${errorMessage(e)}`);
+  };
   for (const device of current) {
     try {
       await removeDevice(client, device.kind, device.name);
       removed.push(device);
     } catch (e) {
-      problems.push(`${label(device)} を削除できません: ${errorMessage(e)}`);
+      note(`${label(device)} を削除できません`, e);
     }
   }
   const start = async (devices: SetupDevice[]) => {
@@ -217,7 +224,7 @@ export async function applySetup(
         await addDevice(client, device.kind, device.name);
         added.push(device);
       } catch (e) {
-        problems.push(`${label(device)} を追加できません: ${errorMessage(e)}`);
+        note(`${label(device)} を追加できません`, e);
       }
     }
     running.push(...added.map(({ kind, name }) => ({ kind, name })));
@@ -226,7 +233,7 @@ export async function applySetup(
         try {
           await setWithRetries(client, nodeOf(device), name, value, retries, wait);
         } catch (e) {
-          problems.push(`${label(device)} のパラメータ ${name}: ${errorMessage(e)}`);
+          note(`${label(device)} のパラメータ ${name}`, e);
         }
       }
     }

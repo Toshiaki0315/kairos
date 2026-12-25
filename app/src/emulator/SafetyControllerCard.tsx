@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { MessageTypes, SAFETY_CONTROLLER_NODE, type Float32Message, type RangeMessage } from '../ros/graph';
 import { fixed } from '../ros/numbers';
 import type { RosClient } from '../ros/types';
-import { errorMessage } from './errors';
+import { errorMessage, reportUnread } from './errors';
 import { useNumberParameter } from './useNumberParameter';
 
 const DEFAULT_THRESHOLD = 20;
@@ -104,7 +104,7 @@ export function SafetyControllerCard({
       if (!cancelled && !touched.current[name] && typeof value === 'boolean') apply(value);
     };
     Promise.all([load('enabled', setEnabled), load('stop_on_silence', setStopOnSilence)]).catch((e: unknown) => {
-      if (!cancelled) onError(errorMessage(e));
+      if (!cancelled) reportUnread(e, onError);
     });
     return () => {
       cancelled = true;

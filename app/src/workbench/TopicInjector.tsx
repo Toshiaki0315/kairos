@@ -212,6 +212,35 @@ export function TopicInjector({ client, connected, topics, preset }: TopicInject
   );
 }
 
+interface NumberInputProps {
+  label: string;
+  value: number;
+  onChange: (value: number) => void;
+}
+
+/**
+ * Passes on what is typed whenever it is a number, and leaves the text alone meanwhile: written
+ * back as a number, "-" and "0.0" would turn into 0 before the rest of -5 or 0.05 is typed.
+ */
+function NumberInput({ label, value, onChange }: NumberInputProps) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      type="number"
+      aria-label={label}
+      step="0.1"
+      value={draft ?? String(value)}
+      onChange={(e) => {
+        const text = e.target.value;
+        setDraft(text);
+        // The browser gives "" for what is not a number (yet).
+        if (text !== '') onChange(Number(text));
+      }}
+      onBlur={() => setDraft(null)}
+    />
+  );
+}
+
 interface MessageFieldsProps {
   type: string;
   message: Message;
@@ -223,13 +252,7 @@ function MessageFields({ type, message, onChange }: MessageFieldsProps) {
     return (
       <label className="field">
         data
-        <input
-          type="number"
-          aria-label="data"
-          step="0.1"
-          value={String(message.data ?? 0)}
-          onChange={(e) => onChange({ data: Number(e.target.value) })}
-        />
+        <NumberInput label="data" value={Number(message.data ?? 0)} onChange={(data) => onChange({ data })} />
       </label>
     );
   }

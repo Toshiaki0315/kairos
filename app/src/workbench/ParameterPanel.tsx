@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useRef, useState, type ChangeEvent } from 'react';
 import { errorMessage } from '../emulator/errors';
 import {
   ParameterType,
@@ -19,10 +19,16 @@ export interface ParameterPanelProps {
 /** Types the panel can write: setParameter sends numbers as doubles. */
 const TEXT_EDITABLE = new Set<number>([ParameterType.DOUBLE, ParameterType.STRING, ParameterType.STRING_ARRAY]);
 
+/** The value for reading. Strings of a list are quoted, as they can have commas of their own. */
 function toText(value: AnyParameterValue | undefined): string {
   if (value === undefined) return '';
-  return Array.isArray(value) ? value.join(', ') : String(value);
+  if (!Array.isArray(value)) return String(value);
+  return value.map((element) => (typeof element === 'string' ? JSON.stringify(element) : String(element))).join(', ');
 }
+
+/** The value for editing: a list has an element on each line. */
+const toDraft = ({ type, value }: NodeParameter): string =>
+  type === ParameterType.STRING_ARRAY && Array.isArray(value) ? value.join('\n') : toText(value);
 
 type Parsed = { ok: true; value: ParameterValue } | { ok: false; error: string };
 
@@ -35,7 +41,7 @@ function parseText(parameter: NodeParameter, text: string): Parsed {
         : { ok: true, value };
     }
     case ParameterType.STRING_ARRAY:
-      return { ok: true, value: text.split(',').map((t) => t.trim()).filter((t) => t !== '') };
+      return { ok: true, value: text.split('\n').map((t) => t.trim()).filter((t) => t !== '') };
     default:
       return { ok: true, value: text };
   }
@@ -65,7 +71,7 @@ export function ParameterPanel({ client, connected, nodes }: ParameterPanelProps
       const listed = await listParameters(client, target);
       if (current.current !== target) return;
       setParameters(listed);
-      setDrafts(Object.fromEntries(listed.map((p) => [p.name, toText(p.value)])));
+      setDrafts(Object.fromEntries(listed.map((p) => [p.name, toDraft(p)])));
     } catch (e) {
       if (current.current !== target) return;
       setParameters([]);
@@ -122,6 +128,16 @@ export function ParameterPanel({ client, connected, nodes }: ParameterPanelProps
       );
     }
     if (TEXT_EDITABLE.has(parameter.type)) {
+      const draft = drafts[parameter.name] ?? '';
+      const field = {
+        'aria-label': parameter.name,
+        value: draft,
+        spellCheck: false,
+        onChange: (e: ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
+          const text = e.target.value;
+          setDrafts((prev) => ({ ...prev, [parameter.name]: text }));
+        },
+      };
       return (
         <form
           className="parameter-edit"
@@ -130,14 +146,11 @@ export function ParameterPanel({ client, connected, nodes }: ParameterPanelProps
             submitText(parameter);
           }}
         >
-          <input
-            type="text"
-            aria-label={parameter.name}
-            value={drafts[parameter.name] ?? ''}
-            spellCheck={false}
-            placeholder={parameter.type === ParameterType.STRING_ARRAY ? 'カンマ区切り' : undefined}
-            onChange={(e) => setDrafts((prev) => ({ ...prev, [parameter.name]: e.target.value }))}
-          />
+          {parameter.type === ParameterType.STRING_ARRAY ? (
+            <textarea {...field} rows={Math.min(Math.max(draft.split('\n').length, 2), 8)} placeholder="1 行に 1 つ" />
+          ) : (
+            <input type="text" {...field} />
+          )}
           <button type="submit" disabled={!connected} aria-label={`${parameter.name} を設定`}>
             設定
           </button>

@@ -428,7 +428,9 @@ path.diff-truth { fill: none; stroke: var(--muted); stroke-dasharray: 2 1.5; vec
 .parameter-table td { padding: 4px 8px; border-bottom: 1px solid var(--border); vertical-align: middle; }
 .parameter-table td:nth-child(2) { color: var(--muted); font-family: var(--mono); font-size: 12px; width: 90px; }
 .parameter-edit { display: flex; gap: 6px; }
-.parameter-edit input { flex: 1; font-family: var(--mono); }
+.parameter-edit input, .parameter-edit textarea { flex: 1; font-family: var(--mono); }
+.parameter-edit textarea { resize: vertical; }
+.parameter-edit button { align-self: flex-start; }
 .parameter-table td:nth-child(3) { width: 55%; }
 
 /* Workbench: console */

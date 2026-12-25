@@ -149,3 +149,21 @@ test('rewiring through string and string[] parameters cuts and restores the conn
   await setParameter(controller, 'extra_sensor_topics', '/my_custom_distance');
   await expect(kairos.motorMotion('main')).toHaveText('前進');
 });
+
+test('the pillars of the room can be set in the parameter tab, one on each line', async ({ kairos }) => {
+  const room = await kairos.openTab('走行環境');
+  await kairos.button('走行環境を始める').click();
+  await expect(room.getByRole('button', { name: /^柱 \d（/ })).toHaveCount(1);
+
+  const panel = await openParameters(kairos, '/world');
+  const pillars = panel.getByRole('textbox', { name: 'pillars', exact: true });
+  await expect(pillars).toHaveValue('1.5, 0.0, 0.25');
+  // What is shown can be set again as it is.
+  await kairos.button('pillars を設定').click();
+  await expect(panel.getByRole('status')).toHaveText('pillars を "1.5, 0.0, 0.25" に設定しました');
+
+  await setParameter(panel, 'pillars', '1.0, 0.0, 0.25\n-1.0, 0.5, 0.1');
+  await expect(panel.getByRole('status')).toContainText('"-1.0, 0.5, 0.1"');
+  await kairos.openTab('走行環境');
+  await expect(room.getByRole('button', { name: '柱 2（x -1.00 m・y 0.50 m・半径 0.10 m）' })).toBeVisible();
+});

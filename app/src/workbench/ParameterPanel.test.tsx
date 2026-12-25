@@ -66,12 +66,12 @@ describe('ParameterPanel', () => {
     expect(await screen.findByRole('status')).toHaveTextContent('threshold を 35.5 に設定しました');
   });
 
-  it('sets a string array from comma-separated text and a string as it is', async () => {
+  it('sets a string array with an element on each line, and a string as it is', async () => {
     const { client } = setup();
     await pickController();
 
     fireEvent.change(screen.getByRole('textbox', { name: 'extra_sensor_topics' }), {
-      target: { value: '/a, /b' },
+      target: { value: '/a\n\n /b \n' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'extra_sensor_topics を設定' }));
     fireEvent.change(screen.getByRole('textbox', { name: 'label' }), { target: { value: 'rear' } });
@@ -80,6 +80,35 @@ describe('ParameterPanel', () => {
     await waitFor(() => expect(client.setParameter).toHaveBeenCalledTimes(2));
     expect(client.setParameter).toHaveBeenCalledWith('/safety_controller', 'extra_sensor_topics', ['/a', '/b']);
     expect(client.setParameter).toHaveBeenCalledWith('/safety_controller', 'label', 'rear');
+  });
+
+  it('keeps the commas inside an element, such as a pillar of the world', async () => {
+    const { client, parameters } = setup();
+    const pillars = ['1.5, 0.0, 0.25', '-2.0, 1.0, 0.1'];
+    parameters.pillars = { type: ParameterType.STRING_ARRAY, string_array_value: pillars };
+    await pickController();
+    const field = screen.getByRole('textbox', { name: 'pillars' });
+    expect(field).toHaveValue('1.5, 0.0, 0.25\n-2.0, 1.0, 0.1');
+
+    // What is shown can be set again as it is.
+    fireEvent.click(screen.getByRole('button', { name: 'pillars を設定' }));
+
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('/safety_controller', 'pillars', pillars));
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'pillars を "1.5, 0.0, 0.25", "-2.0, 1.0, 0.1" に設定しました',
+    );
+  });
+
+  it('sets an empty string array from an empty field', async () => {
+    const { client, parameters } = setup();
+    parameters.pillars = { type: ParameterType.STRING_ARRAY, string_array_value: ['1, 0, 0.25'] };
+    await pickController();
+
+    fireEvent.change(screen.getByRole('textbox', { name: 'pillars' }), { target: { value: '' } });
+    fireEvent.click(screen.getByRole('button', { name: 'pillars を設定' }));
+
+    await waitFor(() => expect(client.setParameter).toHaveBeenCalledWith('/safety_controller', 'pillars', []));
+    expect(await screen.findByRole('status')).toHaveTextContent('pillars を （空） に設定しました');
   });
 
   it('switches a bool parameter right away', async () => {

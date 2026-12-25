@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { deviceNode, stepperStateTopic, stepperTopic } from '../ros/devices';
 import { MessageTypes, type JointStateMessage } from '../ros/graph';
+import { fixed, orNaN } from '../ros/numbers';
 import type { RosClient, RosPublisher } from '../ros/types';
 import { RemapEditor } from './RemapEditor';
 import { useDeviceTopic } from './useDeviceTopic';
@@ -54,7 +55,7 @@ export function StepperCard({ client, name, connected, onError, onRemove }: Step
 
   const position = state?.position[0];
   const velocity = state?.velocity[0];
-  const needle = position ?? 0;
+  const needle = Number.isFinite(position) ? position! : 0;
 
   return (
     <section className="device" aria-label={device}>
@@ -120,13 +121,13 @@ export function StepperCard({ client, name, connected, onError, onRemove }: Step
         <strong data-testid={`stepper-position-${name}`}>
           {position === undefined
             ? '—'
-            : `${degrees(position).toFixed(1)}°（${position.toFixed(4)} rad）＝ ${Math.round(position / STEP_ANGLE)} ステップ`}
+            : `${fixed(degrees(orNaN(position)), 1, '°')}（${fixed(position, 4, ' rad')}）＝ ${fixed(orNaN(position) / STEP_ANGLE, 0, ' ステップ')}`}
         </strong>
       </p>
       <p className="reading range-how" data-testid={`stepper-velocity-${name}`}>
         {velocity === undefined
           ? '—'
-          : `速度 ${velocity.toFixed(2)} rad/s（${degrees(velocity).toFixed(1)}°/s）・関節 ${state?.name[0] ?? '—'}`}
+          : `速度 ${fixed(velocity, 2, ' rad/s')}（${fixed(degrees(orNaN(velocity)), 1, '°/s')}）・関節 ${state?.name[0] ?? '—'}`}
       </p>
       <p className="reading range-how">
         状態トピック <code>{stateTopic}</code>

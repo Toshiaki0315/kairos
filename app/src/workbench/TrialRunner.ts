@@ -127,13 +127,15 @@ export class TrialRunner {
     this.silence = read.silence;
     this.change({ conditions: read.conditions, facts: read.facts });
     const hear = (end: (judge: RunJudge) => RunEnd | null) => this.hear(end);
+    // What is no number says nothing about the run; as 0 it would be a hit.
     const unsubscribe = [
-      this.client.subscribe<OdometryMessage>(diffDriveTopic(base, 'ground_truth'), MessageTypes.odometry, (message) =>
-        hear((judge) => judge.pose(poseOf(message), Date.now())),
-      ),
-      this.client.subscribe<Float32Message>(clearanceTopic(base), MessageTypes.float32, (message) =>
-        hear((judge) => judge.gap(message.data, Date.now())),
-      ),
+      this.client.subscribe<OdometryMessage>(diffDriveTopic(base, 'ground_truth'), MessageTypes.odometry, (message) => {
+        const pose = poseOf(message);
+        if (pose !== null) hear((judge) => judge.pose(pose, Date.now()));
+      }),
+      this.client.subscribe<Float32Message>(clearanceTopic(base), MessageTypes.float32, ({ data: gap }) => {
+        if (gap !== null) hear((judge) => judge.gap(gap, Date.now()));
+      }),
       this.client.subscribe<TwistMessage>(read.input, MessageTypes.twist, () => this.judge?.command(Date.now())),
     ];
     const timer = setInterval(() => hear((judge) => judge.tick(Date.now())), TICK_MS);

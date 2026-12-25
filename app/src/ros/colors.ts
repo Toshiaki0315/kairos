@@ -29,8 +29,9 @@ export function isColorName(value: unknown): value is ColorName {
   return typeof value === 'string' && (OBJECT_COLORS as readonly string[]).includes(value);
 }
 
-/** CSS for a std_msgs/ColorRGBA whose channels run from 0 to 1. */
+/** CSS for a std_msgs/ColorRGBA whose channels run from 0 to 1; no color if one is no number. */
 export function rgbCss({ r, g, b }: { r: number; g: number; b: number }): string {
+  if ([r, g, b].some(Number.isNaN)) return 'transparent';
   const channel = (value: number) => Math.round(Math.min(1, Math.max(0, value)) * 255);
   return `rgb(${channel(r)}, ${channel(g)}, ${channel(b)})`;
 }

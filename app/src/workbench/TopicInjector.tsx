@@ -265,8 +265,8 @@ function MessageFields({ type, message, onChange }: MessageFieldsProps) {
   );
   return (
     <>
-      {slider('linear.x', twist.linear.x, 1, 'm/s', (x) => ({ ...twist, linear: { ...twist.linear, x } }))}
-      {slider('angular.z', twist.angular.z, 2, 'rad/s', (z) => ({ ...twist, angular: { ...twist.angular, z } }))}
+      {slider('linear.x', twist.linear.x ?? 0, 1, 'm/s', (x) => ({ ...twist, linear: { ...twist.linear, x } }))}
+      {slider('angular.z', twist.angular.z ?? 0, 2, 'rad/s', (z) => ({ ...twist, angular: { ...twist.angular, z } }))}
     </>
   );
 }

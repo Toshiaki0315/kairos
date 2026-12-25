@@ -53,9 +53,10 @@ function ScanPoints({ client, sensor }: { client: RosClient; sensor: MountedSens
   const latest = useLatest<LaserScanMessage>(client, sensor.topic, MessageTypes.laserScan);
   if (!latest) return null;
   const scan = latest.message;
+  const { angle_min: first, angle_increment: step } = scan;
   const dots = scan.ranges.map((range, i) => {
-    if (range === null) return '';
-    const angle = scan.angle_min + i * scan.angle_increment;
+    if (range === null || first === null || step === null) return '';
+    const angle = first + i * step;
     const along = (value: number) => (Math.round(value * 1000) / 1000 + 0).toFixed(3);
     // A line of no length with round ends is a dot.
     return `M${along(range * Math.cos(angle))} ${along(-range * Math.sin(angle))}h0`;
@@ -69,10 +70,10 @@ function ScanPoints({ client, sensor }: { client: RosClient; sensor: MountedSens
  */
 function SonarCone({ client, sensor }: { client: RosClient; sensor: MountedSensor }) {
   const latest = useLatest<RangeMessage>(client, sensor.topic, MessageTypes.range);
-  if (!latest || latest.message.range === null) return null;
-  const { message } = latest;
-  const reach = latest.message.range;
-  const half = message.field_of_view / 2;
+  if (!latest) return null;
+  const { range: reach, field_of_view: width } = latest.message;
+  if (reach === null || width === null) return null;
+  const half = width / 2;
   const [x, y] = [reach * Math.cos(half), reach * Math.sin(half)];
   return (
     <path

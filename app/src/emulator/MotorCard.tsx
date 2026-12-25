@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { deviceNode, motorSpeedTopic, motorTopic } from '../ros/devices';
 import { MessageTypes, type Float32Message, type TwistMessage } from '../ros/graph';
+import { fixed, orNaN } from '../ros/numbers';
 import type { RosClient } from '../ros/types';
 import { MotorWheel } from './MotorWheel';
 import { describeMotion, isSignalLost } from './motor';
@@ -40,7 +41,7 @@ export function MotorCard({ client, name, connected, onError, onRemove }: MotorC
       client.subscribe<TwistMessage>(topic, MessageTypes.twist, (message) => {
         const at = Date.now();
         setNow(at);
-        setCommand({ topic, linearX: message.linear.x, at });
+        setCommand({ topic, linearX: orNaN(message.linear.x), at });
       }),
     [client, topic],
   );
@@ -48,7 +49,7 @@ export function MotorCard({ client, name, connected, onError, onRemove }: MotorC
   useEffect(
     () =>
       client.subscribe<Float32Message>(motorSpeedTopic(name), MessageTypes.float32, (message) =>
-        setActual({ speed: message.data, at: Date.now() }),
+        setActual({ speed: orNaN(message.data), at: Date.now() }),
       ),
     [client, name],
   );
@@ -83,10 +84,10 @@ export function MotorCard({ client, name, connected, onError, onRemove }: MotorC
             {motion}
           </p>
           <p data-testid="motor-speed" className="reading">
-            linear.x = {linearX.toFixed(2)}
+            linear.x = {fixed(linearX, 2)}
           </p>
           <p data-testid="motor-actual-speed" className="reading">
-            実際の速度: {actual === null ? '—' : actual.speed.toFixed(2)}
+            実際の速度: {actual === null ? '—' : fixed(actual.speed, 2)}
           </p>
           <RemapEditor device={`DC モーター ${name}`} role="入力トピック" topic={topic} connected={connected} onApply={remap} />
         </div>

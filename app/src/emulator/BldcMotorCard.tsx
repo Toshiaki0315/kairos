@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { bldcMotorStateTopic, bldcMotorTopic, deviceNode } from '../ros/devices';
-import { MessageTypes, type JointStateMessage } from '../ros/graph';
+import { MessageTypes, type Float32Message, type JointStateMessage } from '../ros/graph';
+import { fixed, orNaN } from '../ros/numbers';
 import type { RosClient, RosPublisher } from '../ros/types';
 import { RemapEditor } from './RemapEditor';
 import { useDeviceTopic } from './useDeviceTopic';
@@ -21,7 +22,7 @@ const REACHED = 0.005;
 
 const rpm = (radiansPerSecond: number) => (radiansPerSecond * 60) / (2 * Math.PI);
 const speed = (radiansPerSecond: number) =>
-  `${radiansPerSecond.toFixed(2)} rad/s（${rpm(radiansPerSecond).toFixed(0)} rpm）`;
+  `${fixed(radiansPerSecond, 2, ' rad/s')}（${fixed(rpm(radiansPerSecond), 0, ' rpm')}）`;
 /** Where a velocity sits on the meter, from 0 % (full reverse) to 100 % (full forward). */
 const onMeter = (radiansPerSecond: number) =>
   `${((Math.max(-MAX_VELOCITY, Math.min(MAX_VELOCITY, radiansPerSecond)) + MAX_VELOCITY) / (2 * MAX_VELOCITY)) * 100}%`;
@@ -58,8 +59,8 @@ export function BldcMotorCard({ client, name, connected, onError, onRemove }: Bl
   // The command as the motor hears it, whoever sent it.
   useEffect(
     () =>
-      client.subscribe<{ data: number }>(topic, MessageTypes.float64, (message) =>
-        setHeard({ topic, velocity: message.data }),
+      client.subscribe<Float32Message>(topic, MessageTypes.float64, (message) =>
+        setHeard({ topic, velocity: orNaN(message.data) }),
       ),
     [client, topic],
   );
@@ -74,9 +75,9 @@ export function BldcMotorCard({ client, name, connected, onError, onRemove }: Bl
     publisher.current?.publish({ data: velocity });
   };
 
-  const velocity = state?.velocity[0];
-  const position = state?.position[0];
-  const gap = command !== null && velocity !== undefined ? command - velocity : null;
+  const velocity = state ? orNaN(state.velocity[0]) : undefined;
+  const position = state ? orNaN(state.position[0]) : undefined;
+  const gap = command !== null && velocity !== undefined ? command - velocity : NaN;
 
   return (
     <section className="device" aria-label={device}>
@@ -121,8 +122,8 @@ export function BldcMotorCard({ client, name, connected, onError, onRemove }: Bl
       </label>
       <div className="bldc-meter" role="img" aria-label={`${device} の指令と実際の速さ`}>
         <span className="bldc-zero" />
-        {command !== null && <span className="bldc-mark bldc-command" style={{ left: onMeter(command) }} />}
-        {velocity !== undefined && <span className="bldc-mark bldc-velocity" style={{ left: onMeter(velocity) }} />}
+        {Number.isFinite(command) && <span className="bldc-mark bldc-command" style={{ left: onMeter(command!) }} />}
+        {Number.isFinite(velocity) && <span className="bldc-mark bldc-velocity" style={{ left: onMeter(velocity!) }} />}
       </div>
       <p className="reading">
         <span className="bldc-key bldc-command" /> 指令（command）:{' '}
@@ -132,7 +133,7 @@ export function BldcMotorCard({ client, name, connected, onError, onRemove }: Bl
         <span className="bldc-key bldc-velocity" /> 実際（state）:{' '}
         <strong data-testid={`bldc-velocity-${name}`}>{velocity === undefined ? '—' : speed(velocity)}</strong>
       </p>
-      {gap !== null && (
+      {Number.isFinite(gap) && (
         <p className="reading range-how" data-testid={`bldc-gap-${name}`}>
           {Math.abs(gap) < REACHED ? '指令どおり' : `指令まであと ${Math.abs(gap).toFixed(2)} rad/s`}
         </p>
@@ -141,7 +142,7 @@ export function BldcMotorCard({ client, name, connected, onError, onRemove }: Bl
         回った角度{' '}
         {position === undefined
           ? '—'
-          : `${position.toFixed(2)} rad（${(position / (2 * Math.PI)).toFixed(2)} 回転）・関節 ${state?.name[0] ?? '—'}`}
+          : `${fixed(position, 2, ' rad')}（${fixed(position / (2 * Math.PI), 2, ' 回転')}）・関節 ${state?.name[0] ?? '—'}`}
       </p>
       <p className="reading range-how">
         状態トピック <code>{stateTopic}</code>

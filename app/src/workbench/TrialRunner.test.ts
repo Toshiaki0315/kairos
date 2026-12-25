@@ -41,6 +41,21 @@ describe('TrialRunner', () => {
   beforeEach(() => void vi.useFakeTimers());
   afterEach(() => void vi.useRealTimers());
 
+  it('does not take a gap or a place that is no number for a hit', async () => {
+    const { client, runner, drive, last } = setup(1);
+    const ended = runner.run();
+    const noise = setInterval(() => {
+      client.emit(GAP, { data: null });
+      client.emit(TRUTH, { pose: { pose: { position: { x: null, y: 0 }, orientation: { z: 0, w: 1 } } } });
+    }, 100);
+
+    await drive(0.9);
+    await ended;
+    clearInterval(noise);
+
+    expect(last().runs.map((r) => r.verdict)).toEqual(['pass']);
+  });
+
   it('starts one run after the other, and is done after the last', async () => {
     const { client, starts, runner, drive, last, onRunStart } = setup();
     const ended = runner.run();

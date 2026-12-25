@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { deviceNode, linearActuatorStateTopic, linearActuatorTopic } from '../ros/devices';
-import { MessageTypes, type JointStateMessage } from '../ros/graph';
+import { MessageTypes, type Float32Message, type JointStateMessage } from '../ros/graph';
+import { fixed, orNaN } from '../ros/numbers';
 import type { RosClient, RosPublisher } from '../ros/types';
 import { RemapEditor } from './RemapEditor';
 import { useDeviceTopic } from './useDeviceTopic';
@@ -23,7 +24,7 @@ const BODY = 120;
 const ROD = 100;
 
 const mm = (metres: number) => metres * 1000;
-const length = (metres: number) => `${mm(metres).toFixed(1)} mm（${metres.toFixed(4)} m）`;
+const length = (metres: number) => `${fixed(mm(metres), 1, ' mm')}（${fixed(metres, 4, ' m')}）`;
 
 /**
  * One virtual linear actuator (/linear_actuators/<name>). The slider tells it where to put its
@@ -56,8 +57,8 @@ export function LinearActuatorCard({ client, name, connected, onError, onRemove 
   // The command as the actuator hears it, whoever sent it.
   useEffect(
     () =>
-      client.subscribe<{ data: number }>(topic, MessageTypes.float64, (message) =>
-        setHeard({ topic, position: message.data }),
+      client.subscribe<Float32Message>(topic, MessageTypes.float64, (message) =>
+        setHeard({ topic, position: orNaN(message.data) }),
       ),
     [client, topic],
   );
@@ -72,10 +73,10 @@ export function LinearActuatorCard({ client, name, connected, onError, onRemove 
     publisher.current?.publish({ data: millimetres / 1000 });
   };
 
-  const position = state?.position[0];
-  const velocity = state?.velocity[0];
-  const gap = command !== null && position !== undefined ? mm(command) - mm(position) : null;
-  const out = position === undefined ? 0 : Math.max(0, Math.min(1, mm(position) / STROKE_MM));
+  const position = state ? orNaN(state.position[0]) : undefined;
+  const velocity = state ? orNaN(state.velocity[0]) : undefined;
+  const gap = command !== null && position !== undefined ? mm(command) - mm(position) : NaN;
+  const out = position === undefined || Number.isNaN(position) ? 0 : Math.max(0, Math.min(1, mm(position) / STROKE_MM));
 
   return (
     <section className="device" aria-label={device}>
@@ -140,7 +141,7 @@ export function LinearActuatorCard({ client, name, connected, onError, onRemove 
         ロッドの位置（state）:{' '}
         <strong data-testid={`linear-position-${name}`}>{position === undefined ? '—' : length(position)}</strong>
       </p>
-      {gap !== null && (
+      {Number.isFinite(gap) && (
         <p className="reading range-how" data-testid={`linear-gap-${name}`}>
           {Math.abs(gap) < REACHED_MM ? '目標どおり' : `目標まであと ${Math.abs(gap).toFixed(1)} mm`}
         </p>
@@ -148,10 +149,10 @@ export function LinearActuatorCard({ client, name, connected, onError, onRemove 
       <p className="reading range-how" data-testid={`linear-velocity-${name}`}>
         {velocity === undefined
           ? '—'
-          : `速度 ${mm(velocity).toFixed(1)} mm/s（${velocity.toFixed(4)} m/s）・直動の関節 ${state?.name[0] ?? '—'}`}
+          : `速度 ${fixed(mm(velocity), 1, ' mm/s')}（${fixed(velocity, 4, ' m/s')}）・直動の関節 ${state?.name[0] ?? '—'}`}
       </p>
       <p className="reading range-how" data-testid={`linear-frames-${name}`}>
-        座標系 base → {name}_body → {name}_rod（x = {position === undefined ? '—' : `${mm(position).toFixed(1)} mm`}）
+        座標系 base → {name}_body → {name}_rod（x = {position === undefined ? '—' : fixed(mm(position), 1, ' mm')}）
       </p>
       <p className="reading range-how">
         状態トピック <code>{stateTopic}</code>

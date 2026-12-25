@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { converterInputTopic, converterOutputTopic, deviceNode } from '../ros/devices';
 import { MessageTypes, type BoolMessage, type Float32Message } from '../ros/graph';
+import { fixed, orNaN } from '../ros/numbers';
 import type { RosClient } from '../ros/types';
 import { errorMessage } from './errors';
 import { RemapEditor } from './RemapEditor';
@@ -49,7 +50,7 @@ export function ConverterCard({ client, name, connected, onError, onRemove }: Co
   useEffect(
     () =>
       client.subscribe<Float32Message>(inputTopic, MessageTypes.float32, (message) =>
-        setInput({ topic: inputTopic, value: message.data }),
+        setInput({ topic: inputTopic, value: orNaN(message.data) }),
       ),
     [client, inputTopic],
   );
@@ -153,7 +154,7 @@ export function ConverterCard({ client, name, connected, onError, onRemove }: Co
         </button>
       </form>
       <p className="reading" data-testid="converter-input">
-        入力: {inputValue === null ? '—' : inputValue.toFixed(1)}
+        入力: {inputValue === null ? '—' : fixed(inputValue, 1)}
       </p>
       <p className="reading" data-testid="converter-output">
         出力: {outputValue === null ? '—' : String(outputValue)}

@@ -68,6 +68,8 @@ button.mode-mission { color: var(--orange); background: var(--orange-soft); bord
 /* Emulator */
 .emulator { display: flex; flex-direction: column; gap: 10px; }
 .emulator .error-message { white-space: normal; }
+.part-failed { padding: 12px; font-size: 13px; color: var(--red); background: var(--red-soft); border: 1px solid var(--red); border-radius: 8px; }
+.part-failed p { margin: 0 0 8px; overflow-wrap: anywhere; }
 .device-group { display: flex; flex-direction: column; gap: 8px; }
 .device-group-header { display: flex; align-items: baseline; gap: 8px; width: 100%; text-align: left; padding: 4px 8px; background: none; border: none; border-bottom: 1px solid var(--border); border-radius: 0; }
 .device-group-arrow { width: 10px; color: var(--muted); }

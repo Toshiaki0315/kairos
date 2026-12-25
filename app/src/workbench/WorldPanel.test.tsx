@@ -209,6 +209,40 @@ describe('WorldPanel: the bases', () => {
     expect(client.callService).toHaveBeenCalledWith('/diff_drives/rover/reset', 'std_srvs/srv/Trigger', {});
   });
 
+  it('leaves out what is no number, rather than counting it as a hit', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      const { client } = setup();
+      act(() => client.emit('/diff_drives/rover/ground_truth', odometry(0.5)));
+      vi.advanceTimersByTime(1000);
+      act(() => client.emit('/world/rover/clearance', { data: 0.4 }));
+      expect(cells()).toEqual(['40.0 cm', '40.0 cm', '0 回']);
+
+      act(() => client.emit('/world/rover/clearance', { data: null }));
+      act(() => client.emit('/diff_drives/rover/ground_truth', odometry(null as unknown as number)));
+
+      expect(cells()).toEqual(['40.0 cm', '40.0 cm', '0 回']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('draws no scan and no cone when what it takes to place them is no number', async () => {
+    const client = new FakeRosClient();
+    client.params.set('/lidars/top:mount', 'rover');
+    client.params.set('/ultrasonics/front:mount', 'rover');
+    setup([...WITH_ROVER, '/lidars/top', '/ultrasonics/front'], client);
+    act(() => client.emit('/diff_drives/rover/ground_truth', odometry(0)));
+    await waitFor(() => expect(client.subscriberCount('/lidars/top/scan')).toBe(1));
+    await waitFor(() => expect(client.subscriberCount('/ultrasonics/front/range')).toBe(1));
+
+    act(() => client.emit('/lidars/top/scan', { angle_min: null, angle_increment: 1, ranges: [1, 2] }));
+    act(() => client.emit('/ultrasonics/front/range', { field_of_view: null, range: 1 }));
+
+    expect(screen.getByTestId('world-scan-top')).toHaveAttribute('d', '');
+    expect(screen.queryByTestId('world-cone-front')).toBeNull();
+  });
+
   it('draws what the sensors on a base see, from the topics they send on now', async () => {
     const client = new FakeRosClient();
     client.params.set('/lidars/top:mount', 'rover');

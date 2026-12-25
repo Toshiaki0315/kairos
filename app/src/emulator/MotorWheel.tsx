@@ -21,7 +21,7 @@ export function MotorWheel({ linearX }: { linearX: number }) {
   }, []);
 
   return (
-    <svg className="wheel" data-testid="motor-wheel" data-speed={linearX} viewBox="0 0 100 100" width={96} height={96} aria-hidden="true">
+    <svg className="wheel" data-testid="motor-wheel" data-speed={Number.isNaN(linearX) ? undefined : linearX} viewBox="0 0 100 100" width={96} height={96} aria-hidden="true">
       <circle cx="50" cy="50" r="46" className="wheel-tire" />
       <g ref={groupRef}>
         {[0, 60, 120].map((deg) => (

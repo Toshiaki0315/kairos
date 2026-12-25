@@ -3,6 +3,7 @@ import { deviceNode, diffDriveTopic } from '../ros/devices';
 import { driverName, otherSenders } from '../ros/drivers';
 import { MessageTypes, type JointStateMessage, type OdometryMessage, type TwistMessage } from '../ros/graph';
 import type { Senders } from '../ros/rosGraph';
+import { fixed, orNaN } from '../ros/numbers';
 import type { RosClient } from '../ros/types';
 import { TopicStreamer } from '../workbench/TopicStreamer';
 import { errorMessage } from './errors';
@@ -39,17 +40,21 @@ interface Pose {
 
 const poseOf = (odometry: OdometryMessage): Pose => {
   const { position, orientation } = odometry.pose.pose;
-  return { x: position.x, y: position.y, yaw: 2 * Math.atan2(orientation.z, orientation.w) };
+  return { x: orNaN(position.x), y: orNaN(position.y), yaw: 2 * Math.atan2(orNaN(orientation.z), orNaN(orientation.w)) };
 };
 const degrees = (radians: number) => (radians * 180) / Math.PI;
 const describe = (pose: Pose) =>
-  `x ${pose.x.toFixed(3)} m・y ${pose.y.toFixed(3)} m・向き ${degrees(pose.yaw).toFixed(1)}°`;
+  `x ${fixed(pose.x, 3, ' m')}・y ${fixed(pose.y, 3, ' m')}・向き ${fixed(degrees(pose.yaw), 1, '°')}`;
 const twistOf = (linear: number, angular: number): TwistMessage => ({
   linear: { x: linear, y: 0, z: 0 },
   angular: { x: 0, y: 0, z: angular },
 });
 /** The difference of two angles, from -π to π. */
 const angleBetween = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+/** Whether all of a pose is a number, so that it can be drawn. */
+const isPlace = ({ x, y, yaw }: Pose) => [x, y, yaw].every(Number.isFinite);
+/** The trail with the newest pose at its end, if that is a place. */
+const extended = (trail: Pose[], pose: Pose) => (isPlace(pose) ? [...trail.slice(1 - TRAIL), pose] : trail);
 const path = (trail: Pose[]) => trail.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x.toFixed(3)} ${(-p.y).toFixed(3)}`).join(' ');
 
 /**
@@ -100,7 +105,7 @@ export function DiffDriveCard({ client, name, connected, senders, onError, onRem
     () =>
       client.subscribe<OdometryMessage>(odomTopic, MessageTypes.odometry, (received) => {
         setOdometry(received);
-        setTrails((t) => ({ ...t, odom: [...t.odom.slice(1 - TRAIL), poseOf(received)] }));
+        setTrails((t) => ({ ...t, odom: extended(t.odom, poseOf(received)) }));
       }),
     [client, odomTopic],
   );
@@ -109,7 +114,7 @@ export function DiffDriveCard({ client, name, connected, senders, onError, onRem
       client.subscribe<OdometryMessage>(truthTopic, MessageTypes.odometry, (received) => {
         const pose = poseOf(received);
         setTruth(pose);
-        setTrails((t) => ({ ...t, truth: [...t.truth.slice(1 - TRAIL), pose] }));
+        setTrails((t) => ({ ...t, truth: extended(t.truth, pose) }));
       }),
     [client, truthTopic],
   );
@@ -135,7 +140,7 @@ export function DiffDriveCard({ client, name, connected, senders, onError, onRem
   const estimate = odometry ? poseOf(odometry) : null;
   const all = [...trails.odom, ...trails.truth];
   const extent = Math.max(MIN_EXTENT, ...all.map((p) => Math.max(Math.abs(p.x), Math.abs(p.y)))) * 1.1;
-  const mark = estimate ?? { x: 0, y: 0, yaw: 0 };
+  const mark = (estimate && isPlace(estimate) ? estimate : trails.odom.at(-1)) ?? { x: 0, y: 0, yaw: 0 };
   const size = extent / 12;
 
   return (
@@ -237,19 +242,19 @@ export function DiffDriveCard({ client, name, connected, senders, onError, onRem
       </p>
       {estimate && truth && (
         <p className="reading range-how" data-testid={`diff-error-${name}`}>
-          オドメトリの誤差: ずれ {Math.hypot(estimate.x - truth.x, estimate.y - truth.y).toFixed(3)} m・向き{' '}
-          {Math.abs(degrees(angleBetween(estimate.yaw, truth.yaw))).toFixed(1)}°
+          オドメトリの誤差: ずれ {fixed(Math.hypot(estimate.x - truth.x, estimate.y - truth.y), 3, ' m')}・向き{' '}
+          {fixed(Math.abs(degrees(angleBetween(estimate.yaw, truth.yaw))), 1, '°')}
         </p>
       )}
       <p className="reading range-how" data-testid={`diff-twist-${name}`}>
         {odometry
-          ? `前進 ${odometry.twist.twist.linear.x.toFixed(2)} m/s・曲がる ${odometry.twist.twist.angular.z.toFixed(2)} rad/s`
+          ? `前進 ${fixed(odometry.twist.twist.linear.x, 2, ' m/s')}・曲がる ${fixed(odometry.twist.twist.angular.z, 2, ' rad/s')}`
           : '—'}
       </p>
       <p className="reading range-how" data-testid={`diff-wheels-${name}`}>
         車輪{' '}
         {wheels && wheels.velocity.length === 2
-          ? `左 ${wheels.velocity[0].toFixed(2)} rad/s・右 ${wheels.velocity[1].toFixed(2)} rad/s`
+          ? `左 ${fixed(wheels.velocity[0], 2, ' rad/s')}・右 ${fixed(wheels.velocity[1], 2, ' rad/s')}`
           : '—'}
       </p>
       <p className="reading range-how" data-testid={`diff-frames-${name}`}>

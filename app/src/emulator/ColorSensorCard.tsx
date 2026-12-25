@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { COLOR_LABELS, isColorName, OBJECT_COLORS, rgbCss, type ColorName } from '../ros/colors';
 import { colorSensorInputTopic, colorSensorNameTopic, colorSensorOutputTopic, deviceNode } from '../ros/devices';
 import { MessageTypes, type ColorRGBAMessage, type StringMessage } from '../ros/graph';
+import { fixed, orNaN } from '../ros/numbers';
 import type { RosClient } from '../ros/types';
 import { RemapEditor } from './RemapEditor';
 import { useDeviceTopic } from './useDeviceTopic';
@@ -91,13 +92,13 @@ export function ColorSensorCard({ client, name, connected, onError, onRemove }: 
         <span
           className="color-swatch"
           aria-hidden="true"
-          style={{ background: measured === null ? 'transparent' : rgbCss(measured) }}
+          style={{ background: measured === null ? 'transparent' : rgbCss({ r: orNaN(measured.r), g: orNaN(measured.g), b: orNaN(measured.b) }) }}
         />
         <strong data-testid={`measured-color-${name}`}>{measured === null ? '—' : label}</strong>
       </p>
       {measured && (
         <p className="reading range-how" data-testid={`measured-rgb-${name}`}>
-          r {measured.r.toFixed(2)}・g {measured.g.toFixed(2)}・b {measured.b.toFixed(2)}（std_msgs/ColorRGBA）
+          r {fixed(measured.r, 2)}・g {fixed(measured.g, 2)}・b {fixed(measured.b, 2)}（std_msgs/ColorRGBA）
         </p>
       )}
       <p className="device-note">

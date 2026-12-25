@@ -1,10 +1,11 @@
+import gc
 import time
 
 import pytest
 from rclpy.executors import SingleThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
-from std_msgs.msg import Float32
+from std_msgs.msg import Bool, Float32
 
 from kairos_interfaces.srv import AddDevice, ListDevices, RemoveDevice
 from kairos_nodes.device_manager import DEVICE_FACTORIES, DeviceManagerNode
@@ -295,6 +296,55 @@ def test_a_hosted_base_drives_in_the_world_that_is_added(harness):
     # From the middle of the room, the pillar (1.5 m ahead, 0.25 m in radius) is nearest.
     assert harness.spin_until(lambda: len(gaps) > 0)
     assert abs(gaps[-1] - (1.5 - 0.25 - 0.18)) < 1e-6
+
+
+def test_a_base_that_could_not_start_does_not_stand_in_the_world(harness):
+    bases = []
+    harness.client.create_subscription(
+        Float32, '/world/ghost/clearance', lambda m: bases.append('ghost'), 10
+    )
+    harness.client.create_subscription(
+        Float32, '/world/rover/clearance', lambda m: bases.append('rover'), 10
+    )
+    assert harness.add_device('world', 'world').success
+    in_the_way = harness.client.create_publisher(Float32, '/diff_drives/ghost/cmd_vel', 10)
+
+    response = harness.add_device('diff_drive', 'ghost')
+    assert not response.success
+    assert 'could not start diff_drive "ghost"' in response.message
+    assert harness.add_device('diff_drive', 'rover').success
+    assert harness.spin_until(lambda: bases.count('rover') >= 3)
+    assert 'ghost' not in bases
+
+    # The name is free again.
+    harness.client.destroy_publisher(in_the_way)
+    assert harness.add_device('diff_drive', 'ghost').success
+    assert harness.spin_until(lambda: 'ghost' in bases)
+
+
+@pytest.mark.parametrize('kind, node, topic', [
+    ('diff_drive', '/diff_drives/ghost', 'cmd_vel'),
+    ('ultrasonic', '/ultrasonics/ghost', 'range'),
+    ('servo', '/servos/ghost', 'position'),
+    ('sensor', '/sensors/ghost', 'distance'),
+])
+def test_nothing_is_left_of_a_device_that_could_not_start(harness, kind, node, topic):
+    def is_in_the_graph():
+        names = harness.client.get_node_names_and_namespaces()
+        return node in [f'{namespace}/{name}' for name, namespace in names]
+
+    in_the_way = harness.client.create_publisher(Bool, f'{node}/{topic}', 10)
+    # Python would clean up some time later by itself, and hide that nobody else does.
+    gc.disable()
+    try:
+        assert not harness.add_device(kind, 'ghost').success
+        assert harness.spin_until(lambda: not is_in_the_graph())
+    finally:
+        gc.enable()
+
+    harness.client.destroy_publisher(in_the_way)
+    assert harness.add_device(kind, 'ghost').success
+    assert harness.spin_until(is_in_the_graph)
 
 
 def test_removed_device_stops(harness):

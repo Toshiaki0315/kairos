@@ -140,11 +140,13 @@ class VirtualDiffDriveNode(Node):
         self._tf_broadcaster = TransformBroadcaster(self)
         self.create_service(Trigger, '~/reset', self._on_reset)
         self._beat = Beat(self, 1.0 / PUBLISH_RATE_HZ, self._step)
+        # Last: what cannot start, as its topic carries another type, must not stand in the world.
+        self._world.add_body(self.get_name(), self._real)
         self._world.join_runs(self.get_fully_qualified_name(), self._begin_run)
 
     def _begin_run(self, start: RunStart):
         """Stand near the origin as if just switched on: no command yet, and the odometry at 0."""
-        self._reset()
+        self._start_over()
         self._real.x, self._real.y = start.x, start.y
         self._last_command = None
         self._stopwatch.restart()
@@ -153,9 +155,12 @@ class VirtualDiffDriveNode(Node):
     def _reset(self):
         self._estimate = Pose()
         self._real = Pose()
-        self._world.add_body(self.get_name(), self._real)
         self._wheel_angles = [0.0, 0.0]
         self._wheel_speeds = [0.0, 0.0]  # left and right, over the floor, in m/s
+
+    def _start_over(self):
+        self._reset()
+        self._world.add_body(self.get_name(), self._real)
 
     def _on_cmd_vel(self, msg: Twist):
         if not (math.isfinite(msg.linear.x) and math.isfinite(msg.angular.z)):
@@ -165,7 +170,7 @@ class VirtualDiffDriveNode(Node):
         self._last_command = self.get_clock().now()
 
     def _on_reset(self, request, response):
-        self._reset()
+        self._start_over()
         # At rest: the command that was in force would drive it off again until it timed out.
         self._linear = 0.0
         self._angular = 0.0

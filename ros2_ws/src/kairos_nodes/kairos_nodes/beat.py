@@ -3,6 +3,8 @@ from collections.abc import Callable
 
 from rclpy.node import Node
 
+from kairos_nodes.steady import create_steady_timer
+
 NS_PER_S = 1_000_000_000
 # A timer with no period at all would fire without end.
 SHORTEST_NS = 1_000_000
@@ -20,7 +22,7 @@ class Beat:
     def __init__(self, node: Node, period: float, callback: Callable):
         self._period_ns = round(period * NS_PER_S)
         self._callback = callback
-        self._timer = node.create_timer(period, self._on_timer)
+        self._timer = create_steady_timer(node, period, self._on_timer)
 
     def shift(self, by: float):
         """Beat `by` seconds from now, and every period after that."""

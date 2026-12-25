@@ -4,6 +4,7 @@ from rclpy.node import Node
 from std_msgs.msg import Float32
 
 from kairos_nodes.spin import spin_node
+from kairos_nodes.steady import create_steady_timer
 from kairos_nodes.topics import RewirablePublisher, TOPIC_PARAMETER
 
 THERMOMETER_NAMESPACE = '/thermometers'
@@ -39,7 +40,7 @@ class VirtualThermometerNode(Node):
             TOPIC_PARAMETER, DEFAULT_TOPIC, ParameterDescriptor(description='Output topic')
         )
         self._output = RewirablePublisher(self, Float32)
-        self.create_timer(1.0 / PUBLISH_RATE_HZ, self._publish)
+        create_steady_timer(self, 1.0 / PUBLISH_RATE_HZ, self._publish)
 
     def _publish(self):
         temperature = self.get_parameter('temperature').value

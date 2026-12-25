@@ -1,5 +1,6 @@
 """/safety_controller: stops every motor and diff drive when the nearest obstacle is too close."""
 import math
+import time
 
 from geometry_msgs.msg import Twist
 from rcl_interfaces.msg import ParameterDescriptor, SetParametersResult
@@ -24,6 +25,7 @@ from kairos_nodes.safety_logic import (
     ultrasonic_name_from_topic,
 )
 from kairos_nodes.spin import spin_node
+from kairos_nodes.steady import create_steady_timer
 
 DISCOVERY_PERIOD_S = 0.5
 PUBLISH_RATE_HZ = 10.0
@@ -100,8 +102,8 @@ class SafetyControllerNode(Node):
         self._refused_motor_topics = set()
         self._emergency_stop = False
         self.create_subscription(Bool, EMERGENCY_STOP_TOPIC, self._on_emergency_stop, 10)
-        self.create_timer(DISCOVERY_PERIOD_S, self._discover)
-        self.create_timer(1.0 / PUBLISH_RATE_HZ, self._publish)
+        create_steady_timer(self, DISCOVERY_PERIOD_S, self._discover)
+        create_steady_timer(self, 1.0 / PUBLISH_RATE_HZ, self._publish)
         self._discover()
 
     def _topic_list(self, name):
@@ -211,12 +213,9 @@ class SafetyControllerNode(Node):
             for info in self.get_subscriptions_info_by_topic(topic)
         )
 
-    def _now(self) -> float:
-        return self.get_clock().now().nanoseconds / 1e9
-
     def _on_reading(self, topic: str, distance_cm):
         if topic in self._sensor_subscriptions and distance_cm is not None:
-            self._readings[topic] = (distance_cm, self._now())
+            self._readings[topic] = (distance_cm, time.monotonic())
 
     def _on_emergency_stop(self, msg: Bool):
         if msg.data != self._emergency_stop:
@@ -225,7 +224,7 @@ class SafetyControllerNode(Node):
 
     def _publish(self):
         cmd = Twist()
-        now = self._now()
+        now = time.monotonic()
         sensor_timeout = self.get_parameter('sensor_timeout').value
         silent = silent_sensors(self._sensor_subscriptions, self._readings, now, sensor_timeout)
         cmd.linear.x = compute_linear_x(

@@ -1,17 +1,26 @@
-"""A system clock that is set back (by NTP, say) must not move a device the wrong way."""
+"""A system clock that is set back (by NTP, say) must not move a device wrongly, or on and on."""
 import math
 
+from geometry_msgs.msg import Twist
+from nav_msgs.msg import Odometry
+import pytest
+from rclpy.clock import ClockType
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.time import Time
 from ros_helpers import spin_until
 from sensor_msgs.msg import Imu, JointState
-from std_msgs.msg import Float64, Int32
+from std_msgs.msg import ColorRGBA, Float32, Float64, Int32, String
 
 from kairos_nodes.bldc_motor import VirtualBldcMotorNode
+from kairos_nodes.color_sensor import ColorSensorNode
+from kairos_nodes.device_manager import DEVICE_FACTORIES
+from kairos_nodes.diff_drive import VirtualDiffDriveNode
 from kairos_nodes.imu import VirtualImuNode
 from kairos_nodes.linear_actuator import STROKE_M, VirtualLinearActuatorNode
+from kairos_nodes.safety_controller import SafetyControllerNode
 from kairos_nodes.stepper import STEP_ANGLE, VirtualStepperNode
+from kairos_nodes.virtual_motor import VirtualMotorNode
 
 SET_BACK_NS = 5_000_000_000
 
@@ -124,3 +133,87 @@ def test_an_imu_does_not_turn_past_its_target_when_the_clock_is_set_back(ros):
     yaws = [yaw(message) for message in probe.messages]
     assert all(-1e-6 <= one <= 90.0 + 1e-6 for one in yaws), yaws
     assert never_goes_back(yaws), yaws
+
+
+@pytest.mark.parametrize('kind', DEVICE_FACTORIES)
+def test_no_timer_of_a_device_waits_for_the_system_clock(ros, kind):
+    # A timer of the system clock does not fire again until that clock is back where it was: set
+    # back by a minute, it would stop a device, its watchdog with it, for a minute.
+    device = ros.add(DEVICE_FACTORIES[kind](*(() if kind == 'controller' else ('one',))))
+
+    clocks = [timer.clock.clock_type for timer in device.timers]
+
+    assert all(clock == ClockType.STEADY_TIME for clock in clocks), clocks
+
+
+def goes_silent(nodes, probe, message, is_followed, has_ended):
+    """Send until the first of `nodes` follows, set its clock back, and wait for the end."""
+    clock = SetBackClock(nodes[0])
+
+    def followed():
+        probe.publisher.publish(message)
+        return is_followed()
+
+    assert spin_until(nodes, followed)
+    # What was sent last must be there before: it would be as old as the clock says after.
+    spin_until(nodes, lambda: False, timeout=0.2)
+    assert is_followed()
+    clock.back_ns = SET_BACK_NS
+    return spin_until(nodes, has_ended, timeout=3.0)
+
+
+def forward():
+    message = Twist()
+    message.linear.x = 0.5
+    return message
+
+
+def test_a_motor_stops_without_commands_when_the_clock_is_set_back(ros):
+    motor = ros.add(VirtualMotorNode('main'))
+    probe = ros.add(Probe(Float32, '/motors/main/speed', Twist, '/motors/main/cmd_vel'))
+
+    assert goes_silent(
+        [motor, probe], probe, forward(),
+        lambda: motor.linear_x == 0.5, lambda: motor.linear_x == 0.0,
+    )
+
+
+def test_a_base_stops_without_commands_when_the_clock_is_set_back(ros):
+    base = ros.add(VirtualDiffDriveNode('rover'))
+    probe = ros.add(
+        Probe(Odometry, '/diff_drives/rover/odom', Twist, '/diff_drives/rover/cmd_vel')
+    )
+
+    def goes_at(speed):
+        return probe.messages and probe.messages[-1].twist.twist.linear.x == speed
+
+    assert goes_silent([base, probe], probe, forward(), lambda: goes_at(0.5), lambda: goes_at(0.0))
+
+
+def test_the_controller_drops_old_readings_when_the_clock_is_set_back(ros):
+    controller = ros.add(SafetyControllerNode())
+    motor = ros.add(VirtualMotorNode('main'))
+    probe = ros.add(
+        Probe(Twist, '/motors/main/cmd_vel', Float32, '/sensors/front/distance')
+    )
+    nodes = [controller, motor, probe]
+
+    def commanded(speed):
+        return probe.messages and probe.messages[-1].linear.x == speed
+
+    assert goes_silent(
+        nodes, probe, Float32(data=80.0), lambda: commanded(0.5), lambda: commanded(0.0)
+    )
+
+
+def test_a_color_sensor_sees_the_light_go_when_the_clock_is_set_back(ros):
+    sensor = ros.add(ColorSensorNode('eye'))
+    probe = ros.add(
+        Probe(String, '/color_sensors/eye/name', ColorRGBA, '/color_sensors/eye/input')
+    )
+
+    def sees(name):
+        return probe.messages and probe.messages[-1].data == name
+
+    blue = ColorRGBA(b=1.0, a=1.0)
+    assert goes_silent([sensor, probe], probe, blue, lambda: sees('blue'), lambda: sees('white'))

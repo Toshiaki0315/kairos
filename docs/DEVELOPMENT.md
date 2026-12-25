@@ -6,7 +6,7 @@ KaiRos を開発するときの手順と注意です。仕様は [SPEC.md](SPEC.
 
 #57〜#65 で同じ手順を踏んでいます。
 
-- ROS 側: ノードを `kairos_nodes/` に書き、`devices.py` の `KINDS`、`device_manager.py` の `DEVICE_FACTORIES` と `_on_list`、`ListDevices.srv`・`AddDevice.srv`、`setup.py` に登録する。`device_manager.py` の import はアルファベット順にする（flake8 の I100）。
+- ROS 側: ノードを `kairos_nodes/` に書き、`devices.py` の `KINDS`、`device_manager.py` の `DEVICE_FACTORIES` と `_on_list`、`ListDevices.srv`・`AddDevice.srv`、`setup.py` に登録する。`device_manager.py` の import はアルファベット順にする（flake8 の I100）。タイマーは `self.create_timer` ではなく `steady.py` の `create_steady_timer` で作る（`test_clock_set_back.py` が全種類を確かめる）。
 - アプリ側: `src/ros/devices.ts`（種類・名前空間・`DeviceNames`・組み合わせのファイルが使う `DEVICE_NAME_KEYS`・トピック）、`rosGraph.ts` の `nodeKind` の正規表現、`AddDeviceForm.tsx` の `KIND_GROUPS`、`EmulatorPane.tsx` のカードとグループの説明に足す。入力を持つ種類は、グラフで線を引けるように `src/visualizer/connection.ts` の `RECEIVER_TYPES` にも足す。
 - E2E: `e2e/rosbridge.ts`（`DeviceList` とリセットの一覧）と `e2e/fixtures.ts`（カードのロケーターと `addDevice` の種類）に足す。
 

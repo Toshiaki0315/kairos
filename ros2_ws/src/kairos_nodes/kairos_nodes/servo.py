@@ -11,6 +11,7 @@ from tf2_ros import TransformBroadcaster
 
 from kairos_interfaces.action import MoveServo
 from kairos_nodes.spin import spin_node
+from kairos_nodes.steady import create_steady_timer
 from kairos_nodes.topics import full_topic_name, RewirableSubscription, TOPIC_PARAMETER
 
 SERVO_NAMESPACE = '/servos'
@@ -64,7 +65,7 @@ class VirtualServoNode(Node):
             Float32, full_topic_name(self, POSITION_TOPIC), 10
         )
         self._tf_broadcaster = TransformBroadcaster(self)
-        self.create_timer(POSITION_PERIOD_S, self._publish_position)
+        create_steady_timer(self, POSITION_PERIOD_S, self._publish_position)
         # The goal in progress, the future its execution waits on and what carries it out, or None.
         self._move = None
         self._action_server = ActionServer(
@@ -76,7 +77,7 @@ class VirtualServoNode(Node):
             handle_accepted_callback=self._on_accepted,
             cancel_callback=lambda _goal_handle: CancelResponse.ACCEPT,
         )
-        self.create_timer(STEP_PERIOD_S, self._step)
+        create_steady_timer(self, STEP_PERIOD_S, self._step)
 
     def destroy_node(self):
         if self._move is None:

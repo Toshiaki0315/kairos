@@ -3,10 +3,12 @@ import math
 
 from geometry_msgs.msg import Twist
 import pytest
+from rclpy.context import Context
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from ros_helpers import spin_until
-from std_msgs.msg import Float32
+from sensor_msgs.msg import Range
+from std_msgs.msg import Bool, Float32
 from test_device_manager import Harness
 
 from kairos_nodes.distance_sensor import DistanceSensorNode
@@ -101,6 +103,114 @@ def test_the_controller_skips_a_motor_topic_that_carries_another_type(ros):
     spin_until(nodes, lambda: False, timeout=1.2)  # two rounds of looking for devices
 
     assert controller.count_publishers(DISTANCE) == 1, 'only the sensor sends there'
+
+
+@pytest.fixture
+def stranger():
+    """Give a node like one in another process: it can send any type on any topic.
+
+    Within a process rclpy refuses a second type on a topic for one context, not for two.
+    """
+    context = Context()
+    context.init()
+    node = Node('test_stranger', context=context)
+    yield node
+    node.destroy_node()
+    context.shutdown()
+
+
+def listen_to_log(controller):
+    """Collect what the controller logs as a warning or an error from here on."""
+    said = []
+
+    class Log:
+        def info(self, _text):
+            pass
+
+        def warning(self, text):
+            said.append(text)
+
+        error = warning
+
+    controller.get_logger = Log
+    return said
+
+
+def types_on(node, topic):
+    return {info.topic_type for info in node.get_publishers_info_by_topic(topic)}
+
+
+BOTH_TYPES = {'std_msgs/msg/Float32', 'sensor_msgs/msg/Range'}
+
+
+def test_the_controller_goes_on_when_someone_sends_another_type_on_a_sensor_topic(ros, stranger):
+    # It let go of the Float32 it read and listened for Range, which raised: every device
+    # shares the executor with the controller, so all of them were gone.
+    sensor = ros.add(DistanceSensorNode('front'))
+    sensor.set_parameters([Parameter('distance', value=80.0)])
+    motor = ros.add(VirtualMotorNode('main'))
+    controller = ros.add(SafetyControllerNode())
+    nodes = [sensor, motor, controller]
+    assert spin_until(nodes, lambda: motor.linear_x == 0.5)
+    said = listen_to_log(controller)
+
+    stranger.create_publisher(Range, DISTANCE, 10)
+    assert spin_until(nodes, lambda: types_on(controller, DISTANCE) == BOTH_TYPES)
+    spin_until(nodes, lambda: False, timeout=1.7)  # three rounds of looking for devices
+
+    assert motor.linear_x == 0.5, 'the sensor is still read'
+    sensor.set_parameters([Parameter('distance', value=10.0)])
+    assert spin_until(nodes, lambda: motor.linear_x == 0.0), 'and still stops the motor'
+    assert len(said) == 1, 'said once, not at every round'
+    assert DISTANCE in said[0] and 'Range' in said[0]
+
+
+def test_the_controller_starts_though_two_types_are_sent_on_a_sensor_topic(ros, stranger):
+    stranger.create_publisher(Range, DISTANCE, 10)
+    sensor = ros.add(DistanceSensorNode('front'))
+    sensor.set_parameters([Parameter('distance', value=80.0)])
+    motor = ros.add(VirtualMotorNode('main'))
+    assert spin_until([sensor, motor], lambda: types_on(sensor, DISTANCE) == BOTH_TYPES)
+
+    controller = ros.add(SafetyControllerNode())
+
+    nodes = [sensor, motor, controller]
+    assert spin_until(nodes, lambda: motor.linear_x == 0.5), 'it reads the type that it can'
+
+
+def test_the_controller_reads_a_sensor_topic_as_soon_as_it_can(ros, stranger):
+    # Someone in the controller's own process listens for another type there.
+    blocker = ros.add(Node('test_blocker'))
+    listening = blocker.create_subscription(Bool, DISTANCE, lambda _msg: None, 10)
+    controller = ros.add(SafetyControllerNode())
+    said = listen_to_log(controller)
+    nodes = [blocker, controller]
+    stranger.create_publisher(Float32, DISTANCE, 10)
+    assert spin_until(nodes, lambda: said)
+    spin_until(nodes, lambda: False, timeout=1.2)
+    assert len(said) == 1, 'said once, not at every round'
+    assert DISTANCE in said[0]
+
+    blocker.destroy_subscription(listening)
+
+    assert spin_until(nodes, lambda: controller.count_subscribers(DISTANCE) == 1)
+
+
+def test_the_controller_changes_over_when_the_type_it_read_is_no_longer_sent(ros, stranger):
+    motor = ros.add(VirtualMotorNode('main'))
+    controller = ros.add(SafetyControllerNode())
+    nodes = [motor, controller]
+    in_cm = stranger.create_publisher(Float32, DISTANCE, 10)
+    assert spin_until(nodes, lambda: in_cm.publish(Float32(data=80.0)) or motor.linear_x == 0.5)
+
+    stranger.destroy_publisher(in_cm)
+    in_metres = stranger.create_publisher(Range, DISTANCE, 10)
+    reading = Range(min_range=0.02, max_range=4.0, range=0.8)
+    spin_until(nodes, lambda: in_metres.publish(reading), timeout=2.0)
+
+    assert spin_until(nodes, lambda: in_metres.publish(reading) or motor.linear_x == 0.5)
+    reading.range = 0.1
+    assert spin_until(nodes, lambda: in_metres.publish(reading) or motor.linear_x == 0.0)
 
 
 @pytest.mark.parametrize('name', ['threshold', 'cruise_speed', 'sensor_timeout'])

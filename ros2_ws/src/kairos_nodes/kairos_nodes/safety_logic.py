@@ -12,6 +12,8 @@ _SENSOR_TOPIC = re.compile(r'^/sensors/([^/]+)/distance$')
 _ULTRASONIC_TOPIC = re.compile(r'^/ultrasonics/([^/]+)/range$')
 # The receivers that take a Twist on <namespace>/<name>/cmd_vel: DC motors and diff drives.
 _RECEIVER_TOPIC = re.compile(r'^(/motors|/diff_drives)/([^/]+)/cmd_vel$')
+# The messages read as a distance, the preferred one first.
+_SENSOR_TYPES = (('sensor_msgs/msg/Range', 'range'), ('std_msgs/msg/Float32', 'float32'))
 
 
 def compute_linear_x(
@@ -91,17 +93,13 @@ def distance_or_none(distance_cm: float) -> Optional[float]:
     return None if math.isnan(distance_cm) else distance_cm
 
 
-def sensor_type(publisher_types: Iterable[str]) -> Optional[str]:
-    """'range' or 'float32', the message a sensor topic's senders publish; None if neither.
+def sensor_types(publisher_types: Iterable[str]) -> list:
+    """List what a sensor topic's senders publish: 'range', 'float32', both (in that order).
 
-    Nothing to read when nobody sends on the topic, or when it carries something else.
+    Empty when nobody sends on the topic, or when it carries something else.
     """
     types = set(publisher_types)
-    if 'sensor_msgs/msg/Range' in types:
-        return 'range'
-    if 'std_msgs/msg/Float32' in types:
-        return 'float32'
-    return None
+    return [kind for name, kind in _SENSOR_TYPES if name in types]
 
 
 def receiver_from_topic(topic: str) -> Optional[tuple]:

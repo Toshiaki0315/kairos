@@ -31,7 +31,7 @@ from kairos_nodes.virtual_motor import VirtualMotorNode
 from kairos_nodes.world import World
 from kairos_nodes.world_node import WorldNode
 
-DEVICE_FACTORIES = {
+DEVICE_CLASSES = {
     'sensor': DistanceSensorNode,
     'motor': VirtualMotorNode,
     'switch': VirtualSwitchNode,
@@ -50,8 +50,7 @@ DEVICE_FACTORIES = {
     'bldc_motor': VirtualBldcMotorNode,
     'linear_actuator': VirtualLinearActuatorNode,
     'diff_drive': VirtualDiffDriveNode,
-    # The controller has a fixed name, checked by check_add.
-    'controller': lambda _name, **kwargs: SafetyControllerNode(**kwargs),
+    'controller': SafetyControllerNode,
     'world': WorldNode,
 }
 # Where ListDevices names the devices of each kind.
@@ -87,6 +86,25 @@ IN_THE_WORLD = ('world', 'diff_drive', 'ultrasonic', 'lidar')
 DEVICE_PARAMETERS = [Parameter('start_type_description_service', value=False)]
 
 
+def start_node(node_class: type[Node], *args, **kwargs) -> Node:
+    """Make a node; when that fails on the way, destroy what there is of it and raise.
+
+    The half-made node would stay in the ROS graph with what it had set up by then, until Python
+    came to collect it, and nobody has it to destroy it.
+    """
+    node = node_class.__new__(node_class)
+    try:
+        node.__init__(*args, **kwargs)
+    except Exception:
+        try:
+            # Not the destroy_node of its class, which expects the node to be complete.
+            Node.destroy_node(node)
+        except Exception:  # it failed before there was anything to destroy
+            pass
+        raise
+    return node
+
+
 class DeviceManagerNode(Node):
     """Hosts the device and controller nodes in its own process; adds and removes them.
 
@@ -117,7 +135,7 @@ class DeviceManagerNode(Node):
         super().__init__('device_manager', **kwargs)
         self._add_node = add_node
         self._remove_node = remove_node
-        self._devices = {kind: {} for kind in DEVICE_FACTORIES}
+        self._devices = {kind: {} for kind in DEVICE_CLASSES}
         self._world = World()
 
         self.declare_parameter(
@@ -150,8 +168,12 @@ class DeviceManagerNode(Node):
         if error:
             return error
         shared = {'world': self._world} if kind in IN_THE_WORLD else {}
+        # The controller has a fixed name, checked by check_add.
+        own_name = () if kind == 'controller' else (name,)
         try:
-            node = DEVICE_FACTORIES[kind](name, parameter_overrides=DEVICE_PARAMETERS, **shared)
+            node = start_node(
+                DEVICE_CLASSES[kind], *own_name, parameter_overrides=DEVICE_PARAMETERS, **shared
+            )
         except Exception as error:  # e.g. its topic already carries another type of message
             return f'could not start {kind} "{name}": {error}'
         self._devices[kind][name] = node

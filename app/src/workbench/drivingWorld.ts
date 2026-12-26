@@ -89,9 +89,11 @@ export interface Run {
   hits: number;
   /** When the run started, in ms. */
   startedAt: number;
+  /** It was put back at the start, and not seen clear of everything since: a contact is still one from before. */
+  wasPutBack: boolean;
 }
 
-export const NEW_RUN: Run = { truth: null, odom: null, trail: [], gap: null, lowest: null, hits: 0, startedAt: 0 };
+export const NEW_RUN: Run = { truth: null, odom: null, trail: [], gap: null, lowest: null, hits: 0, startedAt: 0, wasPutBack: false };
 
 const TRAIL = 600;
 /** A base found at the start this far (m) from where it just was did not drive there. */
@@ -102,12 +104,13 @@ const SETTLE_MS = 300;
 
 /** The base is back at the start: what it did before does not count any more. */
 export function restart(run: Run, now: number): Run {
-  return { ...NEW_RUN, truth: run.truth, odom: run.odom, startedAt: now };
+  return { ...NEW_RUN, truth: run.truth, odom: run.odom, startedAt: now, wasPutBack: true };
 }
 
 /** The base is really at `pose` now. */
 export function poseSeen(run: Run, pose: Pose, now: number): Run {
-  const jumped = run.truth !== null && Math.hypot(pose.x - run.truth.x, pose.y - run.truth.y) > JUMP_M;
+  // Seen for the first time, with a gap from before: where it was then did not come, as at the start of a replay.
+  const jumped = run.truth === null ? run.gap !== null : Math.hypot(pose.x - run.truth.x, pose.y - run.truth.y) > JUMP_M;
   const current = jumped && Math.hypot(pose.x, pose.y) < AT_START_M ? restart(run, now) : run;
   return { ...current, truth: pose, trail: [...current.trail.slice(1 - TRAIL), pose] };
 }
@@ -115,6 +118,7 @@ export function poseSeen(run: Run, pose: Pose, now: number): Run {
 /** /world said how near the base came to something since it last said so. */
 export function gapSeen(run: Run, gap: number, now: number): Run {
   if (now - run.startedAt < SETTLE_MS) return run;
+  if (run.wasPutBack && gap <= 0) return { ...run, gap };
   const ranInto = gap <= 0 && (run.gap === null || run.gap > 0);
-  return { ...run, gap, lowest: Math.min(gap, run.lowest ?? gap), hits: run.hits + (ranInto ? 1 : 0) };
+  return { ...run, gap, lowest: Math.min(gap, run.lowest ?? gap), hits: run.hits + (ranInto ? 1 : 0), wasPutBack: false };
 }

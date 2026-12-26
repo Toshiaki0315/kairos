@@ -68,6 +68,27 @@ describe('a run of a base', () => {
     expect(run).toMatchObject({ gap: 1.07, lowest: 1.07, hits: 0 });
   });
 
+  it('does not count a contact from before that comes late, and counts the next one', () => {
+    let run = drive([0.2, 0], poseSeen(NEW_RUN, at(1.07), 900));
+    run = poseSeen(run, at(0), 1300);
+    run = gapSeen(run, 0, 1700);
+    expect(run).toMatchObject({ gap: 0, lowest: null, hits: 0 });
+
+    run = gapSeen(run, 1.07, 1800);
+    expect(run).toMatchObject({ gap: 1.07, lowest: 1.07, hits: 0 });
+    run = gapSeen(run, 0, 3800);
+    expect(run).toMatchObject({ gap: 0, lowest: 0, hits: 1 });
+  });
+
+  it('starts anew at the first place it is seen at when that is the start, whatever gaps came before', () => {
+    const before = drive([0, 0]);
+    expect(before).toMatchObject({ lowest: 0, hits: 1 });
+
+    expect(poseSeen(before, at(0.01), 1200)).toMatchObject({ gap: null, lowest: null, hits: 0 });
+    // Seen elsewhere first, it did run into what it touches.
+    expect(poseSeen(before, at(1.07), 1200)).toMatchObject({ lowest: 0, hits: 1 });
+  });
+
   it('goes on when messages were missed and the base moved far in between', () => {
     let run = drive([0.2, 0], poseSeen(NEW_RUN, at(0), 900));
     run = poseSeen(run, at(1.07), 1300);
